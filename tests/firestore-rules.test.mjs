@@ -41,7 +41,7 @@ beforeEach(async () => {
 test('internship documents are readable only by admins; public listings use the verified-host callable', async () => {
   const publicDb = testEnv.unauthenticatedContext().firestore();
   const studentDb = testEnv.authenticatedContext('student-1').firestore();
-  const adminDb = testEnv.authenticatedContext('admin-1').firestore();
+  const adminDb = testEnv.authenticatedContext('admin-1', { admin: true }).firestore();
   await assertFails(getDoc(doc(publicDb, 'internships/published-1')));
   await assertFails(getDoc(doc(studentDb, 'internships/published-1')));
   await assertFails(getDoc(doc(publicDb, 'internships/draft-1')));
@@ -50,7 +50,7 @@ test('internship documents are readable only by admins; public listings use the 
 });
 
 test('an admin can read drafts but cannot mutate content directly from the client', async () => {
-  const db = testEnv.authenticatedContext('admin-1').firestore();
+  const db = testEnv.authenticatedContext('admin-1', { admin: true }).firestore();
   await assertSucceeds(getDoc(doc(db, 'internships/draft-1')));
   await assertFails(updateDoc(doc(db, 'internships/draft-1'), { status: 'published' }));
 });
@@ -59,6 +59,12 @@ test('users cannot grant themselves an administrator role', async () => {
   const db = testEnv.authenticatedContext('student-1').firestore();
   await assertFails(updateDoc(doc(db, 'users/student-1'), { role: 'platformAdmin' }));
   await assertFails(setDoc(doc(db, 'users/new-user'), { role: 'platformAdmin', status: 'active' }));
+});
+
+test('a platform-admin profile without the admin claim cannot read administrator records', async () => {
+  const db = testEnv.authenticatedContext('admin-1').firestore();
+  await assertFails(getDocs(collection(db, 'auditLogs')));
+  await assertFails(getDoc(doc(db, 'internships/draft-1')));
 });
 
 test('students can read their own profile but not another student profile', async () => {
@@ -134,7 +140,7 @@ test('active students can maintain private practice records but cannot write end
 
 test('only administrators can read audit logs', async () => {
   const studentDb = testEnv.authenticatedContext('student-1').firestore();
-  const adminDb = testEnv.authenticatedContext('admin-1').firestore();
+  const adminDb = testEnv.authenticatedContext('admin-1', { admin: true }).firestore();
   await assertFails(getDocs(collection(studentDb, 'auditLogs')));
   await assertSucceeds(getDocs(collection(adminDb, 'auditLogs')));
 });

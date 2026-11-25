@@ -18,6 +18,7 @@ if (getApps().length === 0) initializeApp({ projectId });
 
 const authUser = await getAuth().getUser(uid);
 if (!authUser.email || !authUser.emailVerified) throw new Error('The selected Authentication account must have a verified email address.');
+if (authUser.customClaims?.admin === true) throw new Error('The selected user is already an administrator.');
 const db = getFirestore();
 const profileRef = db.collection('users').doc(uid);
 const bootstrapRef = db.collection('system').doc('adminBootstrap');
@@ -53,4 +54,6 @@ await db.runTransaction(async (transaction) => {
   });
 });
 
-console.log(`First platform admin set for verified Firebase Auth UID ${uid}. Keep the operator's Cloud Audit Log as the external identity record.`);
+await getAuth().setCustomUserClaims(uid, { ...(authUser.customClaims ?? {}), admin: true });
+
+console.log(`First platform admin and admin=true claim set for verified Firebase Auth UID ${uid}. Keep the operator's Cloud Audit Log as the external identity record.`);

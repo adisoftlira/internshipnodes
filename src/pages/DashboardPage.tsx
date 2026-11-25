@@ -25,7 +25,7 @@ export function DashboardPage() {
   const [placements, setPlacements] = useState<LiveRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const { user, profile } = useAuth();
+  const { user, profile, isAdmin } = useAuth();
   const selectedView = roleViews.find((option) => option.id === view) ?? roleViews[0];
   const stats = previewStats[selectedView.id];
 
@@ -72,7 +72,7 @@ export function DashboardPage() {
 
   if (!user) return <Card className="notice-card"><PageHeading eyebrow="Account dashboard" title="Sign in to see your progress" description="Your applications and placement records are private to your account." /><Link className="button button--primary" to="/login">Sign in</Link></Card>;
   if (!profile || profile.status !== 'active') return <Card role="status"><p>{loading ? 'Loading your account…' : 'Account features are unavailable until your profile is active.'}</p></Card>;
-  if (profile.role === 'platformAdmin') return <Card className="notice-card"><PageHeading eyebrow="Platform administration" title="Administrator workspace" description="Use the protected admin dashboard to manage listings, content, users, and review queues." /><Link className="button button--primary" to="/admin">Open admin dashboard</Link></Card>;
+  if (isAdmin) return <Card className="notice-card"><PageHeading eyebrow="Platform administration" title="Administrator workspace" description="Use the protected admin dashboard to manage listings, content, users, and review queues." /><Link className="button button--primary" to="/admin">Open admin dashboard</Link></Card>;
 
   const roleLabel = profile.role === 'student' ? 'Student' : profile.role === 'hostSupervisor' ? 'Host supervisor' : 'University coordinator';
   const metrics = profile.role === 'student'

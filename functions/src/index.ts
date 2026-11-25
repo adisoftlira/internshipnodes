@@ -12,6 +12,10 @@ type Role = (typeof knownRoles)[number];
 const contentCollections = new Set(['events', 'resources', 'faqs', 'templates']);
 const allowedStatuses = new Set(['draft', 'published', 'archived']);
 
+function hasAdminClaim(auth: { token: Record<string, unknown> }) {
+  return auth.token.admin === true;
+}
+
 function requireAuth(request: CallableRequest<unknown>) {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in is required.');
   return request.auth;
@@ -19,6 +23,7 @@ function requireAuth(request: CallableRequest<unknown>) {
 
 async function requireAdmin(request: CallableRequest<unknown>) {
   const auth = requireAuth(request);
+  if (!hasAdminClaim(auth)) throw new HttpsError('permission-denied', 'An administrator claim is required.');
   const snapshot = await db.collection('users').doc(auth.uid).get();
   if (!snapshot.exists || snapshot.get('role') !== 'platformAdmin' || snapshot.get('status') !== 'active') {
     throw new HttpsError('permission-denied', 'An active platform administrator is required.');
@@ -73,13 +78,43 @@ export const ensureMyProfile = onCall(async (request) => {
       uid: auth.uid,
       email: userRecord.email ?? '',
       displayName: userRecord.displayName ?? '',
-      role: 'student',
+      role: userRecord.customClaims?.admin === true ? 'platformAdmin' : 'student',
       status: 'active',
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     });
   });
   return { ok: true };
+});
+
+export const getAdminAccounts = onCall(async (request) => {
+  await requireAdmin(request);
+  const profileSnapshot = await db.collection('users').get();
+  const profiles = new Map(profileSnapshot.docs.map((profile) => [profile.id, profile.data()]));
+  const authUsers = [];
+  let pageToken: string | undefined;
+  do {
+    const page = await getAuth().listUsers(1000, pageToken);
+    authUsers.push(...page.users);
+    pageToken = page.pageToken;
+  } while (pageToken);
+
+  return {
+    accounts: authUsers.map((account) => {
+      const profile = profiles.get(account.uid);
+      return {
+        uid: account.uid,
+        email: account.email ?? profile?.email ?? '',
+        displayName: account.displayName ?? profile?.displayName ?? '',
+        emailVerified: account.emailVerified,
+        disabled: account.disabled,
+        isAdmin: account.customClaims?.admin === true,
+        profileRole: profile?.role ?? null,
+        status: profile?.status ?? 'pending',
+        createdAt: account.metadata.creationTime ?? null,
+      };
+    }),
+  };
 });
 
 export const submitApplication = onCall(async (request) => {
@@ -322,6 +357,61 @@ export const setUserRole = onCall(async (request) => {
   return { ok: true };
 });
 
+export const setAdminAccess = onCall(async (request) => {
+  const auth = await requireAdmin(request);
+  const input = record(request.data);
+  const uid = requireId(input.uid, 'uid');
+  if (typeof input.admin !== 'boolean') throw new HttpsError('invalid-argument', 'admin must be a boolean.');
+  if (uid === auth.uid && input.admin === false) throw new HttpsError('failed-precondition', 'You cannot revoke your own administrator access.');
+
+  const targetAuth = await getAuth().getUser(uid);
+  if (!targetAuth.emailVerified) throw new HttpsError('failed-precondition', 'The selected Firebase account must have a verified email address.');
+
+  const profileRef = db.collection('users').doc(uid);
+  const profileSnapshot = await profileRef.get();
+  const profile = profileSnapshot.exists ? profileSnapshot.data() ?? {} : {};
+  const previousProfileRole = profile.role;
+
+  if (input.admin === true) {
+    if (targetAuth.disabled || (profileSnapshot.exists && profile.status !== 'active')) {
+      throw new HttpsError('failed-precondition', 'Only an enabled, active account can receive administrator access.');
+    }
+    const profilePayload = {
+      uid,
+      email: targetAuth.email ?? profile.email ?? '',
+      displayName: targetAuth.displayName ?? profile.displayName ?? '',
+      role: 'platformAdmin' as const,
+      status: 'active' as const,
+      updatedAt: FieldValue.serverTimestamp(),
+      updatedBy: auth.uid,
+      ...(profileSnapshot.exists ? {} : { createdAt: FieldValue.serverTimestamp() }),
+      ...(previousProfileRole && previousProfileRole !== 'platformAdmin' && !profile.adminPreviousRole
+        ? { adminPreviousRole: previousProfileRole }
+        : {}),
+    };
+    await profileRef.set(profilePayload, { merge: true });
+    await getAuth().setCustomUserClaims(uid, { ...(targetAuth.customClaims ?? {}), admin: true });
+    await audit(auth.uid, 'admin.granted', 'user', uid, ['customClaims.admin', 'profile.role']);
+  } else {
+    if (profileSnapshot.exists && profile.role === 'platformAdmin') {
+      const restoredRole = knownRoles.includes(profile.adminPreviousRole as Role) && profile.adminPreviousRole !== 'platformAdmin'
+        ? profile.adminPreviousRole as Role
+        : 'student';
+      await profileRef.update({
+        role: restoredRole,
+        adminPreviousRole: FieldValue.delete(),
+        updatedAt: FieldValue.serverTimestamp(),
+        updatedBy: auth.uid,
+      });
+    }
+    const nextClaims = { ...(targetAuth.customClaims ?? {}) };
+    delete nextClaims.admin;
+    await getAuth().setCustomUserClaims(uid, nextClaims);
+    await audit(auth.uid, 'admin.revoked', 'user', uid, ['customClaims.admin', 'profile.role']);
+  }
+  return { ok: true, admin: input.admin };
+});
+
 export const setUserAffiliation = onCall(async (request) => {
   const auth = await requireAdmin(request);
   const input = record(request.data);
@@ -520,7 +610,10 @@ export const getMyLogbookWorkspace = onCall(async (request) => {
     if (!institution.exists || institution.get('status') !== 'verified') throw new HttpsError('permission-denied', 'A verified institution is required for coordinator access.');
     placementQuery = db.collection('placements').where('institutionId', '==', profile.get('institutionId'));
   }
-  else if (role === 'platformAdmin') placementQuery = db.collection('placements');
+  else if (role === 'platformAdmin') {
+    if (!hasAdminClaim(auth)) throw new HttpsError('permission-denied', 'An administrator claim is required.');
+    placementQuery = db.collection('placements');
+  }
   else throw new HttpsError('permission-denied', 'This account cannot access the logbook workspace.');
   const placementSnapshot = await placementQuery.limit(100).get();
   const organizationId = profile.get('organizationId');
@@ -675,7 +768,7 @@ export const reviewLogbookEntry = onCall(async (request) => {
     const profileRef = db.collection('users').doc(caller.uid);
     const profile = await transaction.get(profileRef);
     if (!profile.exists || profile.get('status') !== 'active') throw new HttpsError('permission-denied', 'An active account is required.');
-    const isAdmin = profile.get('role') === 'platformAdmin';
+    const isAdmin = hasAdminClaim(caller) && profile.get('role') === 'platformAdmin';
     const placementRef = db.collection('placements').doc(String(entry.get('placementId')));
     const placement = await transaction.get(placementRef);
     let isAssignedSupervisor = false;

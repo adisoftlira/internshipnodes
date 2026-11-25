@@ -27,7 +27,7 @@ function getInitialTheme(): Theme {
 export function AppShell({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
   const [signOutError, setSignOutError] = useState('');
-  const { user, profile } = useAuth();
+  const { user, isAdmin } = useAuth();
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -66,7 +66,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <button className="icon-button" onClick={toggleTheme} type="button" aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} title="Switch theme">
               <span aria-hidden="true">◐</span>
             </button>
-            {profile?.role === 'platformAdmin' && <Link className="button button--secondary button--small" to="/admin">Admin</Link>}
+            {isAdmin && <Link className="button button--secondary button--small" to="/admin">Admin</Link>}
             {user ? <button className="button button--primary button--small header-signin" type="button" onClick={handleSignOut}>Sign out</button> : <Link className="button button--primary button--small header-signin" to="/login">Sign in</Link>}
           </div>
         </div>

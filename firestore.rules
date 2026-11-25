@@ -10,7 +10,8 @@ service cloud.firestore {
     function userRole() {
       return hasActiveProfile() ? get(userPath(request.auth.uid)).data.role : '';
     }
-    function isAdmin() { return hasActiveProfile() && userRole() == 'platformAdmin'; }
+    function hasAdminClaim() { return signedIn() && request.auth.token.admin == true; }
+    function isAdmin() { return hasActiveProfile() && userRole() == 'platformAdmin' && hasAdminClaim(); }
     function isStudent() { return hasActiveProfile() && userRole() == 'student'; }
     function isSupervisor() { return hasActiveProfile() && userRole() == 'hostSupervisor'; }
     function isCoordinator() { return hasActiveProfile() && userRole() == 'universityCoordinator'; }

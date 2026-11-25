@@ -1,5 +1,5 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { onAuthStateChanged, type User } from 'firebase/auth';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { onIdTokenChanged, type User } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { auth, db, firebaseConfigured, functions } from './firebase';
@@ -22,6 +22,7 @@ type AuthState = {
   loading: boolean;
   user: User | null;
   profile: UserProfile | null;
+  isAdmin: boolean;
   error: string;
   refreshProfile: () => Promise<void>;
 };
@@ -31,47 +32,60 @@ const AuthContext = createContext<AuthState>({
   loading: false,
   user: null,
   profile: null,
+  isAdmin: false,
   error: '',
   refreshProfile: async () => undefined,
 });
 
+function hasAdminClaim(value: unknown): boolean {
+  return value === true;
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(firebaseConfigured);
   const [error, setError] = useState('');
 
-  async function refreshProfile() {
-    if (!auth?.currentUser || !db || !functions) {
+  const refreshProfile = useCallback(async () => {
+    const currentUser = auth?.currentUser;
+    if (!currentUser || !db || !functions) {
       setProfile(null);
+      setIsAdmin(false);
       return;
     }
     setLoading(true);
     setError('');
     try {
+      const tokenResult = await currentUser.getIdTokenResult();
+      const adminClaim = hasAdminClaim(tokenResult.claims.admin);
       const ensureProfile = httpsCallable(functions, 'ensureMyProfile');
       await ensureProfile();
-      const snapshot = await getDoc(doc(db, 'users', auth.currentUser.uid));
+      const snapshot = await getDoc(doc(db, 'users', currentUser.uid));
       if (!snapshot.exists()) throw new Error('Your account profile is not ready. Sign out and try again shortly.');
       const nextProfile = { uid: snapshot.id, ...snapshot.data() } as UserProfile;
       setProfile(nextProfile);
+      setIsAdmin(adminClaim && nextProfile.role === 'platformAdmin' && nextProfile.status === 'active');
       if (nextProfile.status !== 'active') setError('This account is not active. Contact the platform team for assistance.');
     } catch (cause) {
       setProfile(null);
+      setIsAdmin(false);
       setError(cause instanceof Error ? cause.message : 'We could not load your account profile. Try again.');
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
     if (!auth) {
       setLoading(false);
       return;
     }
-    return onAuthStateChanged(auth, async (nextUser) => {
+    return onIdTokenChanged(auth, async (nextUser) => {
       setUser(nextUser);
       setProfile(null);
+      setIsAdmin(false);
       setError('');
       if (!nextUser) {
         setLoading(false);
@@ -84,11 +98,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       await refreshProfile();
     });
-    // refreshProfile intentionally reads the current Firebase user from Auth.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [refreshProfile]);
 
-  const value = useMemo(() => ({ configured: firebaseConfigured, loading, user, profile, error, refreshProfile }), [loading, user, profile, error]);
+  const value = useMemo(() => ({ configured: firebaseConfigured, loading, user, profile, isAdmin, error, refreshProfile }), [loading, user, profile, isAdmin, error, refreshProfile]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
+import { ProtectedAdminRoute } from './components/ProtectedAdminRoute';
 import { ToastProvider } from './components/ui';
 import { AuthProvider } from './lib/AuthContext';
 import { HomePage } from './pages/HomePage';
@@ -13,6 +14,7 @@ import { ReportPage } from './pages/ReportPage';
 import { EventsPage } from './pages/EventsPage';
 import { ResourcesPage } from './pages/ResourcesPage';
 import { AdminPage } from './pages/AdminPage';
+import { UnauthorizedPage } from './pages/UnauthorizedPage';
 
 export default function App() {
   return (
@@ -31,7 +33,8 @@ export default function App() {
               <Route path="/report" element={<ReportPage />} />
               <Route path="/events" element={<EventsPage />} />
               <Route path="/resources" element={<ResourcesPage />} />
-              <Route path="/admin/*" element={<AdminPage />} />
+              <Route path="/unauthorized" element={<UnauthorizedPage />} />
+              <Route path="/admin/*" element={<ProtectedAdminRoute><AdminPage /></ProtectedAdminRoute>} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </AppShell>

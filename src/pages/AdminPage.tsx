@@ -7,6 +7,17 @@ import { useAuth, type AccountRole } from '../lib/AuthContext';
 import { db, functions } from '../lib/firebase';
 
 type Row = Record<string, unknown> & { id: string };
+type AdminAccount = {
+  uid: string;
+  email: string;
+  displayName: string;
+  emailVerified: boolean;
+  disabled: boolean;
+  isAdmin: boolean;
+  profileRole: string | null;
+  status: string;
+  createdAt: string | null;
+};
 type AdminData = {
   users: Row[]; internships: Row[]; applications: Row[]; placements: Row[];
   logbookEntries: Row[]; events: Row[]; resources: Row[]; faqs: Row[];
@@ -53,13 +64,14 @@ function actionError(error: unknown) {
 function currentUserLabel(row: Row) { return asString(row.displayName) || asString(row.email) || row.id; }
 
 export function AdminPage() {
-  const { configured, loading: authLoading, user, profile, error: authError } = useAuth();
+  const { configured, loading: authLoading, user, profile, error: authError, isAdmin } = useAuth();
   const toast = useToast();
   const [section, setSection] = useState<Section>('overview');
   const [data, setData] = useState<AdminData>(emptyData);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [actionErrorText, setActionErrorText] = useState('');
+  const [adminAccounts, setAdminAccounts] = useState<AdminAccount[]>([]);
   const [search, setSearch] = useState('');
   const [listing, setListing] = useState<Record<string, string> | null>(null);
   const [editingListingId, setEditingListingId] = useState('');
@@ -72,18 +84,22 @@ export function AdminPage() {
   const [editingNetworkId, setEditingNetworkId] = useState('');
   const [networkFormOpen, setNetworkFormOpen] = useState(false);
 
-  const isAdmin = profile?.role === 'platformAdmin' && profile.status === 'active';
   const reload = useCallback(async () => {
     const firestore = db;
     if (!firestore || !isAdmin) return;
     setLoading(true);
     setLoadError('');
     try {
-      const [result, skillsResult] = await Promise.all([Promise.all(collectionNames.map(async (name) => {
-        const snapshot = await getDocs(query(collection(firestore, name), orderBy('createdAt', 'desc'), limit(100)));
-        return [name, snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))] as const;
-      })), functions ? httpsCallable<undefined, { records: Row[] }>(functions, 'getAdminSkillWorkspace')(undefined) : Promise.resolve({ data: { records: [] } })]);
+      const [result, skillsResult, adminAccountsResult] = await Promise.all([
+        Promise.all(collectionNames.map(async (name) => {
+          const snapshot = await getDocs(query(collection(firestore, name), orderBy('createdAt', 'desc'), limit(100)));
+          return [name, snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))] as const;
+        })),
+        functions ? httpsCallable<undefined, { records: Row[] }>(functions, 'getAdminSkillWorkspace')(undefined) : Promise.resolve({ data: { records: [] } }),
+        functions ? httpsCallable<undefined, { accounts: AdminAccount[] }>(functions, 'getAdminAccounts')(undefined) : Promise.resolve({ data: { accounts: [] } }),
+      ]);
       setData({ ...Object.fromEntries(result), skills: skillsResult.data.records } as AdminData);
+      setAdminAccounts(adminAccountsResult.data.accounts);
     } catch (cause) {
       setLoadError(actionError(cause));
     } finally {
@@ -254,7 +270,11 @@ export function AdminPage() {
   }
 
   function renderUsers() {
-    return <section className="stack"><div><h2>User profiles and access</h2><p className="muted small">Link users to a verified institution or host organisation before granting coordinator or supervisor access. Privileged role grants go through a trusted function; platform-admin assignments remain operator-managed.</p></div><label className="admin-search" htmlFor="admin-user-search">Search users<input id="admin-user-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Name, email, role, or status" /></label><Card><div className="table-wrap"><table><thead><tr><th>User</th><th>UID</th><th>Role</th><th>Verified affiliation</th><th>Status</th><th>Account action</th></tr></thead><tbody>{filteredUsers.map(roleStatusRow)}</tbody></table></div>{filteredUsers.length === 0 && <EmptyState title="No user profiles found">Profiles appear after users complete verified-email registration.</EmptyState>}<p className="form-hint">Showing up to the latest 100 user profiles. Role and affiliation changes are audited. Admin accounts are protected here and managed by the authorized operator process.</p></Card></section>;
+    const term = search.trim().toLocaleLowerCase();
+    const filteredAdminAccounts = adminAccounts.filter((account) => !term || `${account.displayName} ${account.email} ${account.uid} ${account.profileRole ?? ''} ${account.status} ${account.isAdmin ? 'admin' : 'user'}`.toLocaleLowerCase().includes(term));
+    return <section className="stack"><div><h2>User profiles and access</h2><p className="muted small">Link users to a verified institution or host organisation before granting coordinator or supervisor access. Administrative access is a separate Firebase claim managed by trusted callable code.</p></div><label className="admin-search" htmlFor="admin-user-search">Search users<input id="admin-user-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Name, email, UID, role, or status" /></label>
+      <Card><div className="cluster cluster--between"><div><h3>Administrator access</h3><p className="muted small">Only accounts with the server-managed <code>admin: true</code> claim and an active platform-admin profile can open this dashboard.</p></div><Tag tone="accent">Claim protected</Tag></div>{adminAccounts.length ? <div className="table-wrap"><table><thead><tr><th>Registered account</th><th>UID</th><th>Access</th><th>Profile status</th><th>Action</th></tr></thead><tbody>{filteredAdminAccounts.map((account) => <tr key={account.uid}><td><strong>{account.displayName || account.email || account.uid}</strong><br /><span className="muted small">{account.email || 'No email'}{account.emailVerified ? ' · verified' : ' · unverified'}</span></td><td>{account.uid}</td><td>{account.isAdmin ? <Tag tone="accent">Admin</Tag> : <Tag>Standard account</Tag>}</td><td><Tag tone={account.status === 'active' ? 'success' : 'warning'}>{displayStatus(account.status)}{account.disabled ? ' · disabled' : ''}</Tag></td><td><Button size="small" variant={account.isAdmin ? 'danger' : 'secondary'} disabled={account.uid === user?.uid} onClick={() => { const next = !account.isAdmin; if (window.confirm(`${next ? 'Grant administrator access to' : 'Revoke administrator access from'} ${account.displayName || account.email || account.uid}?`)) void runCallable('setAdminAccess', { uid: account.uid, admin: next }, next ? 'Administrator access granted.' : 'Administrator access revoked.'); }}>{account.isAdmin ? 'Revoke admin' : 'Grant admin'}</Button></td></tr>)}</tbody></table></div> : <EmptyState title="No registered accounts found">Verified Firebase accounts appear here so an authorized administrator can manage access.</EmptyState>}{adminAccounts.length > 0 && filteredAdminAccounts.length === 0 && <EmptyState title="No matching accounts">Adjust the search to find a registered account.</EmptyState>}<p className="form-hint">Administrator grants and revocations update Firebase Auth custom claims through Cloud Functions. Claim changes take effect for the target account after its Firebase ID token refreshes or the user signs in again. You cannot revoke your own access.</p></Card>
+      <Card><div className="table-wrap"><table><thead><tr><th>User</th><th>UID</th><th>Role</th><th>Verified affiliation</th><th>Status</th><th>Account action</th></tr></thead><tbody>{filteredUsers.map(roleStatusRow)}</tbody></table></div>{filteredUsers.length === 0 && <EmptyState title="No user profiles found">Profiles appear after users complete verified-email registration.</EmptyState>}<p className="form-hint">Showing up to the latest 100 user profiles. Role and affiliation changes are audited.</p></Card></section>;
   }
 
   function renderPartners() {

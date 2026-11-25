@@ -21,19 +21,19 @@ To run the app against all emulators locally, build Functions first, set `VITE_U
 
 ## First platform administrator
 
-There are no demo credentials, client-side role selectors, or admin self-registration. The one-time bootstrap requires an operator-selected Firebase Authentication UID and Google Application Default Credentials with narrowly scoped access to the production Firebase project.
+There are no demo credentials, client-side role selectors, or admin self-registration. Administrative access is one Firebase Authentication custom claim, `admin: true`, paired with the existing active `platformAdmin` profile role. The one-time bootstrap requires an operator-selected Firebase Authentication UID and Google Application Default Credentials with narrowly scoped access to the production Firebase project.
 
 1. Create the intended administrator account through the normal student registration flow and verify its email. Confirm the UID directly in Firebase Authentication with the account owner.
 2. Build the Functions package: `pnpm build:backend`.
 3. On a trusted operator workstation, authenticate using a protected service-account file outside the repository or another approved Application Default Credentials method. Never copy a service-account JSON file into this repository or `.env`.
 4. Independently verify the target UID and project. Then run the one-time bootstrap exactly once: `pnpm --filter internshipnodes-functions bootstrap:first-admin --project aditermship --uid <VERIFIED_UID>`.
-5. Confirm the new account can access `/admin`; record the operator identity in the cloud provider's IAM/Cloud Audit Log. The script refuses a second bootstrap and writes an audit event.
+5. Confirm the new account can access `/admin`; record the operator identity in the cloud provider's IAM/Cloud Audit Log. The script refuses a second bootstrap and writes an audit event. The administrator must sign out and back in, or refresh its Firebase ID token, after the claim is set.
 
 The bootstrap script has **not** been run: no target UID was supplied. Do not run it against production without the verified UID and operator credential setup.
 
 ## Managed account roles
 
-New users receive only the `student` role. An authorized active platform admin may link accounts to verified institutions or host organisations, then grant the existing `universityCoordinator` or `hostSupervisor` role through the dashboard. Cloud Functions verify the relationship; Firestore Rules re-check that the linked affiliation remains verified for scoped access. Admin accounts cannot be granted from the dashboard; the first account uses the operator bootstrap. Changing a supervisor's host affiliation is blocked while that supervisor has active placements. Supervisors may sign only entries for their assigned placements; admins may return entries but cannot sign on a supervisor's behalf.
+New users receive only the `student` profile role and no admin claim. An active administrator may identify a verified Firebase account in the existing Users section and grant or revoke the single `admin: true` claim through the trusted `setAdminAccess` callable; self-revocation is blocked. Claim changes take effect after the target account signs in again or refreshes its Firebase ID token. The first account uses the operator bootstrap. Administrators may also link accounts to verified institutions or host organisations, then grant the existing `universityCoordinator` or `hostSupervisor` profile role. Cloud Functions verify the relationship; Firestore Rules re-check that the linked affiliation remains verified for scoped access. Changing a supervisor's host affiliation is blocked while that supervisor has active placements. Supervisors may sign only entries for their assigned placements; admins may return entries but cannot sign on a supervisor's behalf.
 
 ## Production deployment caution
 
