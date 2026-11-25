@@ -204,3 +204,25 @@ th { color: var(--muted); font-size: .74rem; font-weight: 700; text-transform: u
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }
+
+.admin-security-banner { display: flex; align-items: flex-start; gap: 11px; padding: 14px 16px; margin: 0 0 16px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface); font-size: .82rem; }
+.admin-security-banner p span { color: var(--muted); }
+.admin-security-dot { width: 10px; height: 10px; flex: 0 0 auto; margin-top: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 4px color-mix(in srgb, var(--green) 17%, transparent); }
+.admin-nav { display: flex; gap: 6px; margin: 0 0 20px; padding: 5px; overflow-x: auto; border: 1px solid var(--line); border-radius: 13px; background: var(--surface); scrollbar-width: thin; }
+.admin-nav__link { min-height: 38px; padding: 8px 12px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font-size: .8rem; font-weight: 700; white-space: nowrap; }
+.admin-nav__link:hover { color: var(--ink); background: var(--surface-alt); }
+.admin-nav__link--active { color: #16130e; background: var(--yellow); }
+.admin-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.queue-row, .activity-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: .86rem; }
+.activity-row { align-items: flex-start; flex-direction: column; gap: 3px; }
+.activity-row time { align-self: flex-end; }
+.admin-search { max-width: 580px; }
+.admin-editor { border-top: 4px solid var(--yellow); }
+.admin-editor h3 { margin-bottom: 3px; }
+.inline-label { display: block; min-width: 190px; }
+.inline-label select { min-height: 36px; padding: 7px 9px; font-size: .8rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.admin-action-error { margin-bottom: 14px; }
+.admin-action-error p { margin-top: 5px; }
+@media (max-width: 900px) { .admin-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .admin-metrics { grid-template-columns: 1fr 1fr; gap: 9px; } .admin-nav { margin-right: -3px; margin-left: -3px; } .admin-nav__link { padding: 8px 10px; } .admin-security-banner { padding: 12px; } }
