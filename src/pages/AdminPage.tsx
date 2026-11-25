@@ -1,0 +1,306 @@
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
+import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
+import { Button, Card, EmptyState, MetricCard, PageHeading, Tag, useToast } from '../components/ui';
+import { useAuth, type AccountRole } from '../lib/AuthContext';
+import { db, functions } from '../lib/firebase';
+
+type Row = Record<string, unknown> & { id: string };
+type AdminData = {
+  users: Row[]; internships: Row[]; applications: Row[]; placements: Row[];
+  logbookEntries: Row[]; events: Row[]; resources: Row[]; faqs: Row[];
+  templates: Row[]; enquiries: Row[]; auditLogs: Row[]; organizations: Row[]; institutions: Row[]; skills: Row[];
+};
+type Section = 'overview' | 'internships' | 'operations' | 'users' | 'partners' | 'skills' | 'content' | 'enquiries' | 'audit';
+type ContentCollection = 'events' | 'resources' | 'faqs' | 'templates';
+type NetworkKind = 'organization' | 'institution';
+const collectionNames: Exclude<keyof AdminData, 'skills'>[] = ['users', 'internships', 'applications', 'placements', 'logbookEntries', 'events', 'resources', 'faqs', 'templates', 'enquiries', 'auditLogs', 'organizations', 'institutions'];
+const emptyData: AdminData = { users: [], internships: [], applications: [], placements: [], logbookEntries: [], events: [], resources: [], faqs: [], templates: [], enquiries: [], auditLogs: [], organizations: [], institutions: [], skills: [] };
+const roleLabels: Record<AccountRole, string> = { student: 'Student', hostSupervisor: 'Host supervisor', universityCoordinator: 'University coordinator', platformAdmin: 'Platform admin' };
+const sections: { id: Section; label: string }[] = [
+  { id: 'overview', label: 'Overview' }, { id: 'internships', label: 'Internships' },
+  { id: 'operations', label: 'Applications & progress' }, { id: 'users', label: 'Users' }, { id: 'partners', label: 'Partners & affiliations' }, { id: 'skills', label: 'Skills & endorsements' },
+  { id: 'content', label: 'Public content' }, { id: 'enquiries', label: 'Enquiries' }, { id: 'audit', label: 'Audit log' },
+];
+const listingDefaults = { title: '', host: '', organizationId: '', role: '', town: '', region: 'Central', support: 'Unpaid', slots: '1', description: '', requirements: '', status: 'draft' };
+const contentDefaults: Record<ContentCollection, Record<string, string>> = {
+  events: { title: '', startAt: '', venue: '', category: '', description: '', status: 'draft' },
+  resources: { title: '', body: '', category: '', status: 'draft' },
+  faqs: { question: '', answer: '', status: 'draft' },
+  templates: { title: '', body: '', category: '', status: 'draft' },
+};
+const contentFields: Record<ContentCollection, { name: string; label: string; multiline?: boolean; type?: string }[]> = {
+  events: [{ name: 'title', label: 'Event title' }, { name: 'startAt', label: 'Date and time', type: 'datetime-local' }, { name: 'venue', label: 'Venue' }, { name: 'category', label: 'Category' }, { name: 'description', label: 'Description', multiline: true }],
+  resources: [{ name: 'title', label: 'Resource title' }, { name: 'category', label: 'Category' }, { name: 'body', label: 'Resource content', multiline: true }],
+  faqs: [{ name: 'question', label: 'Question' }, { name: 'answer', label: 'Answer', multiline: true }],
+  templates: [{ name: 'title', label: 'Template title' }, { name: 'category', label: 'Category' }, { name: 'body', label: 'Template body', multiline: true }],
+};
+
+function asString(value: unknown, fallback = '') { return typeof value === 'string' ? value : fallback; }
+function dateLabel(value: unknown) {
+  if (!value) return '—';
+  const date = typeof value === 'object' && value && 'toDate' in value && typeof (value as { toDate?: unknown }).toDate === 'function'
+    ? (value as { toDate: () => Date }).toDate()
+    : new Date(String(value));
+  return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat('en-UG', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+}
+function displayStatus(status: unknown) { return asString(status, 'unknown').replace(/([A-Z])/g, ' $1').replace(/^./, (letter) => letter.toUpperCase()); }
+function actionError(error: unknown) {
+  const message = error instanceof Error ? error.message : 'The action could not be completed.';
+  return message.replace(/^FirebaseError:\s*/i, '');
+}
+function currentUserLabel(row: Row) { return asString(row.displayName) || asString(row.email) || row.id; }
+
+export function AdminPage() {
+  const { configured, loading: authLoading, user, profile, error: authError } = useAuth();
+  const toast = useToast();
+  const [section, setSection] = useState<Section>('overview');
+  const [data, setData] = useState<AdminData>(emptyData);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [actionErrorText, setActionErrorText] = useState('');
+  const [search, setSearch] = useState('');
+  const [listing, setListing] = useState<Record<string, string> | null>(null);
+  const [editingListingId, setEditingListingId] = useState('');
+  const [contentCollection, setContentCollection] = useState<ContentCollection>('events');
+  const [contentDraft, setContentDraft] = useState<Record<string, string> | null>(null);
+  const [editingContentId, setEditingContentId] = useState('');
+  const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
+  const [networkKind, setNetworkKind] = useState<NetworkKind>('organization');
+  const [networkDraft, setNetworkDraft] = useState({ name: '', town: '', region: 'Central', contactEmail: '', status: 'pending' });
+  const [editingNetworkId, setEditingNetworkId] = useState('');
+  const [networkFormOpen, setNetworkFormOpen] = useState(false);
+
+  const isAdmin = profile?.role === 'platformAdmin' && profile.status === 'active';
+  const reload = useCallback(async () => {
+    const firestore = db;
+    if (!firestore || !isAdmin) return;
+    setLoading(true);
+    setLoadError('');
+    try {
+      const [result, skillsResult] = await Promise.all([Promise.all(collectionNames.map(async (name) => {
+        const snapshot = await getDocs(query(collection(firestore, name), orderBy('createdAt', 'desc'), limit(100)));
+        return [name, snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))] as const;
+      })), functions ? httpsCallable<undefined, { records: Row[] }>(functions, 'getAdminSkillWorkspace')(undefined) : Promise.resolve({ data: { records: [] } })]);
+      setData({ ...Object.fromEntries(result), skills: skillsResult.data.records } as AdminData);
+    } catch (cause) {
+      setLoadError(actionError(cause));
+    } finally {
+      setLoading(false);
+    }
+  }, [isAdmin]);
+
+  useEffect(() => { void reload(); }, [reload]);
+
+  async function runCallable(name: string, payload: Record<string, unknown>, successMessage: string) {
+    if (!functions) { setActionErrorText('Firebase Functions are not configured.'); return false; }
+    setActionErrorText('');
+    try {
+      await httpsCallable(functions, name)(payload);
+      toast(successMessage);
+      await reload();
+      return true;
+    } catch (cause) {
+      setActionErrorText(actionError(cause));
+      return false;
+    }
+  }
+
+  const filteredUsers = useMemo(() => {
+    const term = search.trim().toLocaleLowerCase();
+    return data.users.filter((item) => !term || `${currentUserLabel(item)} ${asString(item.email)} ${asString(item.role)} ${asString(item.status)}`.toLocaleLowerCase().includes(term));
+  }, [data.users, search]);
+  const filteredListings = useMemo(() => {
+    const term = search.trim().toLocaleLowerCase();
+    return data.internships.filter((item) => !term || `${asString(item.title)} ${asString(item.host)} ${asString(item.town)} ${asString(item.region)} ${asString(item.status)}`.toLocaleLowerCase().includes(term));
+  }, [data.internships, search]);
+
+  if (authLoading) return <Card role="status" aria-live="polite"><p>Checking your account permissions…</p></Card>;
+  if (!configured) return <Card className="notice-card" role="alert"><PageHeading eyebrow="Administration" title="Admin setup required" description="Firebase is not configured in this build, so administrative data cannot be loaded." /><p className="muted">Set the Firebase web configuration values in the deployment environment. No sample admin account is provided.</p></Card>;
+  if (!user) return <Card className="notice-card"><PageHeading eyebrow="Restricted area" title="Sign in required" description="Only authorized platform administrators can access this dashboard." /><p className="muted">{authError || 'Sign in with your authorized account to continue.'}</p><Link className="button button--primary" to="/login" style={{ marginTop: 14 }}>Go to sign in</Link></Card>;
+  if (!isAdmin) return <Card className="notice-card" role="alert"><PageHeading eyebrow="Restricted area" title="Access denied" description="Your account does not have active platform-administrator access." /><p className="muted">Contact an authorized platform administrator if you believe this is an error. No role can be granted from this screen.</p></Card>;
+
+  async function saveListing(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!listing) return;
+    const payload: Record<string, unknown> = { ...listing, slots: Number(listing.slots) };
+    if (payload.status === 'published' && !window.confirm('Publish this internship listing so it becomes visible publicly?')) return;
+    const ok = await runCallable('saveInternship', { id: editingListingId || undefined, data: payload }, editingListingId ? 'Internship updated.' : 'Internship created.');
+    if (ok) { setListing(null); setEditingListingId(''); }
+  }
+
+  async function saveContent(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!contentDraft) return;
+    const payload = { ...contentDraft };
+    if (contentCollection === 'events') payload.startAt = new Date(payload.startAt).toISOString();
+    if (payload.status === 'published' && !window.confirm('Publish this content so it appears on the public site?')) return;
+    const ok = await runCallable('savePublicContent', { collection: contentCollection, id: editingContentId || undefined, data: payload }, editingContentId ? 'Content updated.' : 'Content created.');
+    if (ok) { setContentDraft(null); setEditingContentId(''); }
+  }
+
+  async function saveNetwork(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (networkDraft.status === 'verified' && !window.confirm(`Verify this ${networkKind}? Only verified records may be linked to privileged user accounts.`)) return;
+    const ok = await runCallable('saveNetworkRecord', { kind: networkKind, id: editingNetworkId || undefined, data: networkDraft }, editingNetworkId ? 'Affiliation record updated.' : 'Affiliation record created.');
+    if (ok) { setNetworkDraft({ name: '', town: '', region: 'Central', contactEmail: '', status: 'pending' }); setEditingNetworkId(''); setNetworkFormOpen(false); }
+  }
+
+  const roleStatusRow = (row: Row) => (
+    <tr key={row.id}>
+      <td><strong>{currentUserLabel(row)}</strong><br /><span className="muted small">{asString(row.email, 'No email')}</span></td>
+      <td>{row.id}</td>
+      <td>
+        {row.role === 'platformAdmin' ? <Tag tone="accent">Platform admin · protected</Tag> : (
+          <label className="inline-label" htmlFor={`role-${row.id}`}>
+            <span className="sr-only">Role for {currentUserLabel(row)}</span>
+            <select id={`role-${row.id}`} value={asString(row.role, 'student')} onChange={(event) => {
+              const nextRole = event.target.value as AccountRole;
+              if (window.confirm(`Change ${currentUserLabel(row)}'s role to ${roleLabels[nextRole]}?`)) void runCallable('setUserRole', { uid: row.id, role: nextRole }, 'User role updated.');
+            }}>
+              {(['student', 'hostSupervisor', 'universityCoordinator'] as AccountRole[]).map((role) => <option key={role} value={role}>{roleLabels[role]}</option>)}
+            </select>
+          </label>
+        )}
+      </td>
+      <td>{row.role === 'platformAdmin' ? 'Operator-managed' : (() => {
+        const kind: NetworkKind = row.role === 'hostSupervisor' ? 'organization' : 'institution';
+        const field = kind === 'organization' ? 'organizationId' : 'institutionId';
+        const records = (kind === 'organization' ? data.organizations : data.institutions).filter((item) => item.status === 'verified');
+        const currentId = asString(row[field]);
+        const selected = records.find((item) => item.id === currentId);
+        return <label className="inline-label" htmlFor={`affiliation-${row.id}`}><span className="sr-only">Verified {kind} for {currentUserLabel(row)}</span><select id={`affiliation-${row.id}`} value={currentId} onChange={(event) => {
+          const affiliationId = event.target.value;
+          if (!affiliationId || affiliationId === currentId) return;
+          const label = asString(records.find((item) => item.id === affiliationId)?.name, affiliationId);
+          if (window.confirm(`Link ${currentUserLabel(row)} to verified ${kind} “${label}”?`)) void runCallable('setUserAffiliation', { uid: row.id, kind, affiliationId }, 'Verified affiliation linked.');
+        }}><option value="">{selected ? asString(selected.name) : 'Choose verified record'}</option>{records.filter((item) => item.id !== currentId).map((item) => <option key={item.id} value={item.id}>{asString(item.name)} · {asString(item.town)}</option>)}</select></label>;
+      })()}</td>
+      <td><Tag tone={row.status === 'active' ? 'success' : 'warning'}>{displayStatus(row.status)}</Tag></td>
+      <td>{row.role === 'platformAdmin' ? 'Operator-managed' : <Button size="small" variant={row.status === 'suspended' ? 'secondary' : 'danger'} onClick={() => {
+        const next = row.status === 'suspended' ? 'active' : 'suspended';
+        const ok = window.confirm(`${next === 'suspended' ? 'Suspend' : 'Reactivate'} ${currentUserLabel(row)}? This will ${next === 'suspended' ? 'block account sign-in' : 'restore account sign-in'}.`);
+        if (ok) void runCallable('setAccountStatus', { uid: row.id, status: next }, `Account ${next === 'suspended' ? 'suspended' : 'reactivated'}.`);
+      }}>{row.status === 'suspended' ? 'Reactivate' : 'Suspend'}</Button>}</td>
+    </tr>
+  );
+
+  function renderOverview() {
+    const pendingApps = data.applications.filter((item) => ['applied', 'underReview', 'shortlisted'].includes(asString(item.status))).length;
+    const pendingLogs = data.logbookEntries.filter((item) => item.status === 'pending').length;
+    const newEnquiries = data.enquiries.filter((item) => item.status === 'new').length;
+    const draftListings = data.internships.filter((item) => item.status === 'draft').length;
+    return <>
+      <div className="admin-metrics">
+        <MetricCard label="Registered accounts" value={data.users.length} note="Latest 100 profiles" />
+        <MetricCard label="Published internships" value={data.internships.filter((item) => item.status === 'published').length} note={`${draftListings} drafts awaiting publication`} />
+        <MetricCard label="Applications to review" value={pendingApps} note="Applied, under review, or shortlisted" />
+        <MetricCard label="Open enquiries" value={newEnquiries} note="Submitted contact and partnership requests" />
+      </div>
+      <section className="section grid grid--two" aria-label="Review queues and recent activity">
+        <Card className="stack">
+          <div className="cluster cluster--between"><h2>Awaiting attention</h2><Tag tone="warning">Review queue</Tag></div>
+          <div className="queue-row"><span>Applications</span><strong>{pendingApps}</strong></div>
+          <div className="queue-row"><span>Logbook entries</span><strong>{pendingLogs}</strong></div>
+          <div className="queue-row"><span>New enquiries</span><strong>{newEnquiries}</strong></div>
+          <div className="queue-row"><span>Draft internship listings</span><strong>{draftListings}</strong></div>
+          <p className="form-hint">Counts are based on the latest 100 records returned for each collection. Use the relevant section to review records.</p>
+        </Card>
+        <Card className="stack">
+          <div className="cluster cluster--between"><h2>Recent admin activity</h2><Button size="small" variant="quiet" onClick={() => setSection('audit')}>Open audit log</Button></div>
+          {data.auditLogs.length ? data.auditLogs.slice().sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? ''))).slice(0, 8).map((item) => <div className="activity-row" key={item.id}><strong>{displayStatus(item.action)}</strong><span className="muted small">{asString(item.targetType)} · {asString(item.targetId)}</span><time className="muted small">{dateLabel(item.createdAt)}</time></div>) : <EmptyState title="No admin actions recorded yet">Important actions will appear here after the first audited changes.</EmptyState>}
+        </Card>
+      </section>
+    </>;
+  }
+
+  function renderInternships() {
+    return <section className="stack">
+      <div className="section-heading"><div><h2>Internship listings</h2><p className="muted small">Only published listings appear to the public.</p></div><Button variant="primary" onClick={() => { setListing({ ...listingDefaults }); setEditingListingId(''); }}>Create listing</Button></div>
+      <label className="admin-search" htmlFor="admin-listing-search">Search listings<input id="admin-listing-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Title, host, town, region, or status" /></label>
+      {listing && <Card className="admin-editor"><div className="cluster cluster--between"><h3>{editingListingId ? 'Edit internship' : 'New internship'}</h3><Button size="small" variant="quiet" onClick={() => setListing(null)}>Close form</Button></div>
+        <form className="form-stack" onSubmit={saveListing}>
+          <div className="form-row"><label>Listing title<input required maxLength={140} value={listing.title} onChange={(e) => setListing({ ...listing, title: e.target.value })} /></label><label>Host organisation<select required={listing.status === 'published'} value={listing.organizationId} onChange={(e) => { const selected = data.organizations.find((organization) => organization.id === e.target.value); setListing({ ...listing, organizationId: e.target.value, host: asString(selected?.name, listing.host) }); }}><option value="">Unlinked draft — cannot publish</option>{listing.organizationId && !data.organizations.some((organization) => organization.id === listing.organizationId) && <option value={listing.organizationId}>Linked host record · {listing.organizationId}</option>}{data.organizations.map((organization) => <option key={organization.id} value={organization.id}>{asString(organization.name)} · {displayStatus(organization.status)}</option>)}</select></label></div>
+          <label>Host display name<input required={!listing.organizationId} readOnly={Boolean(listing.organizationId)} maxLength={160} value={listing.host} onChange={(e) => setListing({ ...listing, host: e.target.value })} /></label>
+          <p className="form-hint">Public internship listings must belong to a verified host organisation. Manage verification in Partners &amp; affiliations.</p>
+          <div className="form-row"><label>Role<input required maxLength={140} value={listing.role} onChange={(e) => setListing({ ...listing, role: e.target.value })} /></label><label>Town or district<input required maxLength={100} value={listing.town} onChange={(e) => setListing({ ...listing, town: e.target.value })} /></label></div>
+          <div className="form-row"><label>Region<select value={listing.region} onChange={(e) => setListing({ ...listing, region: e.target.value })}>{['Central', 'Eastern', 'Northern', 'Western'].map((region) => <option key={region}>{region}</option>)}</select></label><label>Support<select value={listing.support} onChange={(e) => setListing({ ...listing, support: e.target.value })}>{['Paid', 'Transport', 'Unpaid'].map((support) => <option key={support}>{support}</option>)}</select></label></div>
+          <div className="form-row"><label>Available slots<input type="number" min="0" max="10000" step="1" required value={listing.slots} onChange={(e) => setListing({ ...listing, slots: e.target.value })} /></label><label>Publication status<select value={listing.status} onChange={(e) => setListing({ ...listing, status: e.target.value })}>{['draft', 'published', 'archived'].map((status) => <option key={status} value={status}>{displayStatus(status)}</option>)}</select></label></div>
+          <label>Description<textarea maxLength={3000} rows={4} value={listing.description} onChange={(e) => setListing({ ...listing, description: e.target.value })} /></label>
+          <label>Requirements<textarea maxLength={2000} rows={3} value={listing.requirements} onChange={(e) => setListing({ ...listing, requirements: e.target.value })} /></label>
+          <p className="form-hint">Validation and publication permissions are enforced by Cloud Functions. Publishing requires confirmation.</p><Button type="submit" variant="primary">{editingListingId ? 'Save changes' : 'Create listing'}</Button>
+        </form>
+      </Card>}
+      <Card><div className="table-wrap"><table><thead><tr><th>Listing</th><th>Location</th><th>Slots</th><th>Status</th><th>Actions</th></tr></thead><tbody>{filteredListings.map((item) => <tr key={item.id}><td><strong>{asString(item.title, asString(item.role))}</strong><br /><span className="muted small">{asString(item.host)}</span></td><td>{asString(item.town)} · {asString(item.region)}</td><td>{String(item.slots ?? 0)}</td><td><Tag tone={item.status === 'published' ? 'success' : 'warning'}>{displayStatus(item.status)}</Tag></td><td><div className="cluster"><Button size="small" onClick={() => { setListing({ ...listingDefaults, ...Object.fromEntries(Object.entries(item).map(([key, value]) => [key, String(value ?? '')])) }); setEditingListingId(item.id); }}>Edit</Button>{item.status !== 'archived' && <Button size="small" variant="secondary" onClick={() => void runCallable('saveInternship', { id: item.id, data: { ...item, status: 'archived' } }, 'Listing archived.')}>Archive</Button>}<Button size="small" variant="danger" onClick={() => { if (window.confirm(`Permanently delete “${asString(item.title, asString(item.role))}”? This cannot be undone. Listings with applications cannot be deleted.`)) void runCallable('deleteInternship', { id: item.id }, 'Listing deleted.'); }}>Delete</Button></div></td></tr>)}</tbody></table></div>{filteredListings.length === 0 && <EmptyState title="No listings found">Create a draft listing or adjust your search.</EmptyState>}</Card>
+    </section>;
+  }
+
+  function renderOperations() {
+    return <section className="stack">
+      <div><h2>Applications and placement progress</h2><p className="muted small">Review applications and see active placements. Accepting an application creates a placement record.</p></div>
+      <Card><h3>Application review</h3>{data.applications.length ? <div className="table-wrap"><table><thead><tr><th>Application</th><th>Student</th><th>Listing</th><th>Status</th><th>Decision</th></tr></thead><tbody>{data.applications.map((item) => <tr key={item.id}><td>{item.id}<br /><span className="muted small">{dateLabel(item.createdAt)}</span></td><td>{asString(item.studentName, asString(item.studentUid))}</td><td>{asString(item.internshipTitle, asString(item.internshipId))}</td><td><Tag>{displayStatus(item.status)}</Tag></td><td><div className="form-stack"><label>Review note<textarea rows={2} maxLength={1000} value={reviewNotes[item.id] ?? ''} onChange={(e) => setReviewNotes({ ...reviewNotes, [item.id]: e.target.value })} /></label><div className="cluster">{['underReview', 'shortlisted', 'rejected', 'accepted'].map((decision) => <Button key={decision} size="small" variant={decision === 'rejected' ? 'danger' : decision === 'accepted' ? 'primary' : 'secondary'} disabled={!['applied', 'underReview', 'shortlisted'].includes(asString(item.status))} onClick={() => { if (window.confirm(`${displayStatus(decision)} this application?${decision === 'accepted' ? ' This creates a placement record.' : ''}`)) void runCallable('reviewApplication', { applicationId: item.id, status: decision, note: reviewNotes[item.id] ?? '' }, `Application marked ${displayStatus(decision).toLowerCase()}.`); }}>{displayStatus(decision)}</Button>)}</div></div></td></tr>)}</tbody></table></div> : <EmptyState title="No applications yet">Applications will appear here after students submit an application to a published listing.</EmptyState>}</Card>
+      <div className="grid grid--two"><Card><h3>Logbook entries awaiting review</h3>{data.logbookEntries.filter((item) => item.status === 'pending').length ? <div className="table-wrap"><table><thead><tr><th>Entry</th><th>Student</th><th>Week / hours</th><th>Review</th></tr></thead><tbody>{data.logbookEntries.filter((item) => item.status === 'pending').map((item) => <tr key={item.id}><td><strong>{asString(item.topic, item.id)}</strong><br /><span className="muted small">{asString(item.tasks)}</span></td><td>{asString(item.studentUid)}</td><td>Week {String(item.week ?? '—')} · {String(item.hours ?? '—')} hrs</td><td><label>Note<textarea rows={2} maxLength={1000} value={reviewNotes[`log-${item.id}`] ?? ''} onChange={(e) => setReviewNotes({ ...reviewNotes, [`log-${item.id}`]: e.target.value })} /></label><Button size="small" variant="secondary" style={{ marginTop: 8 }} onClick={() => { if (window.confirm('Return this entry to the student for correction? Admins cannot sign on behalf of supervisors.')) void runCallable('reviewLogbookEntry', { entryId: item.id, decision: 'returned', note: reviewNotes[`log-${item.id}`] ?? '' }, 'Entry returned for correction.'); }}>Return for correction</Button></td></tr>)}</tbody></table></div> : <EmptyState title="No pending entries">No logbook entries are currently awaiting review.</EmptyState>}<p className="form-hint">Admins may return entries, but only the assigned supervisor may sign them.</p></Card>
+        <Card><h3>Placement progress</h3>{data.placements.length ? <div className="table-wrap"><table><thead><tr><th>Placement</th><th>Student</th><th>Supervisor assignment</th><th>Status</th></tr></thead><tbody>{data.placements.map((item) => {
+          const eligibleSupervisors = data.users.filter((userRow) => typeof item.organizationId === 'string' && Boolean(item.organizationId) && userRow.role === 'hostSupervisor' && userRow.status === 'active' && userRow.organizationId === item.organizationId && data.organizations.some((organization) => organization.id === userRow.organizationId && organization.status === 'verified'));
+          return <tr key={item.id}><td>{asString(item.internshipTitle, asString(item.id))}</td><td>{asString(item.studentUid)}</td><td><label className="inline-label" htmlFor={`supervisor-${item.id}`}><span className="sr-only">Supervisor assigned to placement {item.id}</span><select id={`supervisor-${item.id}`} value={asString(item.supervisorUid)} onChange={(event) => {
+            const supervisorUid = event.target.value;
+            const supervisor = eligibleSupervisors.find((userRow) => userRow.id === supervisorUid);
+            if (!supervisor || supervisorUid === item.supervisorUid) return;
+            if (window.confirm(`Assign ${currentUserLabel(supervisor)} to supervise this placement?`)) void runCallable('assignPlacementSupervisor', { placementId: item.id, supervisorUid }, 'Placement supervisor assigned.');
+          }}><option value="">Not assigned</option>{eligibleSupervisors.map((supervisor) => <option key={supervisor.id} value={supervisor.id}>{currentUserLabel(supervisor)} · {asString(supervisor.organizationId)}</option>)}</select></label></td><td>{item.status === 'active' ? <Button size="small" variant="secondary" onClick={() => { if (window.confirm('Mark this placement completed? This action cannot be reversed in the dashboard.')) void runCallable('setPlacementStatus', { placementId: item.id, status: 'completed' }, 'Placement marked completed.'); }}>Mark completed</Button> : <Tag>{displayStatus(item.status)}</Tag>}</td></tr>;
+        })}</tbody></table></div> : <EmptyState title="No placements yet">Accepted applications will create placement records.</EmptyState>}<p className="form-hint">Only active supervisors linked to a verified, matching host organisation can be assigned.</p></Card></div>
+    </section>;
+  }
+
+  function renderUsers() {
+    return <section className="stack"><div><h2>User profiles and access</h2><p className="muted small">Link users to a verified institution or host organisation before granting coordinator or supervisor access. Privileged role grants go through a trusted function; platform-admin assignments remain operator-managed.</p></div><label className="admin-search" htmlFor="admin-user-search">Search users<input id="admin-user-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Name, email, role, or status" /></label><Card><div className="table-wrap"><table><thead><tr><th>User</th><th>UID</th><th>Role</th><th>Verified affiliation</th><th>Status</th><th>Account action</th></tr></thead><tbody>{filteredUsers.map(roleStatusRow)}</tbody></table></div>{filteredUsers.length === 0 && <EmptyState title="No user profiles found">Profiles appear after users complete verified-email registration.</EmptyState>}<p className="form-hint">Showing up to the latest 100 user profiles. Role and affiliation changes are audited. Admin accounts are protected here and managed by the authorized operator process.</p></Card></section>;
+  }
+
+  function renderPartners() {
+    const records = networkKind === 'organization' ? data.organizations : data.institutions;
+    return <section className="stack"><div className="section-heading"><div><h2>Partner organisations and institutions</h2><p className="muted small">Verification enables trusted role assignment and scoped data access. Records are private until verified.</p></div><Button variant="primary" onClick={() => { setNetworkDraft({ name: '', town: '', region: 'Central', contactEmail: '', status: 'pending' }); setEditingNetworkId(''); setNetworkFormOpen(true); }}>Add {networkKind === 'organization' ? 'host organisation' : 'institution'}</Button></div>
+      <label>Record type<select value={networkKind} onChange={(event) => { setNetworkKind(event.target.value as NetworkKind); setEditingNetworkId(''); setNetworkFormOpen(false); setNetworkDraft({ name: '', town: '', region: 'Central', contactEmail: '', status: 'pending' }); }}><option value="organization">Host organisations</option><option value="institution">Institutions</option></select></label>
+      {networkFormOpen ? <Card className="admin-editor"><div className="cluster cluster--between"><h3>{editingNetworkId ? 'Edit affiliation record' : 'New affiliation record'}</h3><Button size="small" variant="quiet" onClick={() => { setNetworkDraft({ name: '', town: '', region: 'Central', contactEmail: '', status: 'pending' }); setEditingNetworkId(''); setNetworkFormOpen(false); }}>Close form</Button></div><form className="form-stack" onSubmit={saveNetwork}><label>Name<input required maxLength={180} value={networkDraft.name} onChange={(event) => setNetworkDraft({ ...networkDraft, name: event.target.value })} /></label><div className="form-row"><label>Town or district<input required maxLength={100} value={networkDraft.town} onChange={(event) => setNetworkDraft({ ...networkDraft, town: event.target.value })} /></label><label>Region<select value={networkDraft.region} onChange={(event) => setNetworkDraft({ ...networkDraft, region: event.target.value })}>{['Central', 'Eastern', 'Northern', 'Western'].map((region) => <option key={region}>{region}</option>)}</select></label></div><label>Contact email<input type="email" maxLength={254} value={networkDraft.contactEmail} onChange={(event) => setNetworkDraft({ ...networkDraft, contactEmail: event.target.value })} /></label><label>Verification status<select value={networkDraft.status} onChange={(event) => setNetworkDraft({ ...networkDraft, status: event.target.value })}><option value="pending">Pending review</option><option value="verified">Verified</option><option value="rejected">Rejected</option></select></label><p className="form-hint">Only verified records can be linked to role-bearing accounts. Verification and changes are audited.</p><Button type="submit" variant="primary">Save record</Button></form></Card> : null}
+      <Card><div className="table-wrap"><table><thead><tr><th>Name</th><th>Location</th><th>Contact</th><th>Status</th><th>Action</th></tr></thead><tbody>{records.map((item) => <tr key={item.id}><td><strong>{asString(item.name)}</strong><br /><span className="muted small">{item.id}</span></td><td>{asString(item.town)} · {asString(item.region)}</td><td>{asString(item.contactEmail, '—')}</td><td><Tag tone={item.status === 'verified' ? 'success' : item.status === 'rejected' ? 'warning' : 'neutral'}>{displayStatus(item.status)}</Tag></td><td><Button size="small" onClick={() => { setNetworkDraft({ name: asString(item.name), town: asString(item.town), region: asString(item.region, 'Central'), contactEmail: asString(item.contactEmail), status: asString(item.status, 'pending') }); setEditingNetworkId(item.id); setNetworkFormOpen(true); }}>Edit / verify</Button></td></tr>)}</tbody></table></div>{records.length === 0 && <EmptyState title={`No ${networkKind === 'organization' ? 'organisations' : 'institutions'} yet`}>Create a record, verify it, then link users in the Users section.</EmptyState>}</Card>
+    </section>;
+  }
+
+  function renderSkills() {
+    return <section className="stack"><div><h2>Skills and supervisor endorsements</h2><p className="muted small">Read-only oversight of student practice estimates and verified supervisor endorsements. Admins cannot create an endorsement on behalf of a supervisor.</p></div><Card>{data.skills.length ? <div className="table-wrap"><table><thead><tr><th>Student</th><th>Skill</th><th>Practice estimate</th><th>Endorsements</th></tr></thead><tbody>{data.skills.map((item) => { const endorsements = Array.isArray(item.endorsements) ? item.endorsements as Record<string, unknown>[] : []; return <tr key={`${item.studentUid}-${item.skillId}`}><td>{asString(data.users.find((userRow) => userRow.id === item.studentUid)?.displayName, asString(data.users.find((userRow) => userRow.id === item.studentUid)?.email, asString(item.studentUid)))}</td><td><strong>{asString(item.name)}</strong></td><td>{String(item.practicePercent ?? 0)}%</td><td>{endorsements.length ? endorsements.map((endorsement, index) => <div className="activity-row" key={`${asString(endorsement.placementId)}-${index}`}><strong>{asString(endorsement.note)}</strong><span className="muted small">Supervisor {asString(endorsement.supervisorUid)} · placement {asString(endorsement.placementId)}</span><time className="muted small">{dateLabel(endorsement.createdAt)}</time></div>) : <span className="muted">No verified endorsements</span>}</td></tr>; })}</tbody></table></div> : <EmptyState title="No student skills found">Student skill practice records and supervisor endorsements will appear here as students use the connected skills portfolio.</EmptyState>}<p className="form-hint">Showing up to 200 skill records and up to 20 endorsements per skill. Student CV/report drafts remain private to the student unless an explicitly approved sharing workflow is added.</p></Card></section>;
+  }
+
+  function renderContent() {
+    const items = data[contentCollection];
+    return <section className="stack"><div className="section-heading"><div><h2>Manage public content</h2><p className="muted small">Draft content is private. Publishing makes approved content visible on the matching public page.</p></div><Button variant="primary" onClick={() => { setContentDraft({ ...contentDefaults[contentCollection] }); setEditingContentId(''); }}>Create {contentCollection === 'faqs' ? 'FAQ' : contentCollection.slice(0, -1)}</Button></div>
+      <label>Content type<select value={contentCollection} onChange={(event) => { setContentCollection(event.target.value as ContentCollection); setContentDraft(null); setEditingContentId(''); }}>{(['events', 'resources', 'faqs', 'templates'] as ContentCollection[]).map((name) => <option key={name} value={name}>{name[0].toUpperCase() + name.slice(1)}</option>)}</select></label>
+      {contentDraft && <Card className="admin-editor"><div className="cluster cluster--between"><h3>{editingContentId ? 'Edit content' : 'New content'}</h3><Button size="small" variant="quiet" onClick={() => setContentDraft(null)}>Close form</Button></div><form className="form-stack" onSubmit={saveContent}>{contentFields[contentCollection].map((field) => <label key={field.name}>{field.label}{field.multiline ? <textarea required maxLength={field.name === 'body' || field.name === 'answer' ? 10000 : 3000} rows={5} value={contentDraft[field.name] ?? ''} onChange={(event) => setContentDraft({ ...contentDraft, [field.name]: event.target.value })} /> : <input required type={field.type ?? 'text'} value={contentDraft[field.name] ?? ''} onChange={(event) => setContentDraft({ ...contentDraft, [field.name]: event.target.value })} />}</label>)}<label>Publication status<select value={contentDraft.status} onChange={(event) => setContentDraft({ ...contentDraft, status: event.target.value })}>{['draft', 'published', 'archived'].map((status) => <option key={status} value={status}>{displayStatus(status)}</option>)}</select></label><Button type="submit" variant="primary">{editingContentId ? 'Save content' : 'Create content'}</Button></form></Card>}
+      <Card><div className="table-wrap"><table><thead><tr><th>Content</th><th>Category / location</th><th>Status</th><th>Updated</th><th>Actions</th></tr></thead><tbody>{items.map((item) => { const title = asString(item.title, asString(item.question)); const editValues: Record<string, string> = { ...contentDefaults[contentCollection] }; for (const key of Object.keys(editValues)) editValues[key] = asString(item[key], key === 'startAt' ? '' : editValues[key]); if (contentCollection === 'events' && editValues.startAt) editValues.startAt = new Date(editValues.startAt).toISOString().slice(0, 16); return <tr key={item.id}><td><strong>{title}</strong><br /><span className="muted small">{asString(item.body, asString(item.answer, asString(item.description))).slice(0, 90)}</span></td><td>{asString(item.category, asString(item.venue))}</td><td><Tag tone={item.status === 'published' ? 'success' : 'warning'}>{displayStatus(item.status)}</Tag></td><td>{dateLabel(item.updatedAt)}</td><td><div className="cluster"><Button size="small" onClick={() => { setContentDraft({ ...editValues, status: asString(item.status, 'draft') }); setEditingContentId(item.id); }}>Edit</Button><Button size="small" variant="danger" onClick={() => { if (window.confirm(`Delete “${title}”? This cannot be undone.`)) void runCallable('deletePublicContent', { collection: contentCollection, id: item.id }, 'Content deleted.'); }}>Delete</Button></div></td></tr>; })}</tbody></table></div>{items.length === 0 && <EmptyState title={`No ${contentCollection} yet`}>Create a draft, review it, and publish when it is ready for the public site.</EmptyState>}</Card>
+    </section>;
+  }
+
+  function renderEnquiries() {
+    return <section className="stack"><div><h2>Contact and partnership enquiries</h2><p className="muted small">Submitted contact details are visible only to authorized administrators.</p></div><Card>{data.enquiries.length ? <div className="table-wrap"><table><thead><tr><th>Enquiry</th><th>Contact</th><th>Message</th><th>Status</th><th>Update</th></tr></thead><tbody>{data.enquiries.map((item) => <tr key={item.id}><td><strong>{displayStatus(item.kind)}</strong><br /><span className="muted small">{dateLabel(item.createdAt)}</span></td><td>{asString(item.name, asString(item.contactName))}<br /><a href={`mailto:${asString(item.email)}`}>{asString(item.email)}</a>{typeof item.institution === 'string' && <><br />{asString(item.institution)} · {asString(item.town)}</>}</td><td>{asString(item.message, asString(item.interest))}</td><td><Tag tone={item.status === 'resolved' ? 'success' : 'warning'}>{displayStatus(item.status)}</Tag></td><td><select aria-label={`Update enquiry ${item.id}`} value={asString(item.status, 'new')} onChange={(event) => void runCallable('resolveEnquiry', { id: item.id, status: event.target.value }, 'Enquiry status updated.')}><option value="new">New</option><option value="inProgress">In progress</option><option value="resolved">Resolved</option></select></td></tr>)}</tbody></table></div> : <EmptyState title="No enquiries received">Submitted contact and partnership requests will appear here.</EmptyState>}</Card></section>;
+  }
+
+  function renderAudit() {
+    const sorted = data.auditLogs.slice().sort((a, b) => {
+      const aValue = a.createdAt && typeof a.createdAt === 'object' && 'seconds' in a.createdAt ? Number((a.createdAt as { seconds: number }).seconds) : 0;
+      const bValue = b.createdAt && typeof b.createdAt === 'object' && 'seconds' in b.createdAt ? Number((b.createdAt as { seconds: number }).seconds) : 0;
+      return bValue - aValue;
+    });
+    return <section className="stack"><div><h2>Administrative audit log</h2><p className="muted small">Append-only records are written by trusted functions. Changes include actor, target, time, and changed field names—not sensitive document contents.</p></div><Card>{sorted.length ? <div className="table-wrap"><table><thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Fields</th></tr></thead><tbody>{sorted.map((item) => <tr key={item.id}><td>{dateLabel(item.createdAt)}</td><td>{asString(item.actorUid, 'Operator bootstrap')}<br /><span className="muted small">{asString(item.actorType)}</span></td><td>{asString(item.action)}</td><td>{asString(item.targetType)} / {asString(item.targetId)}</td><td>{Array.isArray(item.changedFields) ? item.changedFields.join(', ') : '—'}</td></tr>)}</tbody></table></div> : <EmptyState title="Audit log is empty">Important admin changes will be recorded here.</EmptyState>}</Card></section>;
+  }
+
+  const sectionContent: Record<Section, () => React.ReactNode> = { overview: renderOverview, internships: renderInternships, operations: renderOperations, users: renderUsers, partners: renderPartners, skills: renderSkills, content: renderContent, enquiries: renderEnquiries, audit: renderAudit };
+  return <>
+    <PageHeading eyebrow="Platform administration · Uganda" title="Admin dashboard" description={`Signed in as ${profile?.email || user.email || 'authorized administrator'}. Manage publishing and platform workflows from one protected workspace.`} action={<Button size="small" variant="secondary" onClick={() => void reload()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh data'}</Button>} />
+    <div className="admin-security-banner"><span className="admin-security-dot" aria-hidden="true" /><p><strong>Protected admin session</strong><span> Authorization is enforced by Firebase Rules and trusted Cloud Functions; this screen is not the security boundary.</span></p></div>
+    <nav className="admin-nav" aria-label="Admin sections">{sections.map((item) => <button key={item.id} type="button" aria-current={section === item.id ? 'page' : undefined} className={section === item.id ? 'admin-nav__link admin-nav__link--active' : 'admin-nav__link'} onClick={() => { setSection(item.id); setSearch(''); setActionErrorText(''); }}>{item.label}</button>)}</nav>
+    {loading && <p role="status" aria-live="polite" className="form-hint">Loading the latest admin records…</p>}
+    {loadError && <Card role="alert" className="form-alert"><strong>Could not load admin records.</strong><p>{loadError}</p><Button size="small" style={{ marginTop: 8 }} onClick={() => void reload()}>Try again</Button></Card>}
+    {actionErrorText && <Card role="alert" className="form-alert admin-action-error"><strong>Action not completed</strong><p>{actionErrorText}</p><Button size="small" variant="quiet" onClick={() => setActionErrorText('')}>Dismiss</Button></Card>}
+    {sectionContent[section]()}
+    <p className="form-hint section">For scalability, list views currently load at most 100 records from each collection. Searching applies to the loaded set.</p>
+  </>;
+}

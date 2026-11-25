@@ -1,6 +1,9 @@
 packages:
   - .
-allowBuilds: {}
+  - functions
+allowBuilds:
+  '@firebase/util': false
+  protobufjs: false
 minimumReleaseAgeExclude:
   - '@types/react@19.3.2'
   - react-router-dom@7.18.7

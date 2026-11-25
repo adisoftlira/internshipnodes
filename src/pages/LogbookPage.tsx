@@ -2,11 +2,13 @@ import { useState, type FormEvent } from 'react';
 import { Button, Card, EmptyState, PageHeading, Tag, useToast } from '../components/ui';
 import { starterLogbook, type LogEntry } from '../data/content';
 import { useLocalStorage } from '../lib/storage';
+import { firebaseConfigured } from '../lib/firebase';
+import { ConnectedLogbook } from './ConnectedLogbook';
 
 type EntryDraft = { week: string; topic: string; tasks: string; result: string; hours: string };
 const blankDraft: EntryDraft = { week: '', topic: '', tasks: '', result: '', hours: '' };
 
-export function LogbookPage() {
+function PrototypeLogbookPage() {
   const [entries, setEntries] = useLocalStorage<LogEntry[]>('logbook-entries', starterLogbook);
   const [draft, setDraft] = useState<EntryDraft>(blankDraft);
   const [notes, setNotes] = useState<Record<number, string>>({});
@@ -164,4 +166,8 @@ export function LogbookPage() {
       </section>
     </>
   );
+}
+
+export function LogbookPage() {
+  return firebaseConfigured ? <ConnectedLogbook /> : <PrototypeLogbookPage />;
 }

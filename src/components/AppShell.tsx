@@ -1,5 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, Link } from 'react-router-dom';
+import { signOut } from 'firebase/auth';
+import { auth } from '../lib/firebase';
+import { useAuth } from '../lib/AuthContext';
 
 const navigation = [
   { to: '/internships', label: 'Internships' },
@@ -23,6 +26,8 @@ function getInitialTheme(): Theme {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
+  const [signOutError, setSignOutError] = useState('');
+  const { user, profile } = useAuth();
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -34,6 +39,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [theme]);
 
   const toggleTheme = () => setTheme((current) => current === 'dark' ? 'light' : 'dark');
+  async function handleSignOut() {
+    if (!auth) return;
+    setSignOutError('');
+    try { await signOut(auth); }
+    catch { setSignOutError('Sign out failed. Please try again.'); }
+  }
 
   return (
     <>
@@ -55,14 +66,16 @@ export function AppShell({ children }: { children: ReactNode }) {
             <button className="icon-button" onClick={toggleTheme} type="button" aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} title="Switch theme">
               <span aria-hidden="true">◐</span>
             </button>
-            <Link className="button button--primary button--small header-signin" to="/login">Sign in</Link>
+            {profile?.role === 'platformAdmin' && <Link className="button button--secondary button--small" to="/admin">Admin</Link>}
+            {user ? <button className="button button--primary button--small header-signin" type="button" onClick={handleSignOut}>Sign out</button> : <Link className="button button--primary button--small header-signin" to="/login">Sign in</Link>}
           </div>
         </div>
       </header>
+      {signOutError && <p className="form-alert" role="alert">{signOutError}</p>}
       <main className="site-main"><div className="container">{children}</div></main>
       <footer className="site-footer">
         <p>© 2026 Adisoft Investments Limited, Uganda</p>
-        <p>Serving Central, Eastern, Northern and Western regions · Frontend prototype; actions are simulated.</p>
+        <p>Serving Central, Eastern, Northern and Western regions · Prototype content remains illustrative until published through the platform.</p>
       </footer>
     </>
   );
