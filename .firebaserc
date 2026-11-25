@@ -1,0 +1,15 @@
+{
+  "projects": {
+    "default": "aditermship"
+  },
+  "targets": {
+    "aditermship": {
+      "hosting": {
+        "web": [
+          "aditernship"
+        ]
+      }
+    }
+  },
+  "etags": {}
+}

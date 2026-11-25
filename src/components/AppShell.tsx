@@ -1,0 +1,69 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { NavLink, Link } from 'react-router-dom';
+
+const navigation = [
+  { to: '/internships', label: 'Internships' },
+  { to: '/dashboard', label: 'Dashboard' },
+  { to: '/logbook', label: 'Logbook' },
+  { to: '/skills', label: 'Skills' },
+  { to: '/cv', label: 'CV guidance' },
+  { to: '/report', label: 'Report help' },
+  { to: '/events', label: 'Calendar' },
+  { to: '/resources', label: 'Resources' },
+];
+
+type Theme = 'light' | 'dark';
+
+function getInitialTheme(): Theme {
+  if (typeof window === 'undefined') return 'light';
+  const stored = window.localStorage.getItem('internshipnodes:theme');
+  if (stored === 'light' || stored === 'dark') return stored;
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const [theme, setTheme] = useState<Theme>(getInitialTheme);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem('internshipnodes:theme', theme);
+    } catch {
+      // Theme remains active for this page load when storage is unavailable.
+    }
+  }, [theme]);
+
+  const toggleTheme = () => setTheme((current) => current === 'dark' ? 'light' : 'dark');
+
+  return (
+    <>
+      <div className="flag-strip" aria-hidden="true" />
+      <header className="site-header">
+        <div className="header-inner">
+          <Link className="brand" to="/" aria-label="InternshipNodes home">
+            <span className="brand-mark" aria-hidden="true"><i /><i /><i /><i /></span>
+            <span className="brand-text">InternshipNodes<small>by Adisoft Investments Limited</small></span>
+          </Link>
+          <nav className="primary-nav" aria-label="Main navigation">
+            {navigation.map((item) => (
+              <NavLink key={item.to} to={item.to} className={({ isActive }) => isActive ? 'nav-link nav-link--active' : 'nav-link'}>
+                {item.label}
+              </NavLink>
+            ))}
+          </nav>
+          <div className="header-actions">
+            <button className="icon-button" onClick={toggleTheme} type="button" aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} title="Switch theme">
+              <span aria-hidden="true">◐</span>
+            </button>
+            <Link className="button button--primary button--small header-signin" to="/login">Sign in</Link>
+          </div>
+        </div>
+      </header>
+      <main className="site-main"><div className="container">{children}</div></main>
+      <footer className="site-footer">
+        <p>© 2026 Adisoft Investments Limited, Uganda</p>
+        <p>Serving Central, Eastern, Northern and Western regions · Frontend prototype; actions are simulated.</p>
+      </footer>
+    </>
+  );
+}

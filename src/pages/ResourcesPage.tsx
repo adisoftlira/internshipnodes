@@ -1,0 +1,161 @@
+import { useState, type FormEvent } from 'react';
+import { Button, Card, PageHeading, Tag, useToast } from '../components/ui';
+import { faqs, partnerInstitutions, resourceTemplates } from '../data/content';
+
+type ContactForm = { name: string; email: string; topic: string; message: string };
+type PartnershipForm = { institution: string; town: string; contactName: string; email: string; interest: string };
+
+const emptyContact: ContactForm = { name: '', email: '', topic: '', message: '' };
+const emptyPartnership: PartnershipForm = { institution: '', town: '', contactName: '', email: '', interest: '' };
+
+export function ResourcesPage() {
+  const toast = useToast();
+  const [contact, setContact] = useState<ContactForm>(emptyContact);
+  const [partnership, setPartnership] = useState<PartnershipForm>(emptyPartnership);
+
+  const submitContact = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    toast('Local frontend preview only—nothing was sent.');
+    setContact({ ...emptyContact });
+  };
+
+  const submitPartnership = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    toast('Local frontend preview only—nothing was sent.');
+    setPartnership({ ...emptyPartnership });
+  };
+
+  return (
+    <>
+      <PageHeading
+        eyebrow="Student and partner resources"
+        title="Useful answers, templates, and connections"
+        description="Explore practical internship resources and sample institutions. Forms on this page are local previews only and do not contact anyone."
+      />
+
+      <section aria-labelledby="faq-heading">
+        <div className="section-heading">
+          <div>
+            <p className="eyebrow">Common questions</p>
+            <h2 id="faq-heading">Frequently asked questions</h2>
+          </div>
+        </div>
+        <Card>
+          {faqs.map((faq) => (
+            <details className="detail-block" key={faq.question}>
+              <summary>{faq.question}</summary>
+              <p>{faq.answer}</p>
+            </details>
+          ))}
+        </Card>
+      </section>
+
+      <section className="section" aria-labelledby="templates-heading">
+        <div className="section-heading">
+          <div>
+            <p className="eyebrow">Ready-to-use starting points</p>
+            <h2 id="templates-heading">Resource templates</h2>
+            <p className="muted small">Expand a template to read and adapt it for your situation.</p>
+          </div>
+        </div>
+        <div className="grid grid--three">
+          {resourceTemplates.map((template) => (
+            <Card key={template.title}>
+              <details className="detail-block">
+                <summary>{template.title}</summary>
+                <pre>{template.body}</pre>
+              </details>
+            </Card>
+          ))}
+        </div>
+      </section>
+
+      <section className="section" aria-labelledby="partners-heading">
+        <div className="section-heading">
+          <div>
+            <p className="eyebrow">Sample directory</p>
+            <h2 id="partners-heading">Partner institutions</h2>
+            <p className="muted small">Example institutions from across Uganda; this list is illustrative.</p>
+          </div>
+          <Tag tone="warning">Sample list</Tag>
+        </div>
+        <div className="grid grid--three">
+          {partnerInstitutions.map((institution) => (
+            <Card key={institution.name} className="stack stack--tight">
+              <h3>{institution.name}</h3>
+              <p className="muted small">{institution.town}</p>
+              <Tag>{institution.region}</Tag>
+            </Card>
+          ))}
+        </div>
+      </section>
+
+      <section className="section" aria-labelledby="connect-heading">
+        <div className="section-heading">
+          <div>
+            <p className="eyebrow">Local preview forms</p>
+            <h2 id="connect-heading">Connect with the programme</h2>
+            <p className="muted small">Complete a form to preview its validation and confirmation state. Nothing is stored or sent.</p>
+          </div>
+        </div>
+        <div className="grid grid--two">
+          <Card className="stack">
+            <div>
+              <h3>Partnership interest</h3>
+              <p className="muted small" style={{ marginTop: 6 }}>For a university, college, or organisation exploring a partnership.</p>
+            </div>
+            <form className="form-stack" onSubmit={submitPartnership}>
+              <label>Institution or organisation name
+                <input required value={partnership.institution} onChange={(event) => setPartnership({ ...partnership, institution: event.target.value })} autoComplete="organization" />
+              </label>
+              <div className="form-row">
+                <label>Town or district
+                  <input required value={partnership.town} onChange={(event) => setPartnership({ ...partnership, town: event.target.value })} />
+                </label>
+                <label>Contact person
+                  <input required value={partnership.contactName} onChange={(event) => setPartnership({ ...partnership, contactName: event.target.value })} autoComplete="name" />
+                </label>
+              </div>
+              <label>Email address
+                <input type="email" required value={partnership.email} onChange={(event) => setPartnership({ ...partnership, email: event.target.value })} autoComplete="email" />
+              </label>
+              <label>What would you like to explore?
+                <textarea required rows={4} value={partnership.interest} onChange={(event) => setPartnership({ ...partnership, interest: event.target.value })} />
+              </label>
+              <Button type="submit" variant="primary">Preview partnership request</Button>
+            </form>
+            <p className="form-hint">Preview only. No partnership request is submitted.</p>
+          </Card>
+
+          <Card className="stack">
+            <div>
+              <h3>General enquiry</h3>
+              <p className="muted small" style={{ marginTop: 6 }}>Use this form layout to prepare a question for the programme team.</p>
+            </div>
+            <form className="form-stack" onSubmit={submitContact}>
+              <label>Your name
+                <input required value={contact.name} onChange={(event) => setContact({ ...contact, name: event.target.value })} autoComplete="name" />
+              </label>
+              <label>Email address
+                <input type="email" required value={contact.email} onChange={(event) => setContact({ ...contact, email: event.target.value })} autoComplete="email" />
+              </label>
+              <label>Topic
+                <select required value={contact.topic} onChange={(event) => setContact({ ...contact, topic: event.target.value })}>
+                  <option value="" disabled>Select a topic</option>
+                  <option value="student-support">Student support</option>
+                  <option value="host-organisation">Host organisation</option>
+                  <option value="technical-question">General question</option>
+                </select>
+              </label>
+              <label>Your message
+                <textarea required rows={5} value={contact.message} onChange={(event) => setContact({ ...contact, message: event.target.value })} />
+              </label>
+              <Button type="submit" variant="primary">Preview enquiry</Button>
+            </form>
+            <p className="form-hint">Preview only. No message or contact details are sent or saved.</p>
+          </Card>
+        </div>
+      </section>
+    </>
+  );
+}
