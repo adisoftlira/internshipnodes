@@ -1,8 +1,10 @@
 import { initializeApp } from 'firebase-admin/app';
 import { FieldValue, getFirestore, type QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
+import { setGlobalOptions } from 'firebase-functions/v2/options';
 import { onCall, HttpsError, type CallableRequest } from 'firebase-functions/v2/https';
 
+setGlobalOptions({ region: 'africa-south1' });
 initializeApp();
 const db = getFirestore();
 const knownRoles = ['student', 'hostSupervisor', 'universityCoordinator', 'platformAdmin'] as const;

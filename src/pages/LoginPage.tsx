@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { createUserWithEmailAndPassword, sendEmailVerification, signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import { createUserWithEmailAndPassword, sendEmailVerification, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
 import { Button, Card, PageHeading, Tag } from '../components/ui';
 import { auth, firebaseConfigured, firebaseConfigHelp } from '../lib/firebase';
 import { useAuth } from '../lib/AuthContext';
@@ -23,6 +23,7 @@ export function LoginPage() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [verificationUser, setVerificationUser] = useState<User | null>(null);
   const navigate = useNavigate();
   const authState = useAuth();
 
@@ -30,6 +31,7 @@ export function LoginPage() {
     event.preventDefault();
     setError('');
     setMessage('');
+    setVerificationUser(null);
     if (!auth) { setError(firebaseConfigHelp); return; }
     setPending(true);
     try {
@@ -41,8 +43,47 @@ export function LoginPage() {
         setMessage('Account created. Check your email for a verification link, then sign in. New registrations receive student access only.');
         setPassword('');
       } else {
-        await signInWithEmailAndPassword(auth, email.trim(), password);
+        const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
+        await credential.user.reload();
+        if (!credential.user.emailVerified) {
+          setVerificationUser(credential.user);
+          setMessage('Your email address is not verified yet. Send a verification email below, then follow its link.');
+          return;
+        }
         navigate('/dashboard');
+      }
+    } catch (cause) {
+      setError(friendlyAuthError(cause));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function resendVerification() {
+    if (!verificationUser) return;
+    setError('');
+    setMessage('');
+    setPending(true);
+    try {
+      await sendEmailVerification(verificationUser);
+      setMessage(`Verification email sent to ${verificationUser.email ?? 'your account email'}. Check your inbox and spam folder.`);
+    } catch (cause) {
+      setError(friendlyAuthError(cause));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function continueAfterVerification() {
+    if (!verificationUser) return;
+    setError('');
+    setPending(true);
+    try {
+      await verificationUser.reload();
+      if (verificationUser.emailVerified) {
+        navigate('/dashboard');
+      } else {
+        setError('Firebase still reports this email as unverified. Open the latest verification email link, then try again.');
       }
     } catch (cause) {
       setError(friendlyAuthError(cause));
@@ -83,6 +124,14 @@ export function LoginPage() {
           <Button type="submit" variant="primary" disabled={pending || authState.loading || !firebaseConfigured} aria-busy={pending}>
             {pending ? 'Please wait…' : mode === 'signIn' ? 'Sign in' : 'Create student account'}
           </Button>
+          {verificationUser && <div className="cluster">
+            <Button type="button" variant="secondary" size="small" onClick={resendVerification} disabled={pending || !firebaseConfigured}>
+              Resend verification email
+            </Button>
+            <Button type="button" variant="quiet" size="small" onClick={continueAfterVerification} disabled={pending}>
+              I’ve verified my email
+            </Button>
+          </div>}
         </form>
         <div className="cluster">
           <span className="muted small">{mode === 'signIn' ? 'New to InternshipNodes?' : 'Already have an account?'}</span>

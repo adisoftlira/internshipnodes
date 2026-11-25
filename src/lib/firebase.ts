@@ -23,7 +23,7 @@ const app = firebaseConfigured
 
 export const auth = app ? getAuth(app) : null;
 export const db = app ? getFirestore(app) : null;
-export const functions = app ? getFunctions(app, import.meta.env.VITE_FIREBASE_FUNCTIONS_REGION || 'us-central1') : null;
+export const functions = app ? getFunctions(app, import.meta.env.VITE_FIREBASE_FUNCTIONS_REGION || 'africa-south1') : null;
 
 if (app && appCheckConfigured && import.meta.env.VITE_USE_FIREBASE_EMULATORS !== 'true') {
   initializeAppCheck(app, {
