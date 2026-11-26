@@ -20,7 +20,9 @@ The local Supabase Auth configuration enables email sign-ups to support developm
 
 Protected requests require a valid, email-confirmed Supabase session and active Firestore profile. Admin operations require `role: platformAdmin`; role changes are server-side, validated, and audited. The existing Firebase `admin: true` claim remains unchanged and never authorizes the migrated app. Existing Firebase Auth accounts are not deleted or disabled.
 
-The first active `platformAdmin` profile must be provisioned or verified by a trusted operator out of band; the admin API cannot bootstrap itself. The public API actions remain limited to internship listings, published content, and enquiry submission. Public responses use allowlisted fields; the public `submitEnquiry` action is used for organization onboarding requests, not account or role creation.
+The first active `platformAdmin` profile must be provisioned or verified by a trusted operator out of band; the admin API cannot bootstrap itself. The admin API remains the only path for organization verification and staff-to-organization linking. Public registration does not create organization accounts or grant host-supervisor access.
+
+The organization dashboard is a workspace for active `hostSupervisor` accounts that are linked by an administrator to a verified organization, not a separate organization login. Its data comes from existing host-supervisor-scoped APIs and is limited to placements assigned to that supervisor and their associated logbook entries. Only the assigned supervisor may sign a logbook entry; the dashboard must not broaden data access to other organizations or unassigned placements.
 
 The API port retains all 28 callable actions plus the special `whoAmI` and `dashboard` routes. The HTTP wrapper uses `verify_jwt = false` because public and protected actions share one endpoint, then explicitly verifies protected Supabase sessions in the handler. CORS uses exact configured origins and is not treated as authentication.
 
