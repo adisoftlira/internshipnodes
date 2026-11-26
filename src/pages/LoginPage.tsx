@@ -13,7 +13,7 @@ function friendlyAuthError(error: unknown) {
   if (/email not confirmed|email_not_confirmed/i.test(message)) return 'Confirm your email address before signing in.';
   if (/too many requests/i.test(message)) return 'Too many attempts. Wait a little and try again.';
   if (/signup is disabled|signups not allowed/i.test(message)) return 'Student registration is temporarily unavailable. Please try again later.';
-  return message || 'Account access failed. Please try again.';
+  return 'We could not sign you in. Please check your details and try again.';
 }
 
 export function LoginPage() {
