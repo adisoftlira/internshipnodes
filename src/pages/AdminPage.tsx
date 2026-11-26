@@ -179,17 +179,27 @@ export function AdminPage() {
         )}
       </td>
       <td>{row.role === 'platformAdmin' ? 'Operator-managed' : (() => {
-        const kind: NetworkKind = row.role === 'hostSupervisor' ? 'organization' : 'institution';
-        const field = kind === 'organization' ? 'organizationId' : 'institutionId';
-        const records = (kind === 'organization' ? data.organizations : data.institutions).filter((item) => item.status === 'verified');
-        const currentId = asString(row[field]);
-        const selected = records.find((item) => item.id === currentId);
-        return <label className="inline-label" htmlFor={`affiliation-${row.id}`}><span className="sr-only">Verified {kind} for {currentUserLabel(row)}</span><select id={`affiliation-${row.id}`} value={currentId} onChange={(event) => {
-          const affiliationId = event.target.value;
-          if (!affiliationId || affiliationId === currentId) return;
+        const organizations = data.organizations.filter((item) => item.status === 'verified');
+        const institutions = data.institutions.filter((item) => item.status === 'verified');
+        const organizationId = asString(row.organizationId);
+        const institutionId = asString(row.institutionId);
+        const currentValue = row.role === 'hostSupervisor'
+          ? (organizationId ? `organization:${organizationId}` : '')
+          : row.role === 'universityCoordinator'
+            ? (institutionId ? `institution:${institutionId}` : '')
+            : organizationId
+              ? `organization:${organizationId}`
+              : institutionId ? `institution:${institutionId}` : '';
+        const allowedKinds: NetworkKind[] = row.role === 'hostSupervisor'
+          ? ['organization']
+          : row.role === 'universityCoordinator' ? ['institution'] : ['organization', 'institution'];
+        return <label className="inline-label" htmlFor={`affiliation-${row.id}`}><span className="sr-only">Verified organisation or institution for {currentUserLabel(row)}</span><select id={`affiliation-${row.id}`} value={currentValue} onChange={(event) => {
+          const [kind, affiliationId] = event.target.value.split(':', 2);
+          if (!affiliationId || (kind !== 'organization' && kind !== 'institution') || event.target.value === currentValue) return;
+          const records = kind === 'organization' ? organizations : institutions;
           const label = asString(records.find((item) => item.id === affiliationId)?.name, affiliationId);
           if (window.confirm(`Link ${currentUserLabel(row)} to verified ${kind} “${label}”?`)) void runCallable('setUserAffiliation', { uid: row.id, kind, affiliationId }, 'Verified affiliation linked.');
-        }}><option value="">{selected ? asString(selected.name) : 'Choose verified record'}</option>{records.filter((item) => item.id !== currentId).map((item) => <option key={item.id} value={item.id}>{asString(item.name)} · {asString(item.town)}</option>)}</select></label>;
+        }}><option value="">Choose verified affiliation</option>{allowedKinds.includes('organization') && <optgroup label="Host organisations">{organizations.map((item) => <option key={`organization:${item.id}`} value={`organization:${item.id}`}>{asString(item.name)} · {asString(item.town)}</option>)}</optgroup>}{allowedKinds.includes('institution') && <optgroup label="Institutions">{institutions.map((item) => <option key={`institution:${item.id}`} value={`institution:${item.id}`}>{asString(item.name)} · {asString(item.town)}</option>)}</optgroup>}</select></label>;
       })()}</td>
       <td><Tag tone={row.status === 'active' ? 'success' : 'warning'}>{displayStatus(row.status)}</Tag></td>
       <td>{row.role === 'platformAdmin' ? 'Operator-managed' : <Button size="small" variant={row.status === 'suspended' ? 'secondary' : 'danger'} onClick={() => {
@@ -270,7 +280,7 @@ export function AdminPage() {
   function renderUsers() {
     const term = search.trim().toLocaleLowerCase();
     const filteredAdminAccounts = adminAccounts.filter((account) => !term || `${account.displayName} ${account.email} ${account.uid} ${account.profileRole ?? ''} ${account.status} ${account.isAdmin ? 'admin' : 'user'}`.toLocaleLowerCase().includes(term));
-    return <section className="stack"><div><h2>User profiles and access</h2><p className="muted small">Link users to a verified institution or host organisation before granting coordinator or supervisor access. Administrator access is assigned by the platform team after your account is verified.</p></div><label className="admin-search" htmlFor="admin-user-search">Search users<input id="admin-user-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Name, email, account ID, role, or status" /></label>
+    return <section className="stack"><div><h2>User profiles and access</h2><p className="muted small">Link each user to a verified host organisation or institution first, then assign the matching supervisor or coordinator role. Administrator access is assigned by the platform team after your account is verified.</p></div><label className="admin-search" htmlFor="admin-user-search">Search users<input id="admin-user-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Name, email, account ID, role, or status" /></label>
       <Card><div className="cluster cluster--between"><div><h3>Administrator access</h3><p className="muted small">Administrator accounts are linked to approved profiles and verified by the platform team.</p></div><Tag tone="accent">Verified</Tag></div>{adminAccounts.length ? <div className="table-wrap"><table><thead><tr><th>Registered account</th><th>Account ID</th><th>Access</th><th>Profile status</th><th>Action</th></tr></thead><tbody>{filteredAdminAccounts.map((account) => <tr key={account.uid}><td><strong>{account.displayName || account.email || account.uid}</strong><br /><span className="muted small">{account.email || 'No email'}{account.emailVerified ? ' · verified' : ' · unverified'}</span></td><td>{account.uid}</td><td>{account.isAdmin ? <Tag tone="accent">Admin</Tag> : <Tag>Standard account</Tag>}</td><td><Tag tone={account.status === 'active' ? 'success' : 'warning'}>{displayStatus(account.status)}</Tag></td><td><Button size="small" variant={account.isAdmin ? 'danger' : 'secondary'} disabled={account.uid === verifiedAdmin?.uid} onClick={() => { const next = !account.isAdmin; if (window.confirm(`${next ? 'Grant administrator access to' : 'Revoke administrator access from'} ${account.displayName || account.email || account.uid}?`)) void runCallable('setAdminAccess', { uid: account.uid, admin: next }, next ? 'Administrator access granted.' : 'Administrator access revoked.'); }}>{account.isAdmin ? 'Revoke admin' : 'Grant admin'}</Button></td></tr>)}</tbody></table></div> : <EmptyState title="No registered accounts found">No registered administrator accounts are available to show.</EmptyState>}{adminAccounts.length > 0 && filteredAdminAccounts.length === 0 && <EmptyState title="No matching accounts">Adjust the search to find an account.</EmptyState>}<p className="form-hint">Administrator access can only be changed by another authorized administrator. You cannot grant or remove your own administrator access.</p></Card>
       <Card><div className="table-wrap"><table><thead><tr><th>User</th><th>Account ID</th><th>Role</th><th>Verified affiliation</th><th>Status</th><th>Account action</th></tr></thead><tbody>{filteredUsers.map(roleStatusRow)}</tbody></table></div>{filteredUsers.length === 0 && <EmptyState title="No user profiles found">Profiles appear after users complete verified-email registration.</EmptyState>}<p className="form-hint">Showing up to the latest 100 user profiles. Role and affiliation changes are recorded.</p></Card></section>;
   }
