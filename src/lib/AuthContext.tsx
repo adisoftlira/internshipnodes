@@ -12,6 +12,7 @@ export type UserProfile = {
   email?: string;
   institutionId?: string;
   organizationId?: string;
+  protectedAdmin?: boolean;
   role: AccountRole;
   status: AccountStatus;
   createdAt?: string | null;

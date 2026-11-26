@@ -15,7 +15,19 @@ export type ProfileCandidate = {
   supabaseUid?: unknown;
   email?: unknown;
   emailNormalized?: unknown;
-};
+  protectedAdmin?: unknown;
+}
+
+export const PROTECTED_ADMIN_EMAILS = ['thunkablecreators@gmail.com', 'joramugur@gmail.com'] as const;
+const protectedAdminEmailSet: ReadonlySet<string> = new Set(PROTECTED_ADMIN_EMAILS);
+
+export function isProtectedAdminEmail(email: unknown): boolean {
+  return typeof email === 'string' && protectedAdminEmailSet.has(email.trim().toLowerCase());
+}
+
+export function isProtectedAdminProfile(profile: ProfileCandidate): boolean {
+  return profile.protectedAdmin === true || isProtectedAdminEmail(profile.emailNormalized) || isProtectedAdminEmail(profile.email);
+}
 
 export class ProfileLinkError extends Error {
   constructor(message: string) {

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   assertProfileCanLink,
   chooseFirestoreProfile,
+  isProtectedAdminEmail,
+  isProtectedAdminProfile,
   ProfileLinkError,
   requireConfirmedIdentity,
 } from '../functions/lib/authLogic.js';
@@ -89,4 +91,13 @@ test('email mismatches cannot be linked and a missing profile is reported withou
     /email does not match/i,
   );
   assert.equal(chooseFirestoreProfile(identity, [], []), null);
+});
+
+test('protected administrator identities match normalized email or the persistent profile flag', () => {
+  assert.equal(isProtectedAdminEmail(' ThunkableCreators@gmail.com '), true);
+  assert.equal(isProtectedAdminEmail('JORAMUGUR@gmail.com'), true);
+  assert.equal(isProtectedAdminEmail('jorumugur@gmail.com'), false);
+  assert.equal(isProtectedAdminProfile({ id: 'protected-by-flag', protectedAdmin: true }), true);
+  assert.equal(isProtectedAdminProfile({ id: 'protected-by-email', email: 'Joramugur@gmail.com' }), true);
+  assert.equal(isProtectedAdminProfile({ id: 'ordinary-profile', email: 'someone@example.com' }), false);
 });
