@@ -55,7 +55,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             {profile?.role === 'platformAdmin' && profile.status === 'active' && <Link className="button button--secondary button--small" to="/admin">Admin</Link>}
             {user
               ? <button className="button button--primary button--small header-signin" type="button" onClick={handleSignOut}>Sign out</button>
-              : <Link className="button button--primary button--small header-signin" to="/login">Sign in</Link>}
+              : <><Link className="button button--secondary button--small header-signin" to="/login">Sign in</Link><Link className="button button--primary button--small header-signin" to="/signup">Join</Link></>}
           </div>
         </div>
       </header>

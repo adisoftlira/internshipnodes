@@ -25,7 +25,7 @@ export function HomePage() {
           <p className="eyebrow">Practical experience, within reach</p>
           <h1 id="home-title">Attachment that builds careers across Uganda.</h1>
           <p className="muted">Explore field attachment opportunities, find useful student resources, and make each week of practical experience count—from Kampala to Gulu, Jinja to Mbarara.</p>
-          <div className="hero-actions"><Link className="button button--primary" to="/internships">Explore internships</Link><Link className="button button--secondary" to="/resources">Browse resources</Link></div>
+          <div className="hero-actions"><Link className="button button--primary" to="/internships">Explore internships</Link><Link className="button button--secondary" to="/signup">Join as a student or organization</Link><Link className="button button--quiet" to="/resources">Browse resources</Link></div>
           {isPrototype && <p className="form-hint" style={{ marginTop: 16 }}>Prototype content is illustrative. Published opportunities appear here when the platform is connected.</p>}
         </div>
         <nav className="hero-stack" aria-label="Student tools">
