@@ -1,25 +1,45 @@
 # InternshipNodes Uganda
 
-A frontend-only React recreation of the InternshipNodes Uganda prototype. This demo has no connected authentication, database, backend, or real payment processing. Non-account prototype interactions are stored in the browser.
+React application for InternshipNodes Uganda. **Supabase Auth is the sole identity provider** for students, supervisors, coordinators, and administrators; public sign-ups remain disabled. Firestore remains the system of record for user profiles and internship/application data. The browser calls the Supabase Edge Function `app-api` with the public Supabase publishable key and active Supabase access token. The function verifies protected sessions with Supabase Auth, authorizes the linked Firestore profile, and accesses Firestore through its REST API using a Google service-account credential held only as an Edge Function secret. Firestore Rules continue to deny direct browser reads and writes.
+
+The API migration preserves the 28 callable actions plus the special `whoAmI` and `dashboard` routes. Existing Firestore profile IDs and application references are preserved. The first API sign-in can link a confirmed Supabase account to a uniquely matching existing Firestore profile or create a student profile only when there is no match within the 50,000-profile bounded lookup. Existing Firebase Auth accounts and the legacy `admin: true` claim are not changed or used for authorization.
 
 ## Local development
 
-Requirements: Node.js 22+ and pnpm 11.25.0.
+Requirements: Node.js 22+, pnpm 11.25.0, and Deno for Edge Function checks/tests.
 
 ```bash
 pnpm install --frozen-lockfile
+cp .env.example .env.local
 pnpm dev
 ```
 
-## Build
+Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env.local`. These are browser-safe values. `VITE_SUPABASE_APP_API_URL` is optional; by default the client calls `${VITE_SUPABASE_URL}/functions/v1/app-api`.
+
+For full local API requests, run a local Supabase stack and serve `app-api` with a local-only `supabase/functions/.env.local`. The Firestore bridge makes real Google Firestore REST requests unless pointed at a dedicated development project; do not use production credentials for local testing. Adapter, HTTP, and profile-scan tests use mocked requests and need no Google credentials. See [Supabase setup](SUPABASE_SETUP.md) and [Firebase/Firestore setup](FIREBASE_SETUP.md).
+
+## Validation
 
 ```bash
+pnpm typecheck
 pnpm build
-pnpm preview
+pnpm build:backend
+pnpm test:auth
+pnpm test:rules
+pnpm check:edge
+pnpm test:edge
 ```
 
-The production bundle is written to `dist/`.
+The Deno suites cover Firestore value encoding/decoding and validation, write masks, queries, collection groups, cursors, OAuth JWT signing/cache/401 refresh, transaction placement/retries, errors, HTTP CORS/status/dispatch, JSON serialization, and bounded legacy-profile lookup. `pnpm test:rules` uses the isolated Firestore emulator project `demo-internshipnodes` to verify blanket browser denial.
 
-## Firebase Hosting
+## Live hosting and release
 
-The project targets Firebase Hosting site `aditernship` in Firebase project `aditermship`. The `web` Hosting target is configured in `.firebaserc`. Pull requests deploy preview channels; pushes to `main` build the frontend and deploy the live channel through GitHub Actions.
+The existing Firebase Hosting site is `aditernship` in Firebase project `aditermship`. The GitHub Hosting workflows deploy the static frontend from `main`; their build now expects the public GitHub variables `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (and optionally `VITE_SUPABASE_APP_API_URL`). The Supabase Edge Function must be deployed to the application's Supabase project separately, before or as part of the coordinated Hosting release. `firebase.json` no longer configures Cloud Functions for deployment; Firestore remains on Firebase and its restrictive Rules are retained.
+
+A production Edge deployment requires a dedicated Google service-account credential with Firestore access, configured only as the Supabase Edge Function secret `FIREBASE_SERVICE_ACCOUNT_JSON`. The function also uses the Supabase server-side Auth admin credential supplied by the Supabase runtime, the Firebase project ID, and exact `APP_ALLOWED_ORIGINS`. Do not put service credentials in Vite variables, GitHub build variables, the browser bundle, Git, or chat. Keep public Supabase sign-ups disabled and verify that the first active `platformAdmin` Firestore profile is already provisioned by a trusted operator before enabling admin access.
+
+No production secret, profile data, or Firebase billing setting has been changed, and no deployment, commit, or push has been performed. The local migration is not live yet: the production Edge Function credential and deployment access are not available in this workspace. A production release also needs an explicit path from this feature branch to the existing `main`-triggered Hosting workflow. See the [release and secret checklist](SUPABASE_SETUP.md#production-deployment-gate).
+
+## Authorization and safety
+
+Admin access requires an active Firestore profile with role `platformAdmin`, after the backend confirms the Supabase identity. Privileged changes remain server-side and audited; the API cannot bootstrap its own first administrator. Public listing/content responses use allowlisted fields. Enquiry submission intentionally has no App Check or reCAPTCHA enforcement, so abuse protection is limited. The old `functions/` source is retained for migration comparison and existing legacy checks, but is no longer configured as a Firebase deployment target.

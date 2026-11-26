@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { httpsCallable } from 'firebase/functions';
 import { Button, Card, EmptyState, PageHeading, Tag, useToast } from '../components/ui';
 import { useAuth } from '../lib/AuthContext';
-import { functions } from '../lib/firebase';
+import { callApi } from '../lib/api';
 
 type Placement = { id: string; studentUid: string; supervisorUid: string; status: string; internshipTitle: string };
 type Entry = { id: string; placementId: string; studentUid: string; week: number; topic: string; tasks: string; result: string; hours: number; status: string; reviewNote: string; createdAt: string | null };
@@ -23,14 +22,13 @@ export function ConnectedLogbook() {
   const [formError, setFormError] = useState('');
 
   const load = useCallback(async () => {
-    if (!user || !functions) return;
+    if (!user) return;
     setLoading(true);
     setError('');
     try {
-      const getWorkspace = httpsCallable<undefined, Workspace>(functions, 'getMyLogbookWorkspace');
-      const result = await getWorkspace(undefined);
-      setWorkspace(result.data);
-      setDraft((current) => ({ ...current, placementId: current.placementId || result.data.placements.find((item) => item.status === 'active')?.id || '' }));
+      const result = await callApi<Workspace>('getMyLogbookWorkspace');
+      setWorkspace(result);
+      setDraft((current) => ({ ...current, placementId: current.placementId || result.placements.find((item) => item.status === 'active')?.id || '' }));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Logbook records could not be loaded.');
     } finally { setLoading(false); }
@@ -40,12 +38,10 @@ export function ConnectedLogbook() {
 
   async function submitEntry(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!functions) return;
     setFormError('');
     setPending(true);
     try {
-      const create = httpsCallable(functions, 'createLogbookEntry');
-      await create({ ...draft, week: Number(draft.week), hours: Number(draft.hours) });
+      await callApi('createLogbookEntry', { ...draft, week: Number(draft.week), hours: Number(draft.hours) });
       setDraft((current) => ({ ...blankDraft, placementId: current.placementId }));
       toast('Logbook entry submitted for supervisor review.');
       await load();
@@ -55,15 +51,13 @@ export function ConnectedLogbook() {
   }
 
   async function reviewEntry(entry: Entry, decision: 'signed' | 'returned') {
-    if (!functions) return;
     const note = (notes[entry.id] ?? '').trim();
     if (!note) { setFormError('Add a review note before signing or returning an entry.'); return; }
     if (decision === 'signed' && !window.confirm('Sign this entry as the assigned host supervisor?')) return;
     setFormError('');
     setPending(true);
     try {
-      const review = httpsCallable(functions, 'reviewLogbookEntry');
-      await review({ entryId: entry.id, decision, note });
+      await callApi('reviewLogbookEntry', { entryId: entry.id, decision, note });
       setNotes((current) => ({ ...current, [entry.id]: '' }));
       toast(decision === 'signed' ? 'Entry signed and recorded.' : 'Entry returned for correction.');
       await load();
@@ -72,14 +66,14 @@ export function ConnectedLogbook() {
     } finally { setPending(false); }
   }
 
-  if (!user) return <Card className="notice-card"><PageHeading eyebrow="Digital logbook" title="Sign in to use your logbook" description="Student entries and supervisor sign-offs are saved to your account when Firebase is connected." /><Link className="button button--primary" to="/login">Sign in</Link></Card>;
+  if (!user) return <Card className="notice-card"><PageHeading eyebrow="Digital logbook" title="Sign in to use your logbook" description="Student entries and supervisor sign-offs are stored in Firestore and accessed through your Supabase account." /><Link className="button button--primary" to="/login">Sign in</Link></Card>;
   if (!profile || profile.status !== 'active') return <Card role="status"><p>Your logbook is unavailable until your account is active.</p></Card>;
   if (!['student', 'hostSupervisor', 'universityCoordinator'].includes(profile.role)) return <Card><EmptyState title="No logbook workspace for this role">Use the admin dashboard to review records assigned for administrative follow-up.</EmptyState></Card>;
 
   const isStudent = profile.role === 'student';
   const isSupervisor = profile.role === 'hostSupervisor';
-  const myPlacements = workspace.placements.filter((item) => isStudent ? item.studentUid === user.uid : item.status !== 'archived');
-  const visibleEntries = workspace.entries.filter((item) => isStudent ? item.studentUid === user.uid : true).slice().sort((a, b) => a.week - b.week);
+  const myPlacements = workspace.placements.filter((item) => isStudent ? item.studentUid === profile.uid : item.status !== 'archived');
+  const visibleEntries = workspace.entries.filter((item) => isStudent ? item.studentUid === profile.uid : true).slice().sort((a, b) => a.week - b.week);
   const placementTitle = (placementId: string) => workspace.placements.find((item) => item.id === placementId)?.internshipTitle || placementId;
 
   return <>

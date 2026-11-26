@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react';
-import { httpsCallable } from 'firebase/functions';
 import { Button, Card, EmptyState, PageHeading, Tag, useToast } from '../components/ui';
 import { faqs as exampleFaqs, partnerInstitutions, resourceTemplates } from '../data/content';
-import { appCheckConfigured, firebaseConfigured, functions } from '../lib/firebase';
+import { supabaseConfigured } from '../lib/supabase';
+import { callApi } from '../lib/api';
 import { usePublishedRecords } from '../lib/usePublishedRecords';
 
 type ContactForm = { name: string; email: string; topic: string; message: string };
@@ -22,18 +22,17 @@ export function ResourcesPage() {
   const [partnership, setPartnership] = useState<PartnershipForm>(emptyPartnership);
   const [submitting, setSubmitting] = useState(false);
   const [submissionError, setSubmissionError] = useState('');
-  const submitReady = firebaseConfigured && appCheckConfigured && Boolean(functions);
+  const submitReady = supabaseConfigured;
 
   async function send(kind: 'contact' | 'partnership', payload: Record<string, string>) {
-    if (!functions || !submitReady) {
-      setSubmissionError('Enquiry submission is not enabled yet. The Firebase app and reCAPTCHA App Check site key must be configured first.');
+    if (!submitReady) {
+      setSubmissionError('Enquiry submission is not enabled yet. Supabase and the application API must be configured first.');
       return false;
     }
     setSubmitting(true);
     setSubmissionError('');
     try {
-      const submit = httpsCallable(functions, 'submitEnquiry');
-      await submit({ kind, ...payload });
+      await callApi('submitEnquiry', { kind, ...payload });
       toast('Your enquiry was sent to the platform team.');
       return true;
     } catch (cause) {
@@ -55,7 +54,7 @@ export function ResourcesPage() {
 
   return <>
     <PageHeading eyebrow="Student and partner resources" title="Useful answers, templates, and connections" description="Explore practical internship resources and published programme information. Contact and partnership enquiries are routed securely to the programme team." />
-    {(faqPrototype || templatePrototype) && <Card className="notice-card"><p className="muted small">Illustrative prototype FAQs and templates are shown only because Firebase is not configured.</p></Card>}
+    {(faqPrototype || templatePrototype) && <Card className="notice-card"><p className="muted small">Illustrative prototype FAQs and templates are shown only because Supabase is not configured.</p></Card>}
     <section aria-labelledby="faq-heading"><div className="section-heading"><div><p className="eyebrow">Common questions</p><h2 id="faq-heading">Frequently asked questions</h2></div></div>
       {faqsLoading && <p role="status" className="form-hint">Loading published FAQs…</p>}{faqsError && <p className="form-alert" role="alert">FAQs could not be loaded: {faqsError}</p>}
       <Card>{publishedFaqs.length ? publishedFaqs.map((faq) => <details className="detail-block" key={faq.id}><summary>{faq.question}</summary><p>{faq.answer}</p></details>) : !faqsLoading && !faqsError ? <EmptyState title="No FAQs published yet">Check back later for answers from the programme team.</EmptyState> : null}</Card>
@@ -68,7 +67,7 @@ export function ResourcesPage() {
       <div className="grid grid--three">{partnerInstitutions.map((institution) => <Card key={institution.name} className="stack stack--tight"><h3>{institution.name}</h3><p className="muted small">{institution.town}</p><Tag>{institution.region}</Tag></Card>)}</div>
     </section>
     <section className="section" aria-labelledby="connect-heading"><div className="section-heading"><div><p className="eyebrow">Contact the platform team</p><h2 id="connect-heading">Connect with the programme</h2><p className="muted small">Submitted enquiries are stored with restricted access for authorized administrators.</p></div></div>
-      {!submitReady && <p className="form-alert" role="status">Enquiry submission remains disabled until Firebase and the reCAPTCHA App Check site key are configured.</p>}
+      {!submitReady && <p className="form-alert" role="status">Enquiry submission remains disabled until Supabase is configured.</p>}
       {submissionError && <p className="form-alert section" role="alert">{submissionError}</p>}
       <div className="grid grid--two">
         <Card className="stack"><div><h3>Partnership interest</h3><p className="muted small" style={{ marginTop: 6 }}>For a university, college, or organisation exploring a partnership.</p></div>

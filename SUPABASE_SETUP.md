@@ -1,0 +1,99 @@
+# Supabase Auth and Edge API setup
+
+Supabase Auth is the **only identity provider** for InternshipNodes users, including administrators. Firestore remains the system of record for user profiles, listings, applications, placements, logbooks, and other platform data. The browser talks only to Supabase Auth and the `app-api` Edge Function; it does not access Firestore directly. The Edge Function validates protected sessions with Supabase Auth and uses Firestore REST with a Google service-account identity held server-side.
+
+## Supabase project and account policy
+
+The application has been configured for Supabase project `stgxmbocnxpchndpdutr` (`eu-west-1`, `https://stgxmbocnxpchndpdutr.supabase.co`). Confirm this is still the intended project before deployment. Enable the provider(s) required by the existing login screen, including email/password if used. **Keep public sign-ups disabled** in the hosted project; the local `enable_signup = false` entry in `supabase/config.toml` is not a substitute for confirming the production Auth setting. An authorized operator provisions accounts and verifies their email out of band. Do not add public registration, a role selector, or client-side administrator access controls.
+
+Configure approved local and production site/redirect URLs if email confirmation or recovery links are used. The current login UI uses email/password; verify delivery and recovery procedures before launch.
+
+## Browser configuration
+
+Copy `.env.example` to `.env.local` and set only browser-safe values:
+
+```dotenv
+VITE_SUPABASE_URL=https://<project-ref>.supabase.co
+VITE_SUPABASE_PUBLISHABLE_KEY=<publishable-key>
+# Optional override; otherwise defaults to ${VITE_SUPABASE_URL}/functions/v1/app-api
+# VITE_SUPABASE_APP_API_URL=http://127.0.0.1:54321/functions/v1/app-api
+```
+
+The URL and publishable key are intentionally visible in the browser. The client attaches the current Supabase session access token as a bearer token for protected API actions. Never put a Supabase service-role/secret key, Google service-account JSON, private key, or Firestore access token in React code, a `VITE_` variable, the Git repository, a build variable, or browser storage.
+
+## Edge Function routes and authorization
+
+`supabase/functions/app-api/index.ts` preserves the 28 callable actions and the `whoAmI` and `dashboard` routes. The API has three public actions: `getPublicInternshipListings`, `getPublicContent`, and `submitEnquiry`. Every other action requires a confirmed Supabase session and an active Firestore profile; admin operations require `role: platformAdmin`.
+
+Because public and protected actions share the same HTTP function, `supabase/config.toml` sets `[functions.app-api] verify_jwt = false`. This disables only the gateway's blanket JWT check; it does **not** make protected routes anonymous. The handler verifies the bearer token with Supabase Auth before dispatching any non-public action. CORS uses an exact origin allowlist (`APP_ALLOWED_ORIGINS`); CORS is not authorization.
+
+## Firestore profile linking and roles
+
+The first protected request for an email-confirmed Supabase session resolves a Firestore `users/{profileId}` document in this order:
+
+1. Match an existing `supabaseUid` link to the authenticated Supabase UUID.
+2. Query exact `email` and indexed `emailNormalized` values. If neither query finds a match, scan `users` in document-ID order, in pages of 500, up to 50,000 profiles.
+3. If the directory exceeds 50,000 profiles, fail closed and require a trusted operator to resolve the account. The function does not create a duplicate profile beyond the scan bound.
+4. Preserve the matched Firestore document ID and its references. After validating the confirmed identity, matching email, and absence of conflicting links, the server writes `supabaseUid` and lowercase `emailNormalized`.
+5. If no existing profile matches within the bound, the server creates a student profile under the Supabase UUID. Public Supabase sign-ups remain disabled; a user must already have been provisioned by an authorized operator.
+
+Ambiguous email matches, mismatched emails, duplicate UID links, unconfirmed accounts, and profiles already linked to another Supabase account are rejected. Existing Firebase Auth users are not deleted or disabled. The existing Firebase `admin: true` custom claim is unchanged and never authorizes this app. Administrator authorization comes from an active Firestore profile with `role: platformAdmin`; admin grants/revocations remain server-side and audited.
+
+The first administrator cannot be created by the admin-only API: a trusted operator must provision or verify the active Firestore `platformAdmin` profile and link the intended confirmed Supabase account out of band. Later admin role changes remain behind the authenticated admin API. Do not run a live sign-in/bootstrap test that writes `supabaseUid` or `emailNormalized` unless production profile changes are separately approved.
+
+Firestore Rules deny all browser reads and writes because Firebase Rules cannot validate Supabase JWTs. All application data access—including public listing/content reads, enquiries, user workflows, and admin actions—goes through the Edge Function. Do not add direct Firestore browser access or Firebase callable authentication.
+
+## Server-only Edge Function configuration
+
+The function reads the following server-side configuration:
+
+- `FIREBASE_PROJECT_ID`: `aditermship` for the production data project.
+- `FIREBASE_SERVICE_ACCOUNT_JSON`: a **dedicated Google service-account credential with Firestore data access**. Store it only as a Supabase Edge Function secret. Use least privilege and never copy it into browser configuration, Git, or chat.
+- `APP_ALLOWED_ORIGINS`: comma-separated exact UI origins, including the approved Firebase Hosting origin(s) and any approved custom domain. Include `http://localhost:5173` only for local development.
+- `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`: supplied by the Supabase Edge Function runtime for server-side Auth user verification and Auth administration. Do not expose them to the frontend. Do not create custom secret names with the reserved `SUPABASE_` prefix.
+
+For local development, copy `supabase/functions/.env.example` to the ignored `supabase/functions/.env.local` and use only local Supabase values plus a dedicated non-production Firestore test credential. The root `.gitignore` excludes these local files. Adapter and HTTP tests use mock fetch responses and do not require any Google credential.
+
+Typical local commands (Docker required for the local Supabase stack):
+
+```bash
+npx supabase start
+npx supabase functions serve app-api --env-file supabase/functions/.env.local
+```
+
+Set the browser override in `.env.local` to `http://127.0.0.1:54321/functions/v1/app-api` when testing the local function. Do not use production service credentials in a shared or untrusted environment.
+
+## Validation
+
+```bash
+pnpm typecheck
+pnpm build
+pnpm build:backend
+pnpm test:auth
+pnpm test:rules
+pnpm check:edge
+pnpm test:edge
+```
+
+`test:rules` uses the isolated Firestore emulator project `demo-internshipnodes` and asserts that browser reads/writes remain denied, including for Firebase identities with the retained legacy admin claim. Deno tests mock the Firestore REST and HTTP boundaries. A production smoke test of protected profile linking can write profile data; do not perform it without separate authorization.
+
+## Production deployment gate
+
+The live website consists of Firebase Hosting site `aditernship` in project `aditermship`, plus the Supabase Edge Function and the existing Firestore database/Rules. The main-branch GitHub Actions workflow builds the frontend, deploys `app-api` to Supabase, and only then deploys Firebase Hosting. It also supports manual dispatch from `main`. The workflow fails before deployment if the Supabase CI token or required public browser settings are missing.
+
+Configure these repository-level GitHub Actions values at **Settings → Secrets and variables → Actions**:
+
+- Secret `SUPABASE_ACCESS_TOKEN`: a scoped Supabase Personal Access Token with Edge Functions read/write access limited to the intended project. Create it from [Supabase Access Tokens](https://supabase.com/dashboard/account/tokens); keep it in GitHub Actions secrets and never commit or paste it into chat.
+- Variables `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`; optional variable `VITE_SUPABASE_APP_API_URL` if the default `${VITE_SUPABASE_URL}/functions/v1/app-api` is not used.
+
+The project ref `stgxmbocnxpchndpdutr` and Firebase project `aditermship` are currently configured in the release workflow. Confirm the Supabase project and production Auth settings before running it. The Google `FIREBASE_SERVICE_ACCOUNT_JSON`, `FIREBASE_PROJECT_ID`, and `APP_ALLOWED_ORIGINS` are **Supabase Edge Function secrets**, not GitHub secrets. The separate Firebase Hosting secret `FIREBASE_SERVICE_ACCOUNT_ADITERMSHIP` remains in GitHub for Hosting deployment.
+
+Before production deployment, a trusted operator must confirm all of the following:
+
+- The Supabase project/ref and production Auth configuration are correct; public sign-ups remain disabled.
+- The operator reports that `FIREBASE_SERVICE_ACCOUNT_JSON` is a dedicated service-account credential with Firestore access and is configured only as an Edge Function secret; its value has not been accessed by this workspace.
+- The Supabase runtime Auth credential is available to the function; `FIREBASE_PROJECT_ID` and exact `APP_ALLOWED_ORIGINS` are configured.
+- The active first `platformAdmin` Firestore profile and its intended confirmed Supabase account link are verified out of band.
+- The user has authorized the feature-branch PR and merge-to-`main` release path, conditional on the GitHub Actions configuration gate passing. PR #2's preview workflow stopped at the public Supabase variable check; do not merge until that check passes and the `SUPABASE_ACCESS_TOKEN` secret is confirmed present. No production profile change has been performed from this workspace.
+
+The earlier Firebase Cloud Functions Spark-to-Blaze blocker no longer applies to this API, because the application endpoint is now a Supabase Edge Function. Firebase Hosting and Firestore remain in use. The operator reports configuring the required Edge Function runtime secrets directly in Supabase; this workspace has not read or modified their values. Firebase billing and production profile edits remain out of scope.

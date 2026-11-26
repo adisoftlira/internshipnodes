@@ -2,8 +2,15 @@ node_modules/
 dist/
 functions/lib/
 .firebase/
+supabase/.temp/
 *.log
 .DS_Store
 .env
 .env.*
+functions/.secret.local
+functions/.env.local
+supabase/.env
+supabase/.env.*
+supabase/functions/.env
+supabase/functions/.env.*
 !.env.example

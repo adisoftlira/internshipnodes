@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
-import { httpsCallable } from 'firebase/functions';
 import { Button, Card, EmptyState, MetricCard, PageHeading, Tag, useToast } from '../components/ui';
 import { useAuth, type AccountRole } from '../lib/AuthContext';
-import { db, functions } from '../lib/firebase';
+import { callApi as callAdminApi } from '../lib/api';
 
 type Row = Record<string, unknown> & { id: string };
+type AdminAccount = {
+  uid: string;
+  email: string;
+  displayName: string;
+  emailVerified: boolean;
+  isAdmin: boolean;
+  profileRole: string | null;
+  status: string;
+  createdAt: string | null;
+};
 type AdminData = {
   users: Row[]; internships: Row[]; applications: Row[]; placements: Row[];
   logbookEntries: Row[]; events: Row[]; resources: Row[]; faqs: Row[];
@@ -15,7 +23,6 @@ type AdminData = {
 type Section = 'overview' | 'internships' | 'operations' | 'users' | 'partners' | 'skills' | 'content' | 'enquiries' | 'audit';
 type ContentCollection = 'events' | 'resources' | 'faqs' | 'templates';
 type NetworkKind = 'organization' | 'institution';
-const collectionNames: Exclude<keyof AdminData, 'skills'>[] = ['users', 'internships', 'applications', 'placements', 'logbookEntries', 'events', 'resources', 'faqs', 'templates', 'enquiries', 'auditLogs', 'organizations', 'institutions'];
 const emptyData: AdminData = { users: [], internships: [], applications: [], placements: [], logbookEntries: [], events: [], resources: [], faqs: [], templates: [], enquiries: [], auditLogs: [], organizations: [], institutions: [], skills: [] };
 const roleLabels: Record<AccountRole, string> = { student: 'Student', hostSupervisor: 'Host supervisor', universityCoordinator: 'University coordinator', platformAdmin: 'Platform admin' };
 const sections: { id: Section; label: string }[] = [
@@ -45,21 +52,32 @@ function dateLabel(value: unknown) {
     : new Date(String(value));
   return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat('en-UG', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 }
+function dateTimestamp(value: unknown) {
+  if (!value) return 0;
+  if (typeof value === 'object' && value && 'toDate' in value && typeof (value as { toDate?: unknown }).toDate === 'function') {
+    return (value as { toDate: () => Date }).toDate().getTime();
+  }
+  const timestamp = new Date(String(value)).getTime();
+  return Number.isNaN(timestamp) ? 0 : timestamp;
+}
 function displayStatus(status: unknown) { return asString(status, 'unknown').replace(/([A-Z])/g, ' $1').replace(/^./, (letter) => letter.toUpperCase()); }
 function actionError(error: unknown) {
   const message = error instanceof Error ? error.message : 'The action could not be completed.';
-  return message.replace(/^FirebaseError:\s*/i, '');
+  return message;
 }
 function currentUserLabel(row: Row) { return asString(row.displayName) || asString(row.email) || row.id; }
 
 export function AdminPage() {
   const { configured, loading: authLoading, user, profile, error: authError } = useAuth();
+  const verified = Boolean(user && profile?.status === 'active' && profile.role === 'platformAdmin');
+  const verifiedAdmin = profile;
   const toast = useToast();
   const [section, setSection] = useState<Section>('overview');
   const [data, setData] = useState<AdminData>(emptyData);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [actionErrorText, setActionErrorText] = useState('');
+  const [adminAccounts, setAdminAccounts] = useState<AdminAccount[]>([]);
   const [search, setSearch] = useState('');
   const [listing, setListing] = useState<Record<string, string> | null>(null);
   const [editingListingId, setEditingListingId] = useState('');
@@ -72,32 +90,28 @@ export function AdminPage() {
   const [editingNetworkId, setEditingNetworkId] = useState('');
   const [networkFormOpen, setNetworkFormOpen] = useState(false);
 
-  const isAdmin = profile?.role === 'platformAdmin' && profile.status === 'active';
   const reload = useCallback(async () => {
-    const firestore = db;
-    if (!firestore || !isAdmin) return;
+    if (!verified) return;
     setLoading(true);
     setLoadError('');
     try {
-      const [result, skillsResult] = await Promise.all([Promise.all(collectionNames.map(async (name) => {
-        const snapshot = await getDocs(query(collection(firestore, name), orderBy('createdAt', 'desc'), limit(100)));
-        return [name, snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))] as const;
-      })), functions ? httpsCallable<undefined, { records: Row[] }>(functions, 'getAdminSkillWorkspace')(undefined) : Promise.resolve({ data: { records: [] } })]);
-      setData({ ...Object.fromEntries(result), skills: skillsResult.data.records } as AdminData);
+      const result = await callAdminApi<{ data: AdminData; accounts: AdminAccount[] }>('dashboard');
+      setData(result.data);
+      setAdminAccounts(result.accounts);
     } catch (cause) {
       setLoadError(actionError(cause));
     } finally {
       setLoading(false);
     }
-  }, [isAdmin]);
+  }, [verified]);
 
   useEffect(() => { void reload(); }, [reload]);
 
   async function runCallable(name: string, payload: Record<string, unknown>, successMessage: string) {
-    if (!functions) { setActionErrorText('Firebase Functions are not configured.'); return false; }
+    if (!verified) { setActionErrorText('Verify your active administrator session before continuing.'); return false; }
     setActionErrorText('');
     try {
-      await httpsCallable(functions, name)(payload);
+      await callAdminApi(name, payload);
       toast(successMessage);
       await reload();
       return true;
@@ -117,9 +131,9 @@ export function AdminPage() {
   }, [data.internships, search]);
 
   if (authLoading) return <Card role="status" aria-live="polite"><p>Checking your account permissions…</p></Card>;
-  if (!configured) return <Card className="notice-card" role="alert"><PageHeading eyebrow="Administration" title="Admin setup required" description="Firebase is not configured in this build, so administrative data cannot be loaded." /><p className="muted">Set the Firebase web configuration values in the deployment environment. No sample admin account is provided.</p></Card>;
-  if (!user) return <Card className="notice-card"><PageHeading eyebrow="Restricted area" title="Sign in required" description="Only authorized platform administrators can access this dashboard." /><p className="muted">{authError || 'Sign in with your authorized account to continue.'}</p><Link className="button button--primary" to="/login" style={{ marginTop: 14 }}>Go to sign in</Link></Card>;
-  if (!isAdmin) return <Card className="notice-card" role="alert"><PageHeading eyebrow="Restricted area" title="Access denied" description="Your account does not have active platform-administrator access." /><p className="muted">Contact an authorized platform administrator if you believe this is an error. No role can be granted from this screen.</p></Card>;
+  if (!configured) return <Card className="notice-card" role="alert"><PageHeading eyebrow="Administration" title="Admin setup required" description="Supabase administrator sign-in is not configured in this build." /><p className="muted">Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in the frontend environment. Keep server credentials out of Vite variables.</p></Card>;
+  if (!user) return <Card className="notice-card"><PageHeading eyebrow="Restricted area" title="Sign in required" description="Only authorized platform administrators can access this dashboard." /><p className="muted">{authError || 'Sign in with your authorized Supabase administrator account to continue.'}</p><Link className="button button--primary" to="/admin/login" style={{ marginTop: 14 }}>Go to admin sign in</Link></Card>;
+  if (!verified) return <Card className="notice-card" role="alert"><PageHeading eyebrow="Restricted area" title="Access denied" description="This Supabase account does not have active administrator access." /><p className="muted">{authError || 'Contact an authorized project operator if you believe this is an error.'}</p></Card>;
 
   async function saveListing(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -254,7 +268,11 @@ export function AdminPage() {
   }
 
   function renderUsers() {
-    return <section className="stack"><div><h2>User profiles and access</h2><p className="muted small">Link users to a verified institution or host organisation before granting coordinator or supervisor access. Privileged role grants go through a trusted function; platform-admin assignments remain operator-managed.</p></div><label className="admin-search" htmlFor="admin-user-search">Search users<input id="admin-user-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Name, email, role, or status" /></label><Card><div className="table-wrap"><table><thead><tr><th>User</th><th>UID</th><th>Role</th><th>Verified affiliation</th><th>Status</th><th>Account action</th></tr></thead><tbody>{filteredUsers.map(roleStatusRow)}</tbody></table></div>{filteredUsers.length === 0 && <EmptyState title="No user profiles found">Profiles appear after users complete verified-email registration.</EmptyState>}<p className="form-hint">Showing up to the latest 100 user profiles. Role and affiliation changes are audited. Admin accounts are protected here and managed by the authorized operator process.</p></Card></section>;
+    const term = search.trim().toLocaleLowerCase();
+    const filteredAdminAccounts = adminAccounts.filter((account) => !term || `${account.displayName} ${account.email} ${account.uid} ${account.profileRole ?? ''} ${account.status} ${account.isAdmin ? 'admin' : 'user'}`.toLocaleLowerCase().includes(term));
+    return <section className="stack"><div><h2>User profiles and access</h2><p className="muted small">Link users to a verified institution or host organisation before granting coordinator or supervisor access. Administrator access is managed through Supabase Auth and an operator-controlled account mapping.</p></div><label className="admin-search" htmlFor="admin-user-search">Search users<input id="admin-user-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Name, email, UID, role, or status" /></label>
+      <Card><div className="cluster cluster--between"><div><h3>Administrator access</h3><p className="muted small">Supabase Auth accounts are linked to Firestore profiles by a server-controlled mapping.</p></div><Tag tone="accent">Supabase verified</Tag></div>{adminAccounts.length ? <div className="table-wrap"><table><thead><tr><th>Registered account</th><th>Profile ID</th><th>Access</th><th>Profile status</th><th>Action</th></tr></thead><tbody>{filteredAdminAccounts.map((account) => <tr key={account.uid}><td><strong>{account.displayName || account.email || account.uid}</strong><br /><span className="muted small">{account.email || 'No email'}{account.emailVerified ? ' · verified' : ' · unverified'}</span></td><td>{account.uid}</td><td>{account.isAdmin ? <Tag tone="accent">Admin</Tag> : <Tag>Standard account</Tag>}</td><td><Tag tone={account.status === 'active' ? 'success' : 'warning'}>{displayStatus(account.status)}</Tag></td><td><Button size="small" variant={account.isAdmin ? 'danger' : 'secondary'} disabled={account.uid === verifiedAdmin?.uid} onClick={() => { const next = !account.isAdmin; if (window.confirm(`${next ? 'Grant administrator access to' : 'Revoke administrator access from'} ${account.displayName || account.email || account.uid}?`)) void runCallable('setAdminAccess', { uid: account.uid, admin: next }, next ? 'Administrator access granted.' : 'Administrator access revoked.'); }}>{account.isAdmin ? 'Revoke admin' : 'Grant admin'}</Button></td></tr>)}</tbody></table></div> : <EmptyState title="No registered accounts found">Supabase Auth accounts linked to Firestore profiles appear here.</EmptyState>}{adminAccounts.length > 0 && filteredAdminAccounts.length === 0 && <EmptyState title="No matching accounts">Adjust the search to find an account.</EmptyState>}<p className="form-hint">Administrator role changes are made to Firestore profiles by the trusted backend. The legacy Firebase custom claim remains unchanged. You cannot grant or revoke your own access.</p></Card>
+      <Card><div className="table-wrap"><table><thead><tr><th>User</th><th>UID</th><th>Role</th><th>Verified affiliation</th><th>Status</th><th>Account action</th></tr></thead><tbody>{filteredUsers.map(roleStatusRow)}</tbody></table></div>{filteredUsers.length === 0 && <EmptyState title="No user profiles found">Profiles appear after users complete verified-email registration.</EmptyState>}<p className="form-hint">Showing up to the latest 100 user profiles. Role and affiliation changes are audited.</p></Card></section>;
   }
 
   function renderPartners() {
@@ -284,18 +302,14 @@ export function AdminPage() {
   }
 
   function renderAudit() {
-    const sorted = data.auditLogs.slice().sort((a, b) => {
-      const aValue = a.createdAt && typeof a.createdAt === 'object' && 'seconds' in a.createdAt ? Number((a.createdAt as { seconds: number }).seconds) : 0;
-      const bValue = b.createdAt && typeof b.createdAt === 'object' && 'seconds' in b.createdAt ? Number((b.createdAt as { seconds: number }).seconds) : 0;
-      return bValue - aValue;
-    });
+    const sorted = data.auditLogs.slice().sort((a, b) => dateTimestamp(b.createdAt) - dateTimestamp(a.createdAt));
     return <section className="stack"><div><h2>Administrative audit log</h2><p className="muted small">Append-only records are written by trusted functions. Changes include actor, target, time, and changed field names—not sensitive document contents.</p></div><Card>{sorted.length ? <div className="table-wrap"><table><thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Fields</th></tr></thead><tbody>{sorted.map((item) => <tr key={item.id}><td>{dateLabel(item.createdAt)}</td><td>{asString(item.actorUid, 'Operator bootstrap')}<br /><span className="muted small">{asString(item.actorType)}</span></td><td>{asString(item.action)}</td><td>{asString(item.targetType)} / {asString(item.targetId)}</td><td>{Array.isArray(item.changedFields) ? item.changedFields.join(', ') : '—'}</td></tr>)}</tbody></table></div> : <EmptyState title="Audit log is empty">Important admin changes will be recorded here.</EmptyState>}</Card></section>;
   }
 
   const sectionContent: Record<Section, () => React.ReactNode> = { overview: renderOverview, internships: renderInternships, operations: renderOperations, users: renderUsers, partners: renderPartners, skills: renderSkills, content: renderContent, enquiries: renderEnquiries, audit: renderAudit };
   return <>
-    <PageHeading eyebrow="Platform administration · Uganda" title="Admin dashboard" description={`Signed in as ${profile?.email || user.email || 'authorized administrator'}. Manage publishing and platform workflows from one protected workspace.`} action={<Button size="small" variant="secondary" onClick={() => void reload()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh data'}</Button>} />
-    <div className="admin-security-banner"><span className="admin-security-dot" aria-hidden="true" /><p><strong>Protected admin session</strong><span> Authorization is enforced by Firebase Rules and trusted Cloud Functions; this screen is not the security boundary.</span></p></div>
+    <PageHeading eyebrow="Platform administration · Uganda" title="Admin dashboard" description={`Signed in as ${verifiedAdmin?.email || user?.email || 'authorized administrator'}. Manage publishing and platform workflows from one protected workspace.`} action={<Button size="small" variant="secondary" onClick={() => void reload()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh data'}</Button>} />
+    <div className="admin-security-banner"><span className="admin-security-dot" aria-hidden="true" /><p><strong>Protected admin session</strong><span> Supabase access is verified server-side; administrator Firestore reads and writes go through the trusted backend.</span></p></div>
     <nav className="admin-nav" aria-label="Admin sections">{sections.map((item) => <button key={item.id} type="button" aria-current={section === item.id ? 'page' : undefined} className={section === item.id ? 'admin-nav__link admin-nav__link--active' : 'admin-nav__link'} onClick={() => { setSection(item.id); setSearch(''); setActionErrorText(''); }}>{item.label}</button>)}</nav>
     {loading && <p role="status" aria-live="polite" className="form-hint">Loading the latest admin records…</p>}
     {loadError && <Card role="alert" className="form-alert"><strong>Could not load admin records.</strong><p>{loadError}</p><Button size="small" style={{ marginTop: 8 }} onClick={() => void reload()}>Try again</Button></Card>}

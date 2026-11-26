@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { collection, getDocs, query, where } from 'firebase/firestore';
 import { Card, EmptyState, MetricCard, PageHeading, Tag } from '../components/ui';
 import { roleViews } from '../data/content';
 import { useLocalStorage } from '../lib/storage';
 import { useAuth } from '../lib/AuthContext';
-import { db, firebaseConfigured } from '../lib/firebase';
+import { callApi } from '../lib/api';
+import { supabaseConfigured } from '../lib/supabase';
 
 type ViewId = (typeof roleViews)[number]['id'];
 type DashboardStats = { intro: string; metrics: { label: string; value: string; note: string }[] };
@@ -15,9 +15,9 @@ const previewStats: Record<ViewId, DashboardStats> = {
   university: { intro: 'A sample coordinator overview across institutions and regions.', metrics: [{ label: 'Students', value: '248', note: 'Sample cohort total' }, { label: 'Placement rate', value: '82%', note: 'Sample cohort estimate' }, { label: 'Overdue logbooks', value: '17', note: 'Sample follow-up queue' }, { label: 'Host organisations', value: '26', note: 'Sample partner count' }] },
   admin: { intro: 'A sample platform overview using high-level aggregate figures only.', metrics: [{ label: 'Users', value: '1,240', note: 'Sample aggregate count' }, { label: 'Hosts', value: '84', note: 'Sample organisations' }, { label: 'Open slots', value: '37', note: 'Sample opportunity total' }, { label: 'Placement rate', value: '82%', note: 'Sample aggregate estimate' }] },
 };
-
-type LiveRow = Record<string, unknown> & { id: string; status?: string; internshipTitle?: string; host?: string; createdAt?: { toDate?: () => Date } };
-function formatDate(value: LiveRow['createdAt']) { const date = value?.toDate?.(); return date ? new Intl.DateTimeFormat('en-UG', { dateStyle: 'medium' }).format(date) : '—'; }
+type LiveRow = Record<string, unknown> & { id: string; status?: string; internshipTitle?: string; host?: string; createdAt?: string | null };
+type DashboardData = { applications: LiveRow[]; placements: LiveRow[] };
+function formatDate(value: LiveRow['createdAt']) { return value ? new Intl.DateTimeFormat('en-UG', { dateStyle: 'medium' }).format(new Date(value)) : '—'; }
 
 export function DashboardPage() {
   const [view, setView] = useLocalStorage<ViewId>('dashboard-view', 'student');
@@ -30,49 +30,28 @@ export function DashboardPage() {
   const stats = previewStats[selectedView.id];
 
   useEffect(() => {
-    if (!firebaseConfigured || !user || !profile || !db) return;
-    const currentUser = user;
-    const currentProfile = profile;
-    const firestore = db;
+    if (!supabaseConfigured || !user || !profile || profile.status !== 'active') return;
     let active = true;
     setLoading(true);
     setError('');
-    async function load() {
-      try {
-        let appQuery: ReturnType<typeof query> | null = null;
-        let placementQuery: ReturnType<typeof query> | null = null;
-        if (currentProfile.role === 'student') {
-          appQuery = query(collection(firestore, 'applications'), where('studentUid', '==', currentUser.uid));
-          placementQuery = query(collection(firestore, 'placements'), where('studentUid', '==', currentUser.uid));
-        } else if (currentProfile.role === 'hostSupervisor') {
-          placementQuery = query(collection(firestore, 'placements'), where('supervisorUid', '==', currentUser.uid));
-        } else if (currentProfile.role === 'universityCoordinator' && currentProfile.institutionId) {
-          placementQuery = query(collection(firestore, 'placements'), where('institutionId', '==', currentProfile.institutionId));
-        }
-        const [applicationSnapshot, placementSnapshot] = await Promise.all([
-          appQuery ? getDocs(appQuery) : Promise.resolve(null),
-          placementQuery ? getDocs(placementQuery) : Promise.resolve(null),
-        ]);
-        if (!active) return;
-        setApplications(applicationSnapshot?.docs.map((item) => ({ id: item.id, ...(item.data() as Record<string, unknown>) })) as LiveRow[] ?? []);
-        setPlacements(placementSnapshot?.docs.map((item) => ({ id: item.id, ...(item.data() as Record<string, unknown>) })) as LiveRow[] ?? []);
-      } catch (cause) {
-        if (active) setError(cause instanceof Error ? cause.message : 'Dashboard records could not be loaded.');
-      } finally { if (active) setLoading(false); }
-    }
-    void load();
+    callApi<DashboardData>('getMyDashboard').then((data) => {
+      if (!active) return;
+      setApplications(data.applications);
+      setPlacements(data.placements);
+    }).catch((cause: unknown) => {
+      if (active) setError(cause instanceof Error ? cause.message : 'Dashboard records could not be loaded.');
+    }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [user, profile]);
 
-  if (!firebaseConfigured) return <>
+  if (!supabaseConfigured) return <>
     <PageHeading eyebrow="Uganda · field attachment" title="Dashboard" description="A frontend layout preview for student, supervisor, coordinator, and platform views." action={<label><span>Preview dashboard as</span><select aria-label="Choose a sample dashboard view" value={selectedView.id} onChange={(event) => setView(event.target.value as ViewId)}>{roleViews.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>} />
     <Card className="notice-card"><div className="cluster cluster--between"><div><p className="strong">Frontend layout preview</p><p className="muted small">Figures are illustrative only. Changing the role preview does not sign in as another user or grant access.</p></div><Tag tone="warning">Preview only</Tag></div></Card>
     <section className="section"><div className="section-heading"><div><h2>{selectedView.label} overview</h2><p className="muted small">{stats.intro}</p></div><Tag>Sample totals</Tag></div><div className="grid">{stats.metrics.map((metric) => <MetricCard key={metric.label} label={metric.label} value={metric.value} note={metric.note} />)}</div></section>
   </>;
-
   if (!user) return <Card className="notice-card"><PageHeading eyebrow="Account dashboard" title="Sign in to see your progress" description="Your applications and placement records are private to your account." /><Link className="button button--primary" to="/login">Sign in</Link></Card>;
   if (!profile || profile.status !== 'active') return <Card role="status"><p>{loading ? 'Loading your account…' : 'Account features are unavailable until your profile is active.'}</p></Card>;
-  if (profile.role === 'platformAdmin') return <Card className="notice-card"><PageHeading eyebrow="Platform administration" title="Administrator workspace" description="Use the protected admin dashboard to manage listings, content, users, and review queues." /><Link className="button button--primary" to="/admin">Open admin dashboard</Link></Card>;
+  if (profile.role === 'platformAdmin') return <Card className="notice-card"><PageHeading eyebrow="Platform administration" title="Administrator dashboard" description="Your Supabase session authorizes both your platform and administrator features." /><Link className="button button--primary" to="/admin">Open administrator dashboard</Link></Card>;
 
   const roleLabel = profile.role === 'student' ? 'Student' : profile.role === 'hostSupervisor' ? 'Host supervisor' : 'University coordinator';
   const metrics = profile.role === 'student'

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
-import { collection, getDocs, query, where } from 'firebase/firestore';
-import { httpsCallable } from 'firebase/functions';
-import { db, firebaseConfigured, functions } from './firebase';
+import { callApi } from './api';
+import { supabaseConfigured } from './supabase';
 
 export type PublishedState<T> = {
   records: T[];
@@ -12,38 +11,26 @@ export type PublishedState<T> = {
 
 export function usePublishedRecords<T>(collectionName: string, prototypeRecords: T[]): PublishedState<T> {
   const [state, setState] = useState<PublishedState<T>>({
-    records: firebaseConfigured ? [] : prototypeRecords,
-    loading: firebaseConfigured,
+    records: supabaseConfigured ? [] : prototypeRecords,
+    loading: supabaseConfigured,
     error: '',
-    isPrototype: !firebaseConfigured,
+    isPrototype: !supabaseConfigured,
   });
 
   useEffect(() => {
-    if (!firebaseConfigured || !db) {
+    if (!supabaseConfigured) {
       setState({ records: prototypeRecords, loading: false, error: '', isPrototype: true });
       return;
     }
     let active = true;
     setState((current) => ({ ...current, loading: true, error: '' }));
-    const recordsPromise = collectionName === 'internships'
-      ? functions
-        ? httpsCallable<undefined, { records: T[] }>(functions, 'getPublicInternshipListings')(undefined).then((result) => result.data.records)
-        : Promise.reject(new Error('Firebase Functions are not configured.'))
-      : getDocs(query(collection(db, collectionName), where('status', '==', 'published'))).then((snapshot) =>
-        snapshot.docs.map((item) => ({ id: item.id, ...item.data() }) as T));
-    recordsPromise
-      .then((records) => {
-        if (!active) return;
-        setState({
-          records,
-          loading: false,
-          error: '',
-          isPrototype: false,
-        });
+    const action = collectionName === 'internships' ? 'getPublicInternshipListings' : 'getPublicContent';
+    callApi<{ records: T[] }>(action, collectionName === 'internships' ? {} : { collection: collectionName })
+      .then(({ records }) => {
+        if (active) setState({ records, loading: false, error: '', isPrototype: false });
       })
       .catch((cause: unknown) => {
-        if (!active) return;
-        setState({ records: [], loading: false, error: cause instanceof Error ? cause.message : 'Content could not be loaded.', isPrototype: false });
+        if (active) setState({ records: [], loading: false, error: cause instanceof Error ? cause.message : 'Content could not be loaded.', isPrototype: false });
       });
     return () => { active = false; };
   }, [collectionName, prototypeRecords]);
