@@ -2,6 +2,8 @@ import { assertEquals, assertThrows } from 'jsr:@std/assert@1';
 import {
   assertProfileCanLink,
   chooseFirestoreProfile,
+  isProtectedAdminEmail,
+  isProtectedAdminProfile,
   ProfileLinkError,
   requireConfirmedIdentity,
 } from '../supabase/functions/_shared/authLogic.ts';
@@ -66,4 +68,14 @@ Deno.test('ambiguous emails, inconsistent stored emails, and links to another Su
     assertEquals(failed, true);
   }
   assertProfileCanLink({ id: 'safe', email: 'Student@example.com' }, identity);
+});
+
+Deno.test('protected administrator identities match normalized email or the persistent profile flag', () => {
+  assertEquals(isProtectedAdminEmail(' ThunkableCreators@gmail.com '), true);
+  assertEquals(isProtectedAdminEmail('JORAMUGUR@gmail.com'), true);
+  assertEquals(isProtectedAdminEmail('jorumugur@gmail.com'), false);
+  assertEquals(isProtectedAdminEmail('someone@example.com'), false);
+  assertEquals(isProtectedAdminProfile({ id: 'protected-by-flag', protectedAdmin: true }), true);
+  assertEquals(isProtectedAdminProfile({ id: 'protected-by-email', email: 'Joramugur@gmail.com' }), true);
+  assertEquals(isProtectedAdminProfile({ id: 'ordinary-profile', email: 'someone@example.com' }), false);
 });

@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
-import { assertProfileCanLink, chooseFirestoreProfile, ProfileLinkError, requireConfirmedIdentity, type ConfirmedIdentity, type ProfileCandidate } from '../_shared/authLogic.ts';
+import { assertProfileCanLink, chooseFirestoreProfile, isProtectedAdminEmail, isProtectedAdminProfile, ProfileLinkError, requireConfirmedIdentity, type ConfirmedIdentity, type ProfileCandidate } from '../_shared/authLogic.ts';
 import { createAppApiHandler, serializeForHttp } from '../_shared/http.ts';
 import { LegacyProfileScanLimitError, scanLegacyProfilesForEmail as scanLegacyProfilePages } from '../_shared/legacy-profile-scan.ts';
 import { FieldPath, FieldValue, FirestoreRest, type DocumentReference, type DocumentSnapshot } from '../_shared/firestore.ts';
@@ -104,6 +104,7 @@ async function resolveFirestoreProfile(identity: ConfirmedIdentity, userMetadata
   if (selected && !profile?.exists) throw new HttpsError('permission-denied', 'The linked application profile could not be resolved. Contact the platform team.');
 
   if (profile?.exists) {
+    const linkedProfileRef = profile.ref;
     const existingSupabaseUid = profile.get('supabaseUid');
     try {
       assertProfileCanLink({ id: profile.id, supabaseUid: existingSupabaseUid, email: profile.get('email'), emailNormalized: profile.get('emailNormalized') }, identity);
@@ -111,9 +112,10 @@ async function resolveFirestoreProfile(identity: ConfirmedIdentity, userMetadata
       if (cause instanceof ProfileLinkError) throw new HttpsError('permission-denied', cause.message);
       throw cause;
     }
-    if (!existingSupabaseUid || profile.get('emailNormalized') !== identity.emailNormalized) {
+    const protectedAdmin = isProtectedAdminEmail(identity.emailNormalized);
+    if (!existingSupabaseUid || profile.get('emailNormalized') !== identity.emailNormalized || (protectedAdmin && (profile.get('protectedAdmin') !== true || profile.get('role') !== 'platformAdmin' || profile.get('status') !== 'active'))) {
       await db.runTransaction(async (transaction) => {
-        const current = await transaction.get(profile.ref);
+        const current = await transaction.get(linkedProfileRef);
         if (!current.exists) throw new HttpsError('permission-denied', 'The linked application profile could not be resolved.');
         try {
           assertProfileCanLink({ id: current.id, supabaseUid: current.get('supabaseUid'), email: current.get('email'), emailNormalized: current.get('emailNormalized') }, identity);
@@ -121,8 +123,9 @@ async function resolveFirestoreProfile(identity: ConfirmedIdentity, userMetadata
           if (cause instanceof ProfileLinkError) throw new HttpsError('permission-denied', cause.message);
           throw cause;
         }
-        transaction.update(profile.ref, { supabaseUid: identity.id, emailNormalized: identity.emailNormalized, updatedAt: FieldValue.serverTimestamp() });
+        transaction.update(linkedProfileRef, { supabaseUid: identity.id, emailNormalized: identity.emailNormalized, ...(protectedAdmin ? { protectedAdmin: true, role: 'platformAdmin', status: 'active' } : {}), updatedAt: FieldValue.serverTimestamp() });
       });
+      profile = await linkedProfileRef.get();
     }
     const data = profile.data() ?? {};
     return { supabaseUid: identity.id, profileUid: profile.id, email: identity.email, role: (data.role ?? 'student') as Role, status: String(data.status ?? 'pending') };
@@ -135,8 +138,9 @@ async function resolveFirestoreProfile(identity: ConfirmedIdentity, userMetadata
     email: identity.email,
     emailNormalized: identity.emailNormalized,
     displayName: typeof userMetadata?.display_name === 'string' ? userMetadata.display_name.slice(0, 120) : '',
-    role: 'student',
+    role: isProtectedAdminEmail(identity.emailNormalized) ? 'platformAdmin' : 'student',
     status: 'active',
+    ...(isProtectedAdminEmail(identity.emailNormalized) ? { protectedAdmin: true } : {}),
     createdAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
   };
@@ -149,7 +153,8 @@ async function resolveFirestoreProfile(identity: ConfirmedIdentity, userMetadata
         if (cause instanceof ProfileLinkError) throw new HttpsError('permission-denied', cause.message);
         throw cause;
       }
-      transaction.update(profileRef, { supabaseUid: identity.id, emailNormalized: identity.emailNormalized, updatedAt: FieldValue.serverTimestamp() });
+      const protectedAdmin = isProtectedAdminEmail(identity.emailNormalized);
+      transaction.update(profileRef, { supabaseUid: identity.id, emailNormalized: identity.emailNormalized, ...(protectedAdmin ? { protectedAdmin: true, role: 'platformAdmin', status: 'active' } : {}), updatedAt: FieldValue.serverTimestamp() });
     } else transaction.create(profileRef, created);
   });
   const snapshot = await profileRef.get();
@@ -228,6 +233,7 @@ const getAdminAccounts = onCall(async (request) => {
         displayName: String(data.displayName ?? ''),
         emailVerified: Boolean(authUser?.email_confirmed_at),
         isAdmin: data.role === 'platformAdmin',
+        protectedAdmin: isProtectedAdminProfile({ id: profile.id, email: data.email, emailNormalized: data.emailNormalized, protectedAdmin: data.protectedAdmin }),
         profileRole: typeof data.role === 'string' ? data.role : null,
         status: String(data.status ?? 'pending'),
         createdAt: data.createdAt instanceof Date ? data.createdAt.toISOString() : null,
@@ -552,6 +558,7 @@ const setUserRole = onCall(async (request) => {
   await db.runTransaction(async (transaction) => {
     const snapshot = await transaction.get(ref);
     if (!snapshot.exists) throw new HttpsError('not-found', 'The user profile does not exist.');
+    if (isProtectedAdminProfile({ id: snapshot.id, email: snapshot.get('email'), emailNormalized: snapshot.get('emailNormalized'), protectedAdmin: snapshot.get('protectedAdmin') })) throw new HttpsError('failed-precondition', 'This protected administrator account cannot be changed through the app.');
     if (snapshot.get('role') === 'platformAdmin') throw new HttpsError('failed-precondition', 'Platform-admin accounts cannot be changed through this screen.');
     let affiliationRef;
     if (role === 'hostSupervisor') {
@@ -621,15 +628,22 @@ const setAdminAccess = onCall(async (request) => {
       if (typeof currentEmailNormalized === 'string' && currentEmailNormalized.trim().toLowerCase() !== matchedUser.email?.trim().toLowerCase()) throw new HttpsError('failed-precondition', 'The normalized profile email conflicts with the verified Supabase account.');
       if (linkedProfiles.docs.some((item) => item.id !== uid)) throw new HttpsError('failed-precondition', 'This Supabase account is already linked to a different Firestore profile.');
       if (current.get('roleBeforeAdmin')) throw new HttpsError('failed-precondition', 'This profile has an unresolved previous administrator role state. Contact the platform team.');
-      transaction.update(ref, { supabaseUid, emailNormalized: matchedUser.email.trim().toLowerCase(), roleBeforeAdmin: previousRole, role: 'platformAdmin', updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid });
-      transaction.create(auditRef, { actorUid: auth.uid, actorType: 'user', action: 'admin.granted', targetType: 'user', targetId: uid, changedFields: ['supabaseUid', 'role', 'roleBeforeAdmin'], createdAt: FieldValue.serverTimestamp() });
+      const protectedAdmin = isProtectedAdminProfile({ id: current.id, email: current.get('email'), emailNormalized: current.get('emailNormalized'), protectedAdmin: current.get('protectedAdmin') });
+      transaction.update(ref, { supabaseUid, emailNormalized: matchedUser.email.trim().toLowerCase(), roleBeforeAdmin: previousRole, role: 'platformAdmin', ...(protectedAdmin ? { protectedAdmin: true } : {}), updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid });
+      transaction.create(auditRef, { actorUid: auth.uid, actorType: 'user', action: 'admin.granted', targetType: 'user', targetId: uid, changedFields: ['supabaseUid', 'role', 'roleBeforeAdmin', ...(protectedAdmin ? ['protectedAdmin'] : [])], createdAt: FieldValue.serverTimestamp() });
     });
   } else {
-    if (profile.get('role') !== 'platformAdmin') throw new HttpsError('failed-precondition', 'This account does not have administrator access.');
-    const previousRole = profile.get('roleBeforeAdmin');
-    if (!knownRoles.includes(previousRole as Role) || previousRole === 'platformAdmin') throw new HttpsError('failed-precondition', 'The original profile role is unavailable; a trusted operator must restore it safely.');
-    await ref.update({ role: previousRole, roleBeforeAdmin: FieldValue.delete(), updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid });
-    await audit(auth.uid, 'admin.revoked', 'user', uid, ['role', 'roleBeforeAdmin']);
+    const auditRef = db.collection('auditLogs').doc();
+    await db.runTransaction(async (transaction) => {
+      const current = await transaction.get(ref);
+      if (!current.exists) throw new HttpsError('not-found', 'The Firestore user profile does not exist.');
+      if (isProtectedAdminProfile({ id: current.id, email: current.get('email'), emailNormalized: current.get('emailNormalized'), protectedAdmin: current.get('protectedAdmin') })) throw new HttpsError('failed-precondition', 'This protected administrator account cannot be revoked through the app.');
+      if (current.get('role') !== 'platformAdmin') throw new HttpsError('failed-precondition', 'This account does not have administrator access.');
+      const previousRole = current.get('roleBeforeAdmin');
+      if (!knownRoles.includes(previousRole as Role) || previousRole === 'platformAdmin') throw new HttpsError('failed-precondition', 'The original profile role is unavailable; a trusted operator must restore it safely.');
+      transaction.update(ref, { role: previousRole, roleBeforeAdmin: FieldValue.delete(), updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid });
+      transaction.create(auditRef, { actorUid: auth.uid, actorType: 'user', action: 'admin.revoked', targetType: 'user', targetId: uid, changedFields: ['role', 'roleBeforeAdmin'], createdAt: FieldValue.serverTimestamp() });
+    });
   }
   return { ok: true, admin: input.admin };
 });
@@ -648,6 +662,7 @@ const setUserAffiliation = onCall(async (request) => {
   await db.runTransaction(async (transaction) => {
     const [user, networkRecord] = await Promise.all([transaction.get(userRef), transaction.get(recordRef)]);
     if (!user.exists) throw new HttpsError('not-found', 'The user profile does not exist.');
+    if (isProtectedAdminProfile({ id: user.id, email: user.get('email'), emailNormalized: user.get('emailNormalized'), protectedAdmin: user.get('protectedAdmin') })) throw new HttpsError('failed-precondition', 'This protected administrator account cannot be changed through the app.');
     if (user.get('role') === 'platformAdmin') throw new HttpsError('failed-precondition', 'Platform-admin affiliations are managed by the project operator.');
     if (user.get('role') === 'hostSupervisor' && kind !== 'organization') throw new HttpsError('failed-precondition', 'Host supervisors must be linked to a verified host organisation.');
     if (user.get('role') === 'universityCoordinator' && kind !== 'institution') throw new HttpsError('failed-precondition', 'University coordinators must be linked to a verified institution.');
@@ -705,7 +720,9 @@ const setAccountStatus = onCall(async (request) => {
   const ref = db.collection('users').doc(uid);
   const snapshot = await ref.get();
   if (!snapshot.exists) throw new HttpsError('not-found', 'The user profile does not exist.');
-  if (snapshot.get('role') === 'platformAdmin') throw new HttpsError('failed-precondition', 'Platform-admin accounts are protected from suspension in this workflow.');
+  const protectedAdmin = isProtectedAdminProfile({ id: snapshot.id, email: snapshot.get('email'), emailNormalized: snapshot.get('emailNormalized'), protectedAdmin: snapshot.get('protectedAdmin') });
+  if (protectedAdmin && status !== 'active') throw new HttpsError('failed-precondition', 'This protected administrator account cannot be suspended through the app.');
+  if (snapshot.get('role') === 'platformAdmin' && !protectedAdmin) throw new HttpsError('failed-precondition', 'Platform-admin accounts are protected from suspension in this workflow.');
   await ref.update({ status, updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid });
   await audit(auth.uid, `user.${status}`, 'user', uid, ['status']);
   return { ok: true };

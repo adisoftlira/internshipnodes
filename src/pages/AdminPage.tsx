@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Button, Card, EmptyState, MetricCard, PageHeading, Tag, useToast } from '../components/ui';
 import { useAuth, type AccountRole } from '../lib/AuthContext';
 import { callApi as callAdminApi } from '../lib/api';
+import { isProtectedAdminIdentity } from '../lib/protectedAdmins';
 
 type Row = Record<string, unknown> & { id: string };
 type AdminAccount = {
@@ -11,6 +12,7 @@ type AdminAccount = {
   displayName: string;
   emailVerified: boolean;
   isAdmin: boolean;
+  protectedAdmin?: boolean;
   profileRole: string | null;
   status: string;
   createdAt: string | null;
@@ -66,6 +68,7 @@ function actionError(error: unknown) {
   return message;
 }
 function currentUserLabel(row: Row) { return asString(row.displayName) || asString(row.email) || row.id; }
+function isProtectedAdminRow(row: Row) { return isProtectedAdminIdentity({ email: row.email, emailNormalized: row.emailNormalized, protectedAdmin: row.protectedAdmin }); }
 
 export function AdminPage() {
   const { configured, loading: authLoading, user, profile, error: authError } = useAuth();
@@ -166,7 +169,7 @@ export function AdminPage() {
       <td><strong>{currentUserLabel(row)}</strong><br /><span className="muted small">{asString(row.email, 'No email')}</span></td>
       <td>{row.id}</td>
       <td>
-        {row.role === 'platformAdmin' ? <Tag tone="accent">Platform admin · protected</Tag> : (
+        {row.role === 'platformAdmin' ? <Tag tone="accent">{isProtectedAdminRow(row) ? 'Protected full admin' : 'Platform admin · role locked'}</Tag> : isProtectedAdminRow(row) ? <Tag tone="accent">Protected identity · grant admin access above</Tag> : (
           <label className="inline-label" htmlFor={`role-${row.id}`}>
             <span className="sr-only">Role for {currentUserLabel(row)}</span>
             <select id={`role-${row.id}`} value={asString(row.role, 'student')} onChange={(event) => {
@@ -178,7 +181,7 @@ export function AdminPage() {
           </label>
         )}
       </td>
-      <td>{row.role === 'platformAdmin' ? 'Operator-managed' : (() => {
+      <td>{row.role === 'platformAdmin' ? 'Operator-managed' : isProtectedAdminRow(row) ? 'Protected · no in-app affiliation changes' : (() => {
         const organizations = data.organizations.filter((item) => item.status === 'verified');
         const institutions = data.institutions.filter((item) => item.status === 'verified');
         const organizationId = asString(row.organizationId);
@@ -202,7 +205,13 @@ export function AdminPage() {
         }}><option value="">Choose verified affiliation</option>{allowedKinds.includes('organization') && <optgroup label="Host organisations">{organizations.map((item) => <option key={`organization:${item.id}`} value={`organization:${item.id}`}>{asString(item.name)} · {asString(item.town)}</option>)}</optgroup>}{allowedKinds.includes('institution') && <optgroup label="Institutions">{institutions.map((item) => <option key={`institution:${item.id}`} value={`institution:${item.id}`}>{asString(item.name)} · {asString(item.town)}</option>)}</optgroup>}</select></label>;
       })()}</td>
       <td><Tag tone={row.status === 'active' ? 'success' : 'warning'}>{displayStatus(row.status)}</Tag></td>
-      <td>{row.role === 'platformAdmin' ? 'Operator-managed' : <Button size="small" variant={row.status === 'suspended' ? 'secondary' : 'danger'} onClick={() => {
+      <td>{isProtectedAdminRow(row)
+        ? row.status === 'active'
+          ? <Tag tone="accent">Protected</Tag>
+          : <Button size="small" variant="secondary" onClick={() => {
+            if (window.confirm(`Reactivate protected administrator account for ${currentUserLabel(row)}?`)) void runCallable('setAccountStatus', { uid: row.id, status: 'active' }, 'Protected account reactivated.');
+          }}>Reactivate protected account</Button>
+        : row.role === 'platformAdmin' ? 'Operator-managed' : <Button size="small" variant={row.status === 'suspended' ? 'secondary' : 'danger'} onClick={() => {
         const next = row.status === 'suspended' ? 'active' : 'suspended';
         const ok = window.confirm(`${next === 'suspended' ? 'Suspend' : 'Reactivate'} ${currentUserLabel(row)}? This will ${next === 'suspended' ? 'block account sign-in' : 'restore account sign-in'}.`);
         if (ok) void runCallable('setAccountStatus', { uid: row.id, status: next }, `Account ${next === 'suspended' ? 'suspended' : 'reactivated'}.`);
@@ -280,8 +289,8 @@ export function AdminPage() {
   function renderUsers() {
     const term = search.trim().toLocaleLowerCase();
     const filteredAdminAccounts = adminAccounts.filter((account) => !term || `${account.displayName} ${account.email} ${account.uid} ${account.profileRole ?? ''} ${account.status} ${account.isAdmin ? 'admin' : 'user'}`.toLocaleLowerCase().includes(term));
-    return <section className="stack"><div><h2>User profiles and access</h2><p className="muted small">Link each user to a verified host organisation or institution first, then assign the matching supervisor or coordinator role. Administrator access is assigned by the platform team after your account is verified.</p></div><label className="admin-search" htmlFor="admin-user-search">Search users<input id="admin-user-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Name, email, account ID, role, or status" /></label>
-      <Card><div className="cluster cluster--between"><div><h3>Administrator access</h3><p className="muted small">Administrator accounts are linked to approved profiles and verified by the platform team.</p></div><Tag tone="accent">Verified</Tag></div>{adminAccounts.length ? <div className="table-wrap"><table><thead><tr><th>Registered account</th><th>Account ID</th><th>Access</th><th>Profile status</th><th>Action</th></tr></thead><tbody>{filteredAdminAccounts.map((account) => <tr key={account.uid}><td><strong>{account.displayName || account.email || account.uid}</strong><br /><span className="muted small">{account.email || 'No email'}{account.emailVerified ? ' · verified' : ' · unverified'}</span></td><td>{account.uid}</td><td>{account.isAdmin ? <Tag tone="accent">Admin</Tag> : <Tag>Standard account</Tag>}</td><td><Tag tone={account.status === 'active' ? 'success' : 'warning'}>{displayStatus(account.status)}</Tag></td><td><Button size="small" variant={account.isAdmin ? 'danger' : 'secondary'} disabled={account.uid === verifiedAdmin?.uid} onClick={() => { const next = !account.isAdmin; if (window.confirm(`${next ? 'Grant administrator access to' : 'Revoke administrator access from'} ${account.displayName || account.email || account.uid}?`)) void runCallable('setAdminAccess', { uid: account.uid, admin: next }, next ? 'Administrator access granted.' : 'Administrator access revoked.'); }}>{account.isAdmin ? 'Revoke admin' : 'Grant admin'}</Button></td></tr>)}</tbody></table></div> : <EmptyState title="No registered accounts found">No registered administrator accounts are available to show.</EmptyState>}{adminAccounts.length > 0 && filteredAdminAccounts.length === 0 && <EmptyState title="No matching accounts">Adjust the search to find an account.</EmptyState>}<p className="form-hint">Administrator access can only be changed by another authorized administrator. You cannot grant or remove your own administrator access.</p></Card>
+    return <section className="stack"><div><h2>User profiles and access</h2><p className="muted small">Link each user to a verified host organisation or institution first, then assign the matching supervisor or coordinator role. Administrator access is assigned after the Supabase email has been verified.</p></div><label className="admin-search" htmlFor="admin-user-search">Search users<input id="admin-user-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Name, email, account ID, role, or status" /></label>
+      <Card><div className="cluster cluster--between"><div><h3>Administrator access</h3><p className="muted small">Protected administrator identities cannot be revoked or edited in this dashboard. Their initial access still requires a confirmed Supabase email and an authorized administrator grant.</p></div><Tag tone="accent">Verified</Tag></div>{adminAccounts.length ? <div className="table-wrap"><table><thead><tr><th>Registered account</th><th>Account ID</th><th>Access</th><th>Profile status</th><th>Action</th></tr></thead><tbody>{filteredAdminAccounts.map((account) => <tr key={account.uid}><td><strong>{account.displayName || account.email || account.uid}</strong><br /><span className="muted small">{account.email || 'No email'}{account.emailVerified ? ' · verified' : ' · unverified'}</span></td><td>{account.uid}</td><td>{isProtectedAdminIdentity(account) ? <Tag tone="accent">{account.isAdmin ? 'Protected full admin' : 'Protected identity'}</Tag> : account.isAdmin ? <Tag tone="accent">Admin</Tag> : <Tag>Standard account</Tag>}</td><td><Tag tone={account.status === 'active' ? 'success' : 'warning'}>{displayStatus(account.status)}</Tag></td><td>{account.isAdmin && isProtectedAdminIdentity(account) ? <Tag tone="accent">Protected</Tag> : <Button size="small" variant={account.isAdmin ? 'danger' : 'secondary'} disabled={account.uid === verifiedAdmin?.uid} onClick={() => { const next = !account.isAdmin; if (window.confirm(`${next ? 'Grant administrator access to' : 'Revoke administrator access from'} ${account.displayName || account.email || account.uid}?`)) void runCallable('setAdminAccess', { uid: account.uid, admin: next }, next ? 'Administrator access granted.' : 'Administrator access revoked.'); }}>{account.isAdmin ? 'Revoke admin' : 'Grant admin'}</Button>}</td></tr>)}</tbody></table></div> : <EmptyState title="No registered accounts found">No registered administrator accounts are available to show.</EmptyState>}{adminAccounts.length > 0 && filteredAdminAccounts.length === 0 && <EmptyState title="No matching accounts">Adjust the search to find an account.</EmptyState>}<p className="form-hint">Administrator access can only be changed by another authorized administrator. You cannot grant or remove your own administrator access. A protected account that is suspended can only be reactivated.</p></Card>
       <Card><div className="table-wrap"><table><thead><tr><th>User</th><th>Account ID</th><th>Role</th><th>Verified affiliation</th><th>Status</th><th>Account action</th></tr></thead><tbody>{filteredUsers.map(roleStatusRow)}</tbody></table></div>{filteredUsers.length === 0 && <EmptyState title="No user profiles found">Profiles appear after users complete verified-email registration.</EmptyState>}<p className="form-hint">Showing up to the latest 100 user profiles. Role and affiliation changes are recorded.</p></Card></section>;
   }
 
