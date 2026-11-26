@@ -8,6 +8,8 @@
     "dev": "vite --host 0.0.0.0",
     "build": "tsc --noEmit && vite build",
     "build:backend": "pnpm --filter internshipnodes-functions build",
+    "check:edge": "npx --yes deno@2.9.6 check supabase/functions/app-api/index.ts",
+    "test:edge": "npx --yes deno@2.9.6 test -A tests/auth-logic.test.ts tests/firestore-rest.test.ts tests/edge-http.test.ts tests/legacy-profile-scan.test.ts",
     "preview": "vite preview --host 0.0.0.0",
     "typecheck": "tsc --noEmit",
     "test:rules": "firebase emulators:exec --project demo-internshipnodes --only firestore \"node --test tests/firestore-rules.test.mjs\"",
@@ -28,5 +30,6 @@
     "firebase-tools": "^15.37.0",
     "typescript": "7.0.2",
     "vite": "8.3.8"
-  }
+  },
+  "workspaces": [".", "functions"]
 }

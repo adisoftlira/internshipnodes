@@ -24,3 +24,8 @@ enabled = true
 site_url = "http://localhost:5173"
 additional_redirect_urls = ["http://localhost:5173"]
 enable_signup = false
+
+[functions.app-api]
+# This endpoint has a small allowlist of public actions. Protected actions
+# verify the Supabase session with Auth inside the handler before reading data.
+verify_jwt = false
