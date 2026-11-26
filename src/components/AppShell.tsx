@@ -49,6 +49,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </Link>
           <nav className="primary-nav" aria-label="Main navigation">
             {navigation.map((item) => <NavLink key={item.to} to={item.to} className={({ isActive }) => isActive ? 'nav-link nav-link--active' : 'nav-link'}>{item.label}</NavLink>)}
+            {profile?.role === 'hostSupervisor' && profile.status === 'active' && <NavLink to="/organization" className={({ isActive }) => isActive ? 'nav-link nav-link--active' : 'nav-link'}>Host workspace</NavLink>}
           </nav>
           <div className="header-actions">
             <button className="icon-button" onClick={toggleTheme} type="button" aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} title="Switch theme"><span aria-hidden="true">◐</span></button>
@@ -63,7 +64,6 @@ export function AppShell({ children }: { children: ReactNode }) {
       <main className="site-main"><div className="container">{children}</div></main>
       <footer className="site-footer">
         <p>© 2026 Adisoft Investments Limited, Uganda</p>
-        <p>Serving Central, Eastern, Northern and Western regions · Some listings and resources are examples while we prepare current information.</p>
       </footer>
     </>
   );
