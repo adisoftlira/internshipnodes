@@ -36,7 +36,7 @@ export function EventsPage() {
 
   return <>
     <PageHeading eyebrow="Events calendar" title="Keep an eye on what’s coming up" description="Browse published workshops, placement dates, and meet-ups. Event dates use your device’s local calendar." />
-    {isPrototype && <Card className="notice-card"><p className="muted small">These sample events are for display only. Saved events stay on this device and do not reserve a place.</p></Card>}
+    {isPrototype && <Card className="notice-card"><p className="muted small">These are example events, not confirmed upcoming events. Saved events stay on this device and do not reserve a place.</p></Card>}
     {loading && <p className="form-hint" role="status" aria-live="polite">Loading published events…</p>}{error && <p className="form-alert" role="alert">Published events could not be loaded: {error}</p>}
     <div className="grid grid--wide">
       <Card className="stack"><div className="cluster cluster--between"><div><p className="eyebrow">Monthly view</p><h2 id="calendar-month">{monthLabel(viewMonth)}</h2></div><div className="cluster"><Button variant="secondary" size="small" onClick={() => moveMonth(-1)} aria-label="Show previous month">← Previous</Button><Button variant="secondary" size="small" onClick={() => moveMonth(1)} aria-label="Show next month">Next →</Button></div></div>

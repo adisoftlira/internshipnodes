@@ -79,7 +79,7 @@ export function CvPage() {
           <div>
             <p className="eyebrow">Optional support</p>
             <h2 id="coaching-heading">Coaching services</h2>
-            <p className="muted small">Sample service ideas and indicative prices. Requests and payments are not connected.</p>
+            <p className="muted small">These are example services and prices. You cannot book or pay for them here yet.</p>
           </div>
         </div>
         <div className="grid grid--three">
@@ -90,8 +90,8 @@ export function CvPage() {
                 <span className="muted small">Optional</span>
               </div>
               <h3>{option.title}</h3>
-              <p className="muted small">A sample coaching option to help you prepare your application materials.</p>
-              <Button variant="secondary" onClick={() => toast('Coaching requests and payments are not connected in this preview.')}>Request information</Button>
+              <p className="muted small">An example of coaching support for your application.</p>
+              <Button variant="secondary" onClick={() => toast('Coaching requests and payments are not available here yet.')}>Request information</Button>
             </Card>
           ))}
         </div>

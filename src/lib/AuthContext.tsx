@@ -63,7 +63,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     void supabase.auth.getSession().then(({ data, error: sessionError }) => {
       if (!mounted) return;
-      if (sessionError) setError('Your session could not be restored. Sign in again.');
+      if (sessionError) setError('We could not keep you signed in. Please sign in again.');
       setSession(data.session);
       setSessionLoaded(true);
     }).catch(() => {
@@ -71,7 +71,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(null);
       setSessionLoaded(true);
       setLoading(false);
-      setError('Your session could not be restored. Sign in again.');
+      setError('We could not keep you signed in. Please sign in again.');
     });
     return () => {
       mounted = false;

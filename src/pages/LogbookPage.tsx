@@ -25,7 +25,7 @@ function PrototypeLogbookPage() {
     const week = Number(draft.week);
     const hours = Number(draft.hours);
     if (!draft.week || !draft.topic.trim() || !draft.tasks.trim() || !draft.result.trim() || !draft.hours) {
-      setFormError('Complete every field before adding this local example entry.');
+      setFormError('Fill in every field before adding the practice entry.');
       return;
     }
     if (!Number.isInteger(week) || week < 1 || week > 52) {
@@ -49,20 +49,20 @@ function PrototypeLogbookPage() {
     setEntries((current) => [...current, entry].sort((a, b) => a.week - b.week));
     setDraft(blankDraft);
     setFormError('');
-    showToast('Example entry added to this browser only; nothing was sent.');
+    showToast('Practice entry added. It has not been sent to anyone.');
   }
 
   function simulateSignOff(entry: LogEntry) {
     const note = (notes[entry.id] ?? '').trim();
     if (!note) {
-      showToast('Add a note to this simulated sign-off first.');
+      showToast('Add a review note before signing this practice entry.');
       return;
     }
     setEntries((current) => current.map((item) => item.id === entry.id
       ? { ...item, status: 'signed', supervisorNote: note }
       : item));
     setNotes((current) => ({ ...current, [entry.id]: '' }));
-    showToast('Simulated sign-off saved locally; no supervisor was contacted.');
+    showToast('Practice sign-off saved. No supervisor was contacted.');
   }
 
   return (
@@ -76,8 +76,8 @@ function PrototypeLogbookPage() {
       <Card className="notice-card">
         <div className="cluster cluster--between">
           <div>
-            <p className="strong">Local-only simulation</p>
-            <p className="muted small">Entries and simulated review status are saved in this browser. Nothing is sent to a supervisor or server.</p>
+            <p className="strong">Practice logbook</p>
+            <p className="muted small">Entries and review notes are saved only on this device. They are not sent to a supervisor.</p>
           </div>
           <Tag tone="warning">Not submitted</Tag>
         </div>
@@ -88,18 +88,18 @@ function PrototypeLogbookPage() {
           <div className="section-heading">
             <div>
               <h2>Your weekly entries</h2>
-              <p className="muted small">Example entries and anything you add stay on this device.</p>
+              <p className="muted small">Practice entries you add stay on this device.</p>
             </div>
             <Tag>{entries.length} entries</Tag>
           </div>
-          {entries.length === 0 ? <Card><EmptyState title="No entries yet">Use the form to add a local example of your weekly learning record.</EmptyState></Card> : entries.map((entry) => (
+          {entries.length === 0 ? <Card><EmptyState title="No entries yet">Use the form to practise writing a weekly learning record.</EmptyState></Card> : entries.map((entry) => (
             <Card key={entry.id}>
               <div className="cluster cluster--between">
                 <div>
                   <p className="eyebrow">Week {entry.week} · {entry.hours} hours</p>
                   <h3>{entry.topic}</h3>
                 </div>
-                <Tag tone={entry.status === 'signed' ? 'success' : 'warning'}>{entry.status === 'signed' ? 'Signed · simulated' : 'Pending · example'}</Tag>
+                <Tag tone={entry.status === 'signed' ? 'success' : 'warning'}>{entry.status === 'signed' ? 'Signed · practice' : 'Pending · practice'}</Tag>
               </div>
               <div className="detail-block">
                 <strong>Theory applied</strong>
@@ -115,22 +115,22 @@ function PrototypeLogbookPage() {
               </div>
               {entry.supervisorNote && (
                 <div className="form-alert" style={{ marginTop: 12 }}>
-                  <strong>Note · {entry.status === 'signed' ? 'sample / simulated' : 'example'}</strong>
+                  <strong>Note · {entry.status === 'signed' ? 'practice' : 'example'}</strong>
                   <p>{entry.supervisorNote}</p>
                 </div>
               )}
               {entry.status === 'pending' && (
                 <div className="form-stack" style={{ marginTop: 14 }}>
-                  <label htmlFor={`signoff-note-${entry.id}`}>Note for this simulated sign-off
+                  <label htmlFor={`signoff-note-${entry.id}`}>Note for this practice sign-off
                     <textarea
                       id={`signoff-note-${entry.id}`}
                       value={notes[entry.id] ?? ''}
                       onChange={(event) => setNotes((current) => ({ ...current, [entry.id]: event.target.value }))}
-                      placeholder="Add a sample review note"
+                      placeholder="Add a practice review note"
                       rows={3}
                     />
                   </label>
-                  <Button type="button" variant="secondary" onClick={() => simulateSignOff(entry)}>Simulate sign-off</Button>
+                  <Button type="button" variant="secondary" onClick={() => simulateSignOff(entry)}>Practice sign-off</Button>
                 </div>
               )}
             </Card>
@@ -138,7 +138,7 @@ function PrototypeLogbookPage() {
         </div>
 
         <Card>
-          <p className="eyebrow">Browser preview</p>
+          <p className="eyebrow">Practice logbook</p>
           <h2 style={{ fontSize: '1.35rem', marginBottom: 12 }}>Add a weekly entry</h2>
           <form className="form-stack" onSubmit={addEntry} noValidate>
             <div className="form-row">
@@ -158,9 +158,9 @@ function PrototypeLogbookPage() {
             <label htmlFor="log-result">Result or lesson
               <textarea id="log-result" required maxLength={1000} value={draft.result} onChange={(event) => updateDraft('result', event.target.value)} placeholder="What changed or what did you learn?" />
             </label>
-            <p className="form-hint">Use a whole week from 1–52 and 1–168 hours. This creates a pending example entry in local browser storage only.</p>
+            <p className="form-hint">Use a whole week from 1–52 and 1–168 hours. This adds a practice entry on this device only; it will not be sent for review.</p>
             {formError && <p className="form-alert" role="alert">{formError}</p>}
-            <Button type="submit" variant="primary">Add local example entry</Button>
+            <Button type="submit" variant="primary">Add practice entry</Button>
           </form>
         </Card>
       </section>

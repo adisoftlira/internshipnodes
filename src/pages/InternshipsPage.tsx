@@ -110,7 +110,7 @@ export function InternshipsPage() {
       ) : !loading && !error ? (
         <Card><EmptyState title={queryText || region ? 'No internships match those filters' : 'No published internships yet'}>{queryText || region ? <>Try another keyword or choose a different region. You can also <Link to="/resources">browse student resources</Link>.</> : 'Check back later for current opportunities.'}</EmptyState></Card>
       ) : null}
-      {isPrototype && <p className="form-hint section">These are sample listings. Applications are not available for them.</p>}
+      {isPrototype && <p className="form-hint section">These listings are examples. You cannot apply to them.</p>}
     </>
   );
 }
