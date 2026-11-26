@@ -26,7 +26,7 @@ export function ResourcesPage() {
 
   async function send(kind: 'contact' | 'partnership', payload: Record<string, string>) {
     if (!submitReady) {
-      setSubmissionError('Enquiry submission is not enabled yet. Supabase and the application API must be configured first.');
+      setSubmissionError('We can’t send your request right now. Please try again later.');
       return false;
     }
     setSubmitting(true);
@@ -54,7 +54,7 @@ export function ResourcesPage() {
 
   return <>
     <PageHeading eyebrow="Student and partner resources" title="Useful answers, templates, and connections" description="Explore practical internship resources and published programme information. Contact and partnership enquiries are routed securely to the programme team." />
-    {(faqPrototype || templatePrototype) && <Card className="notice-card"><p className="muted small">Illustrative prototype FAQs and templates are shown only because Supabase is not configured.</p></Card>}
+    {(faqPrototype || templatePrototype) && <Card className="notice-card"><p className="muted small">The FAQs and templates shown here are examples.</p></Card>}
     <section aria-labelledby="faq-heading"><div className="section-heading"><div><p className="eyebrow">Common questions</p><h2 id="faq-heading">Frequently asked questions</h2></div></div>
       {faqsLoading && <p role="status" className="form-hint">Loading published FAQs…</p>}{faqsError && <p className="form-alert" role="alert">FAQs could not be loaded: {faqsError}</p>}
       <Card>{publishedFaqs.length ? publishedFaqs.map((faq) => <details className="detail-block" key={faq.id}><summary>{faq.question}</summary><p>{faq.answer}</p></details>) : !faqsLoading && !faqsError ? <EmptyState title="No FAQs published yet">Check back later for answers from the programme team.</EmptyState> : null}</Card>
@@ -67,7 +67,7 @@ export function ResourcesPage() {
       <div className="grid grid--three">{partnerInstitutions.map((institution) => <Card key={institution.name} className="stack stack--tight"><h3>{institution.name}</h3><p className="muted small">{institution.town}</p><Tag>{institution.region}</Tag></Card>)}</div>
     </section>
     <section className="section" aria-labelledby="connect-heading"><div className="section-heading"><div><p className="eyebrow">Contact the platform team</p><h2 id="connect-heading">Connect with the programme</h2><p className="muted small">Submitted enquiries are stored with restricted access for authorized administrators.</p></div></div>
-      {!submitReady && <p className="form-alert" role="status">Enquiry submission remains disabled until Supabase is configured.</p>}
+      {!submitReady && <p className="form-alert" role="status">This feature is temporarily unavailable. Please try again later.</p>}
       {submissionError && <p className="form-alert section" role="alert">{submissionError}</p>}
       <div className="grid grid--two">
         <Card className="stack"><div><h3>Partnership interest</h3><p className="muted small" style={{ marginTop: 6 }}>For a university, college, or organisation exploring a partnership.</p></div>

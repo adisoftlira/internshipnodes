@@ -26,7 +26,7 @@ export function HomePage() {
           <h1 id="home-title">Attachment that builds careers across Uganda.</h1>
           <p className="muted">Explore field attachment opportunities, find useful student resources, and make each week of practical experience count—from Kampala to Gulu, Jinja to Mbarara.</p>
           <div className="hero-actions"><Link className="button button--primary" to="/internships">Explore internships</Link><Link className="button button--secondary" to="/signup">Join as a student or organization</Link><Link className="button button--quiet" to="/resources">Browse resources</Link></div>
-          {isPrototype && <p className="form-hint" style={{ marginTop: 16 }}>Prototype content is illustrative. Published opportunities appear here when the platform is connected.</p>}
+          {isPrototype && <p className="form-hint" style={{ marginTop: 16 }}>These sample opportunities are for display only. Check back for current listings.</p>}
         </div>
         <nav className="hero-stack" aria-label="Student tools">
           <Link to="/internships"><div>Internships<span>Browse published opportunities across Uganda</span></div><span className="hero-arrow" aria-hidden="true">↗</span></Link>
@@ -35,7 +35,7 @@ export function HomePage() {
         </nav>
       </section>
       <section aria-labelledby="coverage-title">
-        <div className="section-heading"><div><p className="eyebrow">Four regions, one starting point</p><h2 id="coverage-title">Opportunities across Uganda</h2><p className="muted small">{loading ? 'Loading published listings…' : isPrototype ? 'Example placement listings from this prototype.' : 'Current published placement listings.'}</p></div><Link className="button button--quiet button--small" to="/internships">View all internships</Link></div>
+        <div className="section-heading"><div><p className="eyebrow">Four regions, one starting point</p><h2 id="coverage-title">Opportunities across Uganda</h2><p className="muted small">{loading ? 'Loading published listings…' : isPrototype ? 'Sample placement listings are shown for illustration.' : 'Current published placement listings.'}</p></div><Link className="button button--quiet button--small" to="/internships">View all internships</Link></div>
         <div className="grid">{regions.map((region) => { const count = published.filter((placement) => placement.region === region.name).length; return <Card key={region.name} className="card--accent"><div className="cluster cluster--between"><h3>{region.name}</h3><Tag tone="warning">{count} {count === 1 ? 'listing' : 'listings'}</Tag></div><p className="muted small" style={{ marginTop: 10 }}>{region.towns}</p></Card>; })}</div>
         <div className="grid section"><MetricCard label="Regions represented" value={regions.length} note="Central, Eastern, Northern, and Western" /><MetricCard label="Published opportunities" value={published.length} note="Live listings available to browse" /><MetricCard label="Available slots" value={availableSlots} note="As represented in published listings" /></div>
       </section>

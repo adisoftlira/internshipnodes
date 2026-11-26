@@ -11,7 +11,7 @@ type WhoAmI = { profile: { role: string; status: string } };
 function friendlySignupError(error: unknown) {
   const message = error instanceof Error ? error.message : '';
   if (/signup.*disabled|signups.*not allowed|signups are disabled/i.test(message)) {
-    return 'Student registration is not enabled for this Supabase project yet. Please contact the platform team.';
+    return 'Student registration is temporarily unavailable. Please try again later.';
   }
   if (/password.*(at least|short|minimum)/i.test(message)) return 'Choose a password that meets the minimum length requirement.';
   if (/invalid.*email|email.*invalid/i.test(message)) return 'Enter a valid email address.';
@@ -54,7 +54,7 @@ export function SignupPage() {
     setError('');
     setMessage('');
     if (!supabase) {
-      setError('Supabase Auth is not configured. Add the browser-safe Supabase URL and publishable key.');
+      setError('Account registration is temporarily unavailable. Please try again later.');
       return;
     }
     if (password !== confirmPassword) {
@@ -71,7 +71,10 @@ export function SignupPage() {
       const { data, error: signupError } = await supabase.auth.signUp({
         email: studentEmail.trim(),
         password,
-        options: { data: { display_name: fullName.trim() } },
+        options: {
+          data: { display_name: fullName.trim() },
+          emailRedirectTo: `${window.location.origin}/auth/callback`,
+        },
       });
       if (signupError) throw signupError;
 
@@ -79,19 +82,19 @@ export function SignupPage() {
         try {
           const result = await callApi<WhoAmI>('whoAmI', {}, data.session.access_token);
           if (result.profile.status !== 'active') {
-            setMessage('Your Supabase account is created, but platform access is pending review. Contact the platform team if you need help.');
+            setMessage('Your account has been created, but access is still under review. Please contact us if you need help.');
             return;
           }
           setMessage('Your student account is ready. Opening your dashboard…');
           navigate(result.profile.role === 'platformAdmin' ? '/admin' : '/dashboard', { replace: true });
           return;
         } catch {
-          setMessage('Your Supabase account was created. Confirm your email if prompted, then sign in so your InternshipNodes profile can be linked.');
+          setMessage('Your account was created. Confirm your email, then sign in to continue.');
           return;
         }
       }
 
-      setMessage('If this address can be registered, check your email for the confirmation link. After confirming, return to sign in.');
+      setMessage('If this address can be registered, check your inbox for a confirmation link. After confirming, return here to sign in.');
     } catch (cause) {
       setError(friendlySignupError(cause));
     } finally {
@@ -129,7 +132,7 @@ export function SignupPage() {
         title="Create an account or partner with us"
         description="Students can register for a personal account. Organizations can request onboarding and will be reviewed before any staff access is provisioned."
       />
-      {!configured && <Card className="notice-card" role="status"><Tag tone="warning">Setup required</Tag><p className="muted small" style={{ marginTop: 10 }}>Supabase is not configured in this build. Account creation and onboarding requests need the browser-safe Supabase URL and publishable key.</p></Card>}
+      {!configured && <Card className="notice-card" role="status"><Tag tone="warning">Setup required</Tag><p className="muted small" style={{ marginTop: 10 }}>Account registration and organization requests are temporarily unavailable. Please try again later.</p></Card>}
 
       <div className="auth-shell signup-shell">
         <Card className="stack signup-form-card">
@@ -140,10 +143,10 @@ export function SignupPage() {
 
           {path === 'student' ? (
             <>
-              <div><h2>Student account</h2><p className="muted small" style={{ marginTop: 6 }}>Use your own email address. Your student profile is created through the secure application API after your Supabase account is confirmed.</p></div>
+              <div><h2>Student account</h2><p className="muted small" style={{ marginTop: 6 }}>Use your own email address. After you confirm it, you can continue setting up your student profile.</p></div>
               {user ? (
                 <div className="form-alert" role="status">
-                  <p>{profile?.status === 'active' ? 'You are already signed in.' : 'A Supabase session is already active, but this account does not currently have active platform access.'}</p>
+                  <p>{profile?.status === 'active' ? 'You are already signed in.' : 'You are signed in, but this account has not yet been approved for platform access.'}</p>
                   <Link to={profile?.status === 'active' ? '/dashboard' : '/login'} className="button button--secondary button--small" style={{ marginTop: 10 }}>{profile?.status === 'active' ? 'Open dashboard' : 'Go to sign in'}</Link>
                 </div>
               ) : (
@@ -187,9 +190,9 @@ export function SignupPage() {
         <Card className="stack signup-aside">
           <Tag tone="warning">How access works</Tag>
           <h2>One platform, the right access for each account</h2>
-          <div className="signup-step"><h3>Students</h3><p className="muted small">Create an account with Supabase Auth, confirm your email if prompted, then use student placement and learning tools.</p></div>
+          <div className="signup-step"><h3>Students</h3><p className="muted small">Create an account, confirm your email, then use the student placement and learning tools.</p></div>
           <div className="signup-step"><h3>Organizations</h3><p className="muted small">Submit an onboarding request. The platform team reviews it and verifies the organization before linking any staff accounts.</p></div>
-          <p className="form-hint">Roles and permissions are checked by the server against Firestore profiles. This page cannot grant admin, coordinator, or host-supervisor access.</p>
+          <p className="form-hint">Platform roles are assigned separately. Signing up here does not provide administrator, coordinator, or supervisor access.</p>
           <Link to="/internships" className="button button--secondary">Browse internships first</Link>
         </Card>
       </div>

@@ -63,6 +63,12 @@ npx supabase functions serve app-api --env-file supabase/functions/.env.local
 
 Set the browser override in `.env.local` to `http://127.0.0.1:54321/functions/v1/app-api` when testing the local function. Do not use production service credentials in a shared or untrusted environment.
 
+## Email confirmation redirects
+
+The student signup flow redirects confirmed emails to `/auth/callback` on the same site where registration began. In the Supabase Dashboard, open **Authentication → URL Configuration** and set the Site URL to the production site origin, `https://aditernship.web.app`. Add `https://aditernship.web.app/auth/callback` to the Redirect URLs allowlist. If the site is also served from another approved domain, add that domain's `/auth/callback` URL as well. For local development, allow `http://localhost:5173/auth/callback`.
+
+If the confirmation email template has been customized to use `{{ .SiteURL }}` in its link, update it to use `{{ .RedirectTo }}` so the requested callback URL is respected. Keep the standard Supabase confirmation URL/token handling intact.
+
 ## Validation
 
 ```bash

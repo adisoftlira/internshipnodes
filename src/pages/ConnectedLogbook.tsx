@@ -66,7 +66,7 @@ export function ConnectedLogbook() {
     } finally { setPending(false); }
   }
 
-  if (!user) return <Card className="notice-card"><PageHeading eyebrow="Digital logbook" title="Sign in to use your logbook" description="Student entries and supervisor sign-offs are stored in Firestore and accessed through your Supabase account." /><Link className="button button--primary" to="/login">Sign in</Link></Card>;
+  if (!user) return <Card className="notice-card"><PageHeading eyebrow="Digital logbook" title="Sign in to use your logbook" description="Your logbook is private to your account. Sign in to view your entries and supervisor sign-offs." /><Link className="button button--primary" to="/login">Sign in</Link></Card>;
   if (!profile || profile.status !== 'active') return <Card role="status"><p>Your logbook is unavailable until your account is active.</p></Card>;
   if (!['student', 'hostSupervisor', 'universityCoordinator'].includes(profile.role)) return <Card><EmptyState title="No logbook workspace for this role">Use the admin dashboard to review records assigned for administrative follow-up.</EmptyState></Card>;
 

@@ -66,7 +66,7 @@ export function InternshipsPage() {
         description="Search published field attachment listings by role, host organisation, town, or region."
         action={<Tag tone="warning">Uganda</Tag>}
       />
-      {isPrototype && <Card className="notice-card"><p className="muted small">Prototype listings are shown because Supabase is not configured. They are examples, not current opportunities.</p></Card>}
+      {isPrototype && <Card className="notice-card"><p className="muted small">These example listings are for display only and are not current opportunities.</p></Card>}
       <Card aria-label="Internship filters">
         <div className="form-row">
           <label htmlFor="internship-search">Search internships
@@ -110,7 +110,7 @@ export function InternshipsPage() {
       ) : !loading && !error ? (
         <Card><EmptyState title={queryText || region ? 'No internships match those filters' : 'No published internships yet'}>{queryText || region ? <>Try another keyword or choose a different region. You can also <Link to="/resources">browse student resources</Link>.</> : 'Check back later for current opportunities.'}</EmptyState></Card>
       ) : null}
-      {isPrototype && <p className="form-hint section">Prototype listings only. Applications are unavailable until Supabase and the application API are configured.</p>}
+      {isPrototype && <p className="form-hint section">These are sample listings. Applications are not available for them.</p>}
     </>
   );
 }

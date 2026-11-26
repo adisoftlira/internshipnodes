@@ -63,7 +63,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <main className="site-main"><div className="container">{children}</div></main>
       <footer className="site-footer">
         <p>© 2026 Adisoft Investments Limited, Uganda</p>
-        <p>Serving Central, Eastern, Northern and Western regions · Prototype content remains illustrative until published through the platform.</p>
+        <p>Serving Central, Eastern, Northern and Western regions · Some listings and resources are examples while current information is being prepared.</p>
       </footer>
     </>
   );

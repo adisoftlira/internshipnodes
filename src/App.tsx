@@ -7,6 +7,7 @@ import { HomePage } from './pages/HomePage';
 import { InternshipsPage } from './pages/InternshipsPage';
 import { LoginPage } from './pages/LoginPage';
 import { SignupPage } from './pages/SignupPage';
+import { EmailConfirmationPage } from './pages/EmailConfirmationPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { LogbookPage } from './pages/LogbookPage';
 import { SkillsPage } from './pages/SkillsPage';
@@ -28,6 +29,7 @@ export default function App() {
               <Route path="/internships" element={<InternshipsPage />} />
               <Route path="/login" element={<LoginPage />} />
               <Route path="/signup" element={<SignupPage />} />
+              <Route path="/auth/callback" element={<EmailConfirmationPage />} />
               <Route path="/admin/login" element={<Navigate to="/login" replace />} />
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/logbook" element={<LogbookPage />} />

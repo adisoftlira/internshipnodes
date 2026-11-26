@@ -10,7 +10,7 @@ export function UnauthorizedPage() {
         description="This account is registered for normal InternshipNodes platform access, but it has not been approved for administrative functions."
       />
       <Card className="notice-card">
-        <p className="muted">If you believe you should be an administrator, contact the platform owner. Administrator privileges are assigned through a trusted server-side process.</p>
+        <p className="muted">If you believe you should be an administrator, contact the platform owner. Administrator privileges are assigned by the platform team.</p>
         <div className="cluster" style={{ marginTop: 16 }}>
           <Link className="button button--primary" to="/dashboard">Return to dashboard</Link>
           <Link className="button button--secondary" to="/internships">Browse internships</Link>
