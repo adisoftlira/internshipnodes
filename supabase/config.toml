@@ -23,7 +23,7 @@ port = 54323
 enabled = true
 site_url = "http://localhost:5173"
 additional_redirect_urls = ["http://localhost:5173"]
-enable_signup = false
+enable_signup = true
 
 [functions.app-api]
 # This endpoint has a small allowlist of public actions. Protected actions

@@ -4,9 +4,9 @@ Supabase Auth is the **only identity provider** for InternshipNodes users, inclu
 
 ## Supabase project and account policy
 
-The application has been configured for Supabase project `stgxmbocnxpchndpdutr` (`eu-west-1`, `https://stgxmbocnxpchndpdutr.supabase.co`). Confirm this is still the intended project before deployment. Enable the provider(s) required by the existing login screen, including email/password if used. **Keep public sign-ups disabled** in the hosted project; the local `enable_signup = false` entry in `supabase/config.toml` is not a substitute for confirming the production Auth setting. An authorized operator provisions accounts and verifies their email out of band. Do not add public registration, a role selector, or client-side administrator access controls.
+The application has been configured for Supabase project `stgxmbocnxpchndpdutr` (`eu-west-1`, `https://stgxmbocnxpchndpdutr.supabase.co`). Confirm this is still the intended project before deployment. The hosted Supabase Auth “Allow new users to sign up” setting was enabled and confirmed after reloading the dashboard on 2026-11-26; email confirmation remains enabled. The local `enable_signup = true` entry in `supabase/config.toml` is for local development and does not change the hosted Auth setting. Public registration creates only a standard student account; no user can select a staff, coordinator, or administrator role. Organizations submit an onboarding/partnership request for admin review and verification, and receive no account or platform privileges through that form.
 
-Configure approved local and production site/redirect URLs if email confirmation or recovery links are used. The current login UI uses email/password; verify delivery and recovery procedures before launch.
+Configure the approved Site URL and local/production redirect URLs if email confirmation is used. The signup form relies on the configured Supabase Auth Site URL for confirmation links. Verify email delivery and account recovery procedures before launch.
 
 ## Browser configuration
 
@@ -35,7 +35,7 @@ The first protected request for an email-confirmed Supabase session resolves a F
 2. Query exact `email` and indexed `emailNormalized` values. If neither query finds a match, scan `users` in document-ID order, in pages of 500, up to 50,000 profiles.
 3. If the directory exceeds 50,000 profiles, fail closed and require a trusted operator to resolve the account. The function does not create a duplicate profile beyond the scan bound.
 4. Preserve the matched Firestore document ID and its references. After validating the confirmed identity, matching email, and absence of conflicting links, the server writes `supabaseUid` and lowercase `emailNormalized`.
-5. If no existing profile matches within the bound, the server creates a student profile under the Supabase UUID. Public Supabase sign-ups remain disabled; a user must already have been provisioned by an authorized operator.
+5. If no existing profile matches within the bound, the server creates a standard student profile under the Supabase UUID. The registration form sends a display name only and cannot select a role, status, or affiliation. Organization onboarding is a partnership enquiry; an administrator must verify the organization and separately provision or link staff accounts.
 
 Ambiguous email matches, mismatched emails, duplicate UID links, unconfirmed accounts, and profiles already linked to another Supabase account are rejected. Existing Firebase Auth users are not deleted or disabled. The existing Firebase `admin: true` custom claim is unchanged and never authorizes this app. Administrator authorization comes from an active Firestore profile with `role: platformAdmin`; admin grants/revocations remain server-side and audited.
 
@@ -90,10 +90,10 @@ The project ref `stgxmbocnxpchndpdutr` and Firebase project `aditermship` are cu
 
 Before production deployment, a trusted operator must confirm all of the following:
 
-- The Supabase project/ref and production Auth configuration are correct; public sign-ups remain disabled.
+- The Supabase project/ref and production Auth configuration are correct; public student sign-ups remain enabled, while organization access is still admin-reviewed and provisioned.
 - The operator reports that `FIREBASE_SERVICE_ACCOUNT_JSON` is a dedicated service-account credential with Firestore access and is configured only as an Edge Function secret; its value has not been accessed by this workspace.
 - The Supabase runtime Auth credential is available to the function; `FIREBASE_PROJECT_ID` and exact `APP_ALLOWED_ORIGINS` are configured.
 - The active first `platformAdmin` Firestore profile and its intended confirmed Supabase account link are verified out of band.
-- The user has authorized the feature-branch PR and merge-to-`main` release path, conditional on the GitHub Actions configuration gate passing. PR #2's preview workflow stopped at the public Supabase variable check; do not merge until that check passes and the `SUPABASE_ACCESS_TOKEN` secret is confirmed present. No production profile change has been performed from this workspace.
+- The migration PR #2 has been merged and the production workflow succeeded in run [45816213738](https://github.com/adisoftlira/internshipnodes/actions/runs/45816213738). The separate signup-page feature is not yet pushed or deployed. No production profile change has been performed from this workspace.
 
 The earlier Firebase Cloud Functions Spark-to-Blaze blocker no longer applies to this API, because the application endpoint is now a Supabase Edge Function. Firebase Hosting and Firestore remain in use. The operator reports configuring the required Edge Function runtime secrets directly in Supabase; this workspace has not read or modified their values. Firebase billing and production profile edits remain out of scope.
