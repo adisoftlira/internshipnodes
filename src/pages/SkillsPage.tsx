@@ -1,18 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { collection, doc, getDocs, serverTimestamp, setDoc } from 'firebase/firestore';
 import { Button, Card, EmptyState, PageHeading, ProgressBar, Tag, useToast } from '../components/ui';
 import { starterSkills, type Skill } from '../data/content';
 import { useLocalStorage } from '../lib/storage';
 import { useAuth } from '../lib/AuthContext';
-import { db, firebaseConfigured } from '../lib/firebase';
+import { callApi } from '../lib/api';
+import { supabaseConfigured } from '../lib/supabase';
 
-type Endorsement = { id: string; note: string; createdAt?: { toDate?: () => Date } };
+type Endorsement = { id: string; note: string; createdAt?: string | null };
 type LiveSkill = Skill & { id: string; endorsements: Endorsement[] };
-
-function slug(name: string) {
-  return name.toLocaleLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 80);
-}
+function slug(name: string) { return name.toLocaleLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 80); }
 
 export function SkillsPage() {
   const [skills, setSkills] = useLocalStorage<Skill[]>('skills-progress', starterSkills);
@@ -24,84 +21,50 @@ export function SkillsPage() {
   const { user, profile } = useAuth();
 
   const load = useCallback(async () => {
-    if (!db || !user || profile?.role !== 'student' || profile.status !== 'active') return;
+    if (!user || profile?.role !== 'student' || profile.status !== 'active') return;
     setLoading(true);
     setError('');
     try {
-      const snapshot = await getDocs(collection(db, 'users', user.uid, 'skills'));
-      const records = await Promise.all(snapshot.docs.map(async (item) => {
-        const endorsements = await getDocs(collection(db!, 'users', user.uid, 'skills', item.id, 'endorsements'));
-        return {
-          id: item.id,
-          name: String(item.get('name') ?? item.id),
-          level: Number(item.get('practicePercent') ?? 0),
-          endorsed: !endorsements.empty,
-          endorsements: endorsements.docs.map((endorsement) => ({
-            id: endorsement.id,
-            note: String(endorsement.get('note') ?? ''),
-            createdAt: endorsement.get('createdAt') as Endorsement['createdAt'],
-          })),
-        };
-      }));
-      setLiveSkills(records);
+      const result = await callApi<{ records: LiveSkill[] }>('getMySkills');
+      setLiveSkills(result.records);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Skills could not be loaded.');
-    } finally {
-      setLoading(false);
-    }
+    } finally { setLoading(false); }
   }, [user, profile]);
 
-  useEffect(() => {
-    if (firebaseConfigured) void load();
-  }, [load]);
+  useEffect(() => { if (supabaseConfigured) void load(); }, [load]);
 
   function addPreviewPractice(skillName: string) {
-    setSkills((current) => current.map((skill) => skill.name === skillName
-      ? { ...skill, level: Math.min(100, skill.level + 5) }
-      : skill));
+    setSkills((current) => current.map((skill) => skill.name === skillName ? { ...skill, level: Math.min(100, skill.level + 5) } : skill));
     showToast(`Practice progress updated locally for ${skillName} (+5, up to 100%).`);
   }
 
   async function updateLivePractice(skill: LiveSkill) {
-    if (!db || !user) return;
     setSaving(true);
     setError('');
     try {
       const practicePercent = Math.min(100, skill.level + 5);
-      await setDoc(doc(db, 'users', user.uid, 'skills', skill.id), {
-        name: skill.name,
-        practicePercent,
-        updatedAt: serverTimestamp(),
-      }, { merge: true });
+      await callApi('saveMySkill', { skillId: skill.id, name: skill.name, practicePercent });
       setLiveSkills((current) => current.map((item) => item.id === skill.id ? { ...item, level: practicePercent } : item));
       showToast(`Practice estimate updated for ${skill.name}.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Practice progress could not be saved.');
-    } finally {
-      setSaving(false);
-    }
+    } finally { setSaving(false); }
   }
 
   async function addStarterSkills() {
-    if (!db || !user) return;
     setSaving(true);
     setError('');
     try {
-      await Promise.all(starterSkills.map((skill) => setDoc(doc(db!, 'users', user.uid, 'skills', slug(skill.name)), {
-        name: skill.name,
-        practicePercent: 0,
-        updatedAt: serverTimestamp(),
-      }, { merge: true })));
+      await callApi('addStarterSkills', { skills: starterSkills.map((skill) => ({ id: slug(skill.name), name: skill.name })) });
       showToast('Starter skills added at 0% so you can record your own practice estimate.');
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Starter skills could not be added.');
-    } finally {
-      setSaving(false);
-    }
+    } finally { setSaving(false); }
   }
 
-  if (firebaseConfigured) {
+  if (supabaseConfigured) {
     if (!user) return <Card className="notice-card"><PageHeading eyebrow="Skills portfolio" title="Sign in to track your skills" description="Your practice estimates and supervisor endorsements are private to your account." /><Link className="button button--primary" to="/login">Sign in</Link></Card>;
     if (!profile || profile.status !== 'active' || profile.role !== 'student') return <Card role="status"><PageHeading eyebrow="Skills portfolio" title="Student account required" description="The skills practice portfolio is available to active student accounts." /></Card>;
     return <>
@@ -109,9 +72,8 @@ export function SkillsPage() {
       {loading && <p className="form-hint" role="status" aria-live="polite">Loading your private skills…</p>}
       {error && <p className="form-alert" role="alert">{error} <Button size="small" onClick={() => void load()}>Try again</Button></p>}
       <Card className="notice-card"><p className="strong">Practice estimates are self-assessments</p><p className="muted small">Your percentages are private practice estimates, not assessment results. Verified endorsements are recorded only by your assigned supervisor.</p></Card>
-      <section className="section" aria-labelledby="skills-list-title">
-        <div className="section-heading"><div><h2 id="skills-list-title">Skills in focus</h2><p className="muted small">Add the starter set at 0%, then increase each estimate as you practise.</p></div><Tag>{liveSkills.length} skills</Tag></div>
-        {liveSkills.length === 0 && !loading ? <Card><EmptyState title="No skills in your portfolio yet">Add the starter skills to your account. They begin at 0%; no sample progress or endorsement state is copied.</EmptyState><Button variant="primary" disabled={saving} onClick={() => void addStarterSkills()}>{saving ? 'Adding…' : 'Add starter skills'}</Button></Card> : <div className="grid">{liveSkills.map((skill) => <Card key={skill.id}><div className="cluster cluster--between"><h3>{skill.name}</h3><Tag tone={skill.endorsed ? 'success' : 'neutral'}>{skill.endorsed ? 'Supervisor-endorsed' : 'Not endorsed'}</Tag></div><div style={{ marginTop: 18 }}><ProgressBar value={skill.level} label="Practice estimate" /></div><p className="muted small" style={{ marginTop: 12 }}>This is your personal practice estimate, not an assessment result.</p>{skill.endorsements.map((endorsement) => <div className="detail-block" key={endorsement.id}><strong>Verified supervisor note</strong><p>{endorsement.note}</p></div>)}<Button type="button" variant="primary" style={{ marginTop: 16 }} onClick={() => void updateLivePractice(skill)} disabled={saving || skill.level >= 100}>{skill.level >= 100 ? 'Practice estimate complete' : 'Add +5 practice progress'}</Button></Card>)}</div>}
+      <section className="section" aria-labelledby="skills-list-title"><div className="section-heading"><div><h2 id="skills-list-title">Skills in focus</h2><p className="muted small">Add the starter set at 0%, then increase each estimate as you practise.</p></div><Tag>{liveSkills.length} skills</Tag></div>
+        {liveSkills.length === 0 && !loading ? <Card><EmptyState title="No skills in your portfolio yet">Add the starter skills to your account. They begin at 0%; no sample progress or endorsement state is copied.</EmptyState><Button variant="primary" disabled={saving} onClick={() => void addStarterSkills()}>{saving ? 'Adding…' : 'Add starter skills'}</Button></Card> : <div className="grid">{liveSkills.map((skill) => <Card key={skill.id}><div className="cluster cluster--between"><h3>{skill.name}</h3><Tag tone={skill.endorsements.length ? 'success' : 'neutral'}>{skill.endorsements.length ? 'Supervisor-endorsed' : 'Not endorsed'}</Tag></div><div style={{ marginTop: 18 }}><ProgressBar value={skill.level} label="Practice estimate" /></div><p className="muted small" style={{ marginTop: 12 }}>This is your personal practice estimate, not an assessment result.</p>{skill.endorsements.map((endorsement) => <div className="detail-block" key={endorsement.id}><strong>Verified supervisor note</strong><p>{endorsement.note}</p></div>)}<Button type="button" variant="primary" style={{ marginTop: 16 }} onClick={() => void updateLivePractice(skill)} disabled={saving || skill.level >= 100}>{skill.level >= 100 ? 'Practice estimate complete' : 'Add +5 practice progress'}</Button></Card>)}</div>}
       </section>
       <section className="section"><Card className="card--yellow"><p className="eyebrow">Keep it grounded</p><h3>Reflect on what you have practised</h3><p className="small" style={{ marginTop: 8 }}>A genuine skill endorsement must come from a real supervisor assigned to your placement.</p></Card></section>
     </>;

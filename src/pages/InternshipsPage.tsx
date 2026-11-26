@@ -1,11 +1,10 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { httpsCallable } from 'firebase/functions';
 import { Button, Card, EmptyState, PageHeading, Tag, useToast } from '../components/ui';
 import { placements, type Region } from '../data/content';
 import { usePublishedRecords } from '../lib/usePublishedRecords';
 import { useAuth } from '../lib/AuthContext';
-import { functions } from '../lib/firebase';
+import { callApi } from '../lib/api';
 
 type Listing = {
   id: string;
@@ -46,12 +45,11 @@ export function InternshipsPage() {
   }, [listings, queryText, region]);
 
   async function apply(listing: Listing) {
-    if (!user || profile?.role !== 'student' || !functions) return;
+    if (!user || profile?.role !== 'student') return;
     setApplyError('');
     setApplying(listing.id);
     try {
-      const submit = httpsCallable(functions, 'submitApplication');
-      await submit({ internshipId: listing.id });
+      await callApi('submitApplication', { internshipId: listing.id });
       showToast('Application submitted. You can follow its progress from your dashboard.');
     } catch (cause) {
       setApplyError(cause instanceof Error ? cause.message : 'Your application could not be submitted. Please try again.');
@@ -68,7 +66,7 @@ export function InternshipsPage() {
         description="Search published field attachment listings by role, host organisation, town, or region."
         action={<Tag tone="warning">Uganda</Tag>}
       />
-      {isPrototype && <Card className="notice-card"><p className="muted small">Prototype listings are shown because Firebase is not configured. They are examples, not current opportunities.</p></Card>}
+      {isPrototype && <Card className="notice-card"><p className="muted small">Prototype listings are shown because Supabase is not configured. They are examples, not current opportunities.</p></Card>}
       <Card aria-label="Internship filters">
         <div className="form-row">
           <label htmlFor="internship-search">Search internships
@@ -112,7 +110,7 @@ export function InternshipsPage() {
       ) : !loading && !error ? (
         <Card><EmptyState title={queryText || region ? 'No internships match those filters' : 'No published internships yet'}>{queryText || region ? <>Try another keyword or choose a different region. You can also <Link to="/resources">browse student resources</Link>.</> : 'Check back later for current opportunities.'}</EmptyState></Card>
       ) : null}
-      {isPrototype && <p className="form-hint section">Prototype listings only. Applications are unavailable until Firebase is configured.</p>}
+      {isPrototype && <p className="form-hint section">Prototype listings only. Applications are unavailable until Supabase and the application API are configured.</p>}
     </>
   );
 }

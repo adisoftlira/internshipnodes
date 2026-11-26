@@ -1,34 +1,186 @@
 import { initializeApp } from 'firebase-admin/app';
-import { FieldValue, getFirestore, type QueryDocumentSnapshot } from 'firebase-admin/firestore';
-import { getAuth } from 'firebase-admin/auth';
+import { FieldPath, FieldValue, getFirestore, type QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import { setGlobalOptions } from 'firebase-functions/v2/options';
-import { onCall, HttpsError, type CallableRequest } from 'firebase-functions/v2/https';
+import { onCall, onRequest, HttpsError, type CallableFunction, type CallableRequest } from 'firebase-functions/v2/https';
+import { defineSecret, defineString } from 'firebase-functions/params';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { assertProfileCanLink, chooseFirestoreProfile, ProfileLinkError, requireConfirmedIdentity, type ConfirmedIdentity, type ProfileCandidate } from './authLogic.js';
 
 setGlobalOptions({ region: 'africa-south1' });
 initializeApp();
 const db = getFirestore();
 const knownRoles = ['student', 'hostSupervisor', 'universityCoordinator', 'platformAdmin'] as const;
 type Role = (typeof knownRoles)[number];
+const supabaseServiceRoleKey = defineSecret('SUPABASE_SERVICE_ROLE_KEY');
+const supabaseUrl = defineString('SUPABASE_URL');
+const adminAllowedOrigins = defineString('ADMIN_ALLOWED_ORIGINS', {
+  default: 'http://localhost:5173,https://aditernship.web.app,https://aditernship.firebaseapp.com',
+});
+const internalActorContext = Symbol('verifiedSupabaseActor');
+type VerifiedActor = { supabaseUid: string; profileUid: string; email: string; role: Role; status: string };
+type InternalRequest = CallableRequest<unknown> & {
+  [internalActorContext]?: VerifiedActor;
+};
+let cachedSupabaseAdmin: SupabaseClient | null = null;
 const contentCollections = new Set(['events', 'resources', 'faqs', 'templates']);
 const allowedStatuses = new Set(['draft', 'published', 'archived']);
 
-function hasAdminClaim(auth: { token: Record<string, unknown> }) {
-  return auth.token.admin === true;
+function getSupabaseAdminClient() {
+  if (cachedSupabaseAdmin) return cachedSupabaseAdmin;
+  const url = supabaseUrl.value();
+  const key = supabaseServiceRoleKey.value();
+  if (!url || !key) throw new Error('Server-side Supabase configuration is missing.');
+  cachedSupabaseAdmin = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  return cachedSupabaseAdmin;
+}
+
+function createInternalRequest(actor: VerifiedActor | null, data: unknown): InternalRequest {
+  return {
+    data,
+    auth: actor ? { uid: actor.profileUid, token: { email: actor.email, email_verified: true } } as CallableRequest<unknown>['auth'] : undefined,
+    acceptsStreaming: false,
+    rawRequest: {} as CallableRequest<unknown>['rawRequest'],
+    ...(actor ? { [internalActorContext]: actor } : {}),
+  };
 }
 
 function requireAuth(request: CallableRequest<unknown>) {
-  if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in is required.');
-  return request.auth;
+  const actor = (request as InternalRequest)[internalActorContext];
+  if (!actor || actor.status !== 'active') throw new HttpsError('unauthenticated', 'An active Supabase session is required.');
+  return { uid: actor.profileUid, token: { email: actor.email, email_verified: true } };
 }
 
-async function requireAdmin(request: CallableRequest<unknown>) {
-  const auth = requireAuth(request);
-  if (!hasAdminClaim(auth)) throw new HttpsError('permission-denied', 'An administrator claim is required.');
-  const snapshot = await db.collection('users').doc(auth.uid).get();
-  if (!snapshot.exists || snapshot.get('role') !== 'platformAdmin' || snapshot.get('status') !== 'active') {
-    throw new HttpsError('permission-denied', 'An active platform administrator is required.');
+async function requireAdmin(request: CallableRequest<unknown>): Promise<{ uid: string }> {
+  const actor = (request as InternalRequest)[internalActorContext];
+  if (!actor || actor.status !== 'active' || actor.role !== 'platformAdmin') throw new HttpsError('permission-denied', 'An active platform-administrator Firestore profile is required.');
+  return { uid: actor.profileUid };
+}
+
+function bearerToken(header: string | undefined): string | null {
+  const match = header ? /^Bearer\s+([^\s]+)$/i.exec(header.trim()) : null;
+  return match?.[1] ?? null;
+}
+
+async function scanLegacyProfilesForEmail(emailNormalized: string): Promise<ProfileCandidate[]> {
+  const profiles: ProfileCandidate[] = [];
+  let cursor: QueryDocumentSnapshot | undefined;
+  for (let page = 0; page < 100; page += 1) {
+    let query = db.collection('users').orderBy(FieldPath.documentId()).limit(500);
+    if (cursor) query = query.startAfter(cursor);
+    const snapshot = await query.get();
+    if (snapshot.empty) return profiles;
+    profiles.push(...snapshot.docs.flatMap((item) => {
+      const email = item.get('email');
+      const normalized = item.get('emailNormalized');
+      const emailMatches = typeof email === 'string' && email.trim().toLowerCase() === emailNormalized;
+      const normalizedMatches = typeof normalized === 'string' && normalized.trim().toLowerCase() === emailNormalized;
+      return emailMatches || normalizedMatches
+        ? [{ id: item.id, supabaseUid: item.get('supabaseUid'), email, emailNormalized: normalized }]
+        : [];
+    }));
+    cursor = snapshot.docs[snapshot.docs.length - 1];
+    if (snapshot.size < 500) return profiles;
   }
-  return auth;
+  const remaining = await db.collection('users').orderBy(FieldPath.documentId()).startAfter(cursor).limit(1).get();
+  if (!remaining.empty) throw new HttpsError('unavailable', 'The profile directory is too large for safe automatic email resolution. Contact the platform team to link this account.');
+  return profiles;
+}
+
+async function resolveFirestoreProfile(identity: ConfirmedIdentity, userMetadata?: Record<string, unknown>): Promise<VerifiedActor> {
+  const linked = await db.collection('users').where('supabaseUid', '==', identity.id).limit(2).get();
+  let emailCandidates: ProfileCandidate[] = [];
+  let selected: ProfileCandidate | null;
+  try {
+    const linkedCandidates = linked.docs.map((item) => ({ id: item.id, supabaseUid: item.get('supabaseUid'), email: item.get('email'), emailNormalized: item.get('emailNormalized') }));
+    if (linkedCandidates.length) {
+      selected = chooseFirestoreProfile(identity, linkedCandidates, []);
+    } else {
+      const [emailMatches, normalizedMatches] = await Promise.all([
+        db.collection('users').where('email', 'in', Array.from(new Set([identity.email, identity.emailNormalized]))).limit(3).get(),
+        db.collection('users').where('emailNormalized', '==', identity.emailNormalized).limit(3).get(),
+      ]);
+      const found = new Map([...emailMatches.docs, ...normalizedMatches.docs].map((item) => [item.id, item]));
+      emailCandidates = Array.from(found.values()).map((item) => ({ id: item.id, supabaseUid: item.get('supabaseUid'), email: item.get('email'), emailNormalized: item.get('emailNormalized') }));
+      selected = chooseFirestoreProfile(identity, [], emailCandidates);
+      if (!selected) {
+        const fallbackCandidates = await scanLegacyProfilesForEmail(identity.emailNormalized);
+        selected = chooseFirestoreProfile(identity, [], emailCandidates, fallbackCandidates);
+      }
+    }
+  } catch (cause) {
+    if (cause instanceof ProfileLinkError) throw new HttpsError('permission-denied', cause.message);
+    throw cause;
+  }
+  let profile = selected ? await db.collection('users').doc(selected.id).get() : undefined;
+  if (selected && !profile?.exists) throw new HttpsError('permission-denied', 'The linked application profile could not be resolved. Contact the platform team.');
+
+  if (profile?.exists) {
+    const existingSupabaseUid = profile.get('supabaseUid');
+    try {
+      assertProfileCanLink({ id: profile.id, supabaseUid: existingSupabaseUid, email: profile.get('email'), emailNormalized: profile.get('emailNormalized') }, identity);
+    } catch (cause) {
+      if (cause instanceof ProfileLinkError) throw new HttpsError('permission-denied', cause.message);
+      throw cause;
+    }
+    if (!existingSupabaseUid || profile.get('emailNormalized') !== identity.emailNormalized) {
+      await db.runTransaction(async (transaction) => {
+        const current = await transaction.get(profile.ref);
+        if (!current.exists) throw new HttpsError('permission-denied', 'The linked application profile could not be resolved.');
+        try {
+          assertProfileCanLink({ id: current.id, supabaseUid: current.get('supabaseUid'), email: current.get('email'), emailNormalized: current.get('emailNormalized') }, identity);
+        } catch (cause) {
+          if (cause instanceof ProfileLinkError) throw new HttpsError('permission-denied', cause.message);
+          throw cause;
+        }
+        transaction.update(profile.ref, { supabaseUid: identity.id, emailNormalized: identity.emailNormalized, updatedAt: FieldValue.serverTimestamp() });
+      });
+    }
+    const data = profile.data() ?? {};
+    return { supabaseUid: identity.id, profileUid: profile.id, email: identity.email, role: (data.role ?? 'student') as Role, status: String(data.status ?? 'pending') };
+  }
+
+  const profileRef = db.collection('users').doc(identity.id);
+  const created = {
+    uid: identity.id,
+    supabaseUid: identity.id,
+    email: identity.email,
+    emailNormalized: identity.emailNormalized,
+    displayName: typeof userMetadata?.display_name === 'string' ? userMetadata.display_name.slice(0, 120) : '',
+    role: 'student',
+    status: 'active',
+    createdAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+  await db.runTransaction(async (transaction) => {
+    const current = await transaction.get(profileRef);
+    if (current.exists) {
+      try {
+        assertProfileCanLink({ id: current.id, supabaseUid: current.get('supabaseUid'), email: current.get('email'), emailNormalized: current.get('emailNormalized') }, identity);
+      } catch (cause) {
+        if (cause instanceof ProfileLinkError) throw new HttpsError('permission-denied', cause.message);
+        throw cause;
+      }
+      transaction.update(profileRef, { supabaseUid: identity.id, emailNormalized: identity.emailNormalized, updatedAt: FieldValue.serverTimestamp() });
+    } else transaction.create(profileRef, created);
+  });
+  const snapshot = await profileRef.get();
+  const data = snapshot.data() ?? created;
+  return { supabaseUid: identity.id, profileUid: profileRef.id, email: identity.email, role: (data.role ?? 'student') as Role, status: String(data.status ?? 'pending') };
+}
+
+async function verifySupabaseRequest(authorizationHeader: string | undefined): Promise<VerifiedActor> {
+  const token = bearerToken(authorizationHeader);
+  if (!token) throw new HttpsError('unauthenticated', 'Sign in with your Supabase account to continue.');
+  const { data, error } = await getSupabaseAdminClient().auth.getUser(token);
+  const user = data.user;
+  if (error || !user) throw new HttpsError('unauthenticated', 'A valid, email-confirmed Supabase session is required.');
+  let identity: ConfirmedIdentity;
+  try {
+    identity = requireConfirmedIdentity(user);
+  } catch {
+    throw new HttpsError('unauthenticated', 'A valid, email-confirmed Supabase session is required.');
+  }
+  return resolveFirestoreProfile(identity, user.user_metadata);
 }
 
 function text(value: unknown, field: string, max = 4000, required = false): string {
@@ -66,58 +218,36 @@ function asText(value: unknown, fallback = '') {
   return typeof value === 'string' ? value : fallback;
 }
 
-export const ensureMyProfile = onCall(async (request) => {
-  const auth = requireAuth(request);
-  if (auth.token.email_verified !== true) throw new HttpsError('failed-precondition', 'Verify your email before creating a profile.');
-  const userRecord = await getAuth().getUser(auth.uid);
-  const ref = db.collection('users').doc(auth.uid);
-  await db.runTransaction(async (transaction) => {
-    const snapshot = await transaction.get(ref);
-    if (snapshot.exists) return;
-    transaction.create(ref, {
-      uid: auth.uid,
-      email: userRecord.email ?? '',
-      displayName: userRecord.displayName ?? '',
-      role: userRecord.customClaims?.admin === true ? 'platformAdmin' : 'student',
-      status: 'active',
-      createdAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
-    });
-  });
-  return { ok: true };
-});
-
-export const getAdminAccounts = onCall(async (request) => {
+const getAdminAccounts = onCall(async (request) => {
   await requireAdmin(request);
-  const profileSnapshot = await db.collection('users').get();
-  const profiles = new Map(profileSnapshot.docs.map((profile) => [profile.id, profile.data()]));
-  const authUsers = [];
-  let pageToken: string | undefined;
-  do {
-    const page = await getAuth().listUsers(1000, pageToken);
-    authUsers.push(...page.users);
-    pageToken = page.pageToken;
-  } while (pageToken);
-
+  const snapshot = await db.collection('users').orderBy('createdAt', 'desc').limit(100).get();
+  const authUsers = new Map<string, { email?: string; email_confirmed_at?: string | null }>();
+  for (let page = 1; page <= 50; page += 1) {
+    const result = await getSupabaseAdminClient().auth.admin.listUsers({ page, perPage: 1000 });
+    if (result.error) throw new HttpsError('unavailable', 'Supabase accounts could not be loaded.');
+    for (const user of result.data.users) authUsers.set(user.id, { email: user.email, email_confirmed_at: user.email_confirmed_at });
+    if (result.data.users.length < 1000) break;
+  }
   return {
-    accounts: authUsers.map((account) => {
-      const profile = profiles.get(account.uid);
+    accounts: snapshot.docs.map((profile) => {
+      const data = profile.data();
+      const authUser = typeof data.supabaseUid === 'string' ? authUsers.get(data.supabaseUid) : undefined;
       return {
-        uid: account.uid,
-        email: account.email ?? profile?.email ?? '',
-        displayName: account.displayName ?? profile?.displayName ?? '',
-        emailVerified: account.emailVerified,
-        disabled: account.disabled,
-        isAdmin: account.customClaims?.admin === true,
-        profileRole: profile?.role ?? null,
-        status: profile?.status ?? 'pending',
-        createdAt: account.metadata.creationTime ?? null,
+        uid: profile.id,
+        supabaseUid: typeof data.supabaseUid === 'string' ? data.supabaseUid : '',
+        email: String(data.email ?? authUser?.email ?? ''),
+        displayName: String(data.displayName ?? ''),
+        emailVerified: Boolean(authUser?.email_confirmed_at),
+        isAdmin: data.role === 'platformAdmin',
+        profileRole: typeof data.role === 'string' ? data.role : null,
+        status: String(data.status ?? 'pending'),
+        createdAt: data.createdAt?.toDate?.().toISOString?.() ?? null,
       };
     }),
   };
 });
 
-export const submitApplication = onCall(async (request) => {
+const submitApplication = onCall(async (request) => {
   const auth = requireAuth(request);
   const profileRef = db.collection('users').doc(auth.uid);
   const input = record(request.data);
@@ -179,7 +309,7 @@ type PublicInternshipListing = {
   requirements: string;
 };
 
-export const getPublicInternshipListings = onCall(async (_request) => {
+const getPublicInternshipListings = onCall(async (_request) => {
   const records: PublicInternshipListing[] = [];
   let cursor: QueryDocumentSnapshot | undefined;
   for (let page = 0; page < 10 && records.length < 100; page += 1) {
@@ -213,7 +343,104 @@ export const getPublicInternshipListings = onCall(async (_request) => {
   return { records: records.slice(0, 100) };
 });
 
-export const saveInternship = onCall(async (request) => {
+const getPublicContent = onCall(async (request) => {
+  const input = record(request.data);
+  const collectionName = text(input.collection, 'collection', 32, true);
+  if (!contentCollections.has(collectionName)) throw new HttpsError('invalid-argument', 'This content type is not publicly available.');
+  const snapshot = await db.collection(collectionName).where('status', '==', 'published').orderBy('createdAt', 'desc').limit(100).get();
+  const publicFields = collectionName === 'events'
+    ? ['title', 'startAt', 'venue', 'category', 'description']
+    : collectionName === 'faqs'
+      ? ['question', 'answer']
+      : ['title', 'body', 'category'];
+  return {
+    records: snapshot.docs.map((item) => {
+      const data = item.data();
+      const safeData = Object.fromEntries(publicFields.filter((field) => field in data).map((field) => [field, data[field]]));
+      return { id: item.id, ...(serializeForHttp(safeData) as Record<string, unknown>) };
+    }),
+  };
+});
+
+const getMyDashboard = onCall(async (request) => {
+  const auth = requireAuth(request);
+  const profile = await db.collection('users').doc(auth.uid).get();
+  if (!profile.exists || profile.get('status') !== 'active') throw new HttpsError('permission-denied', 'An active application profile is required.');
+  const role = profile.get('role');
+  let applications: FirebaseFirestore.QueryDocumentSnapshot[] = [];
+  let placements: FirebaseFirestore.QueryDocumentSnapshot[] = [];
+  if (role === 'student') {
+    const [applicationSnapshot, placementSnapshot] = await Promise.all([
+      db.collection('applications').where('studentUid', '==', auth.uid).limit(100).get(),
+      db.collection('placements').where('studentUid', '==', auth.uid).limit(100).get(),
+    ]);
+    applications = applicationSnapshot.docs;
+    placements = placementSnapshot.docs;
+  } else if (role === 'hostSupervisor') {
+    const organizationId = profile.get('organizationId');
+    const organization = typeof organizationId === 'string' ? await db.collection('organizations').doc(organizationId).get() : null;
+    if (!organization?.exists || organization.get('status') !== 'verified') throw new HttpsError('permission-denied', 'A verified host organisation is required.');
+    placements = (await db.collection('placements').where('supervisorUid', '==', auth.uid).limit(100).get()).docs.filter((item) => item.get('organizationId') === organizationId);
+  } else if (role === 'universityCoordinator' && profile.get('institutionId')) {
+    const institutionId = String(profile.get('institutionId'));
+    const institution = await db.collection('institutions').doc(institutionId).get();
+    if (!institution.exists || institution.get('status') !== 'verified') throw new HttpsError('permission-denied', 'A verified institution is required.');
+    placements = (await db.collection('placements').where('institutionId', '==', institutionId).limit(100).get()).docs;
+  }
+  return {
+    applications: applications.map((item) => ({ id: item.id, ...(serializeForHttp(item.data()) as Record<string, unknown>) })),
+    placements: placements.map((item) => ({ id: item.id, ...(serializeForHttp(item.data()) as Record<string, unknown>) })),
+  };
+});
+
+const getMySkills = onCall(async (request) => {
+  const auth = requireAuth(request);
+  const profile = await db.collection('users').doc(auth.uid).get();
+  if (!profile.exists || profile.get('status') !== 'active' || profile.get('role') !== 'student') throw new HttpsError('permission-denied', 'An active student account is required.');
+  const skills = await db.collection('users').doc(auth.uid).collection('skills').limit(100).get();
+  const records = await Promise.all(skills.docs.map(async (skill) => {
+    const endorsements = await skill.ref.collection('endorsements').limit(20).get();
+    return {
+      id: skill.id,
+      name: skill.get('name') ?? skill.id,
+      level: Number(skill.get('practicePercent') ?? 0),
+      endorsements: endorsements.docs.map((endorsement) => ({ id: endorsement.id, note: endorsement.get('note') ?? '', createdAt: endorsement.get('createdAt')?.toDate?.().toISOString?.() ?? null })),
+    };
+  }));
+  return { records };
+});
+
+const saveMySkill = onCall(async (request) => {
+  const auth = requireAuth(request);
+  const profile = await db.collection('users').doc(auth.uid).get();
+  if (!profile.exists || profile.get('status') !== 'active' || profile.get('role') !== 'student') throw new HttpsError('permission-denied', 'An active student account is required.');
+  const input = record(request.data);
+  const skillId = requireId(input.skillId, 'skillId');
+  const name = text(input.name, 'name', 100, true);
+  const practicePercent = Number(input.practicePercent);
+  if (!Number.isFinite(practicePercent) || practicePercent < 0 || practicePercent > 100) throw new HttpsError('invalid-argument', 'Practice progress must be from 0 to 100.');
+  await db.collection('users').doc(auth.uid).collection('skills').doc(skillId).set({ name, practicePercent, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  return { ok: true };
+});
+
+const addStarterSkills = onCall(async (request) => {
+  const auth = requireAuth(request);
+  const profile = await db.collection('users').doc(auth.uid).get();
+  if (!profile.exists || profile.get('status') !== 'active' || profile.get('role') !== 'student') throw new HttpsError('permission-denied', 'An active student account is required.');
+  const input = record(request.data);
+  if (!Array.isArray(input.skills) || input.skills.length > 50) throw new HttpsError('invalid-argument', 'A valid starter skill list is required.');
+  const batch = db.batch();
+  for (const value of input.skills) {
+    const skill = record(value);
+    const id = requireId(skill.id, 'skill id');
+    const name = text(skill.name, 'skill name', 100, true);
+    batch.set(db.collection('users').doc(auth.uid).collection('skills').doc(id), { name, practicePercent: 0, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  }
+  await batch.commit();
+  return { ok: true };
+});
+
+const saveInternship = onCall(async (request) => {
   const auth = await requireAdmin(request);
   const input = record(request.data);
   const data = record(input.data);
@@ -267,7 +494,7 @@ export const saveInternship = onCall(async (request) => {
   return { id };
 });
 
-export const deleteInternship = onCall(async (request) => {
+const deleteInternship = onCall(async (request) => {
   const auth = await requireAdmin(request);
   const input = record(request.data);
   const id = requireId(input.id);
@@ -294,7 +521,7 @@ function validateManagedContent(collectionName: string, input: Record<string, un
   return { ...common, title: text(input.title, 'title', 160, true), body: text(input.body, 'body', 10000, true), category: text(input.category ?? '', 'category', 80) };
 }
 
-export const savePublicContent = onCall(async (request) => {
+const savePublicContent = onCall(async (request) => {
   const auth = await requireAdmin(request);
   const input = record(request.data);
   const collectionName = text(input.collection, 'collection', 32, true);
@@ -310,7 +537,7 @@ export const savePublicContent = onCall(async (request) => {
   return { id };
 });
 
-export const deletePublicContent = onCall(async (request) => {
+const deletePublicContent = onCall(async (request) => {
   const auth = await requireAdmin(request);
   const input = record(request.data);
   const collectionName = text(input.collection, 'collection', 32, true);
@@ -323,7 +550,7 @@ export const deletePublicContent = onCall(async (request) => {
   return { ok: true };
 });
 
-export const setUserRole = onCall(async (request) => {
+const setUserRole = onCall(async (request) => {
   const auth = await requireAdmin(request);
   const input = record(request.data);
   const uid = requireId(input.uid, 'uid');
@@ -357,62 +584,67 @@ export const setUserRole = onCall(async (request) => {
   return { ok: true };
 });
 
-export const setAdminAccess = onCall(async (request) => {
+const setAdminAccess = onCall(async (request) => {
   const auth = await requireAdmin(request);
   const input = record(request.data);
   const uid = requireId(input.uid, 'uid');
   if (typeof input.admin !== 'boolean') throw new HttpsError('invalid-argument', 'admin must be a boolean.');
-  if (uid === auth.uid && input.admin === false) throw new HttpsError('failed-precondition', 'You cannot revoke your own administrator access.');
-
-  const targetAuth = await getAuth().getUser(uid);
-  if (!targetAuth.emailVerified) throw new HttpsError('failed-precondition', 'The selected Firebase account must have a verified email address.');
-
-  const profileRef = db.collection('users').doc(uid);
-  const profileSnapshot = await profileRef.get();
-  const profile = profileSnapshot.exists ? profileSnapshot.data() ?? {} : {};
-  const previousProfileRole = profile.role;
-
+  if (auth.uid === uid) throw new HttpsError('failed-precondition', 'You cannot grant or revoke your own administrator access.');
+  const ref = db.collection('users').doc(uid);
+  const profile = await ref.get();
+  if (!profile.exists) throw new HttpsError('not-found', 'The Firestore user profile does not exist.');
+  if (profile.get('status') !== 'active') throw new HttpsError('failed-precondition', 'Only an active profile can receive administrator access.');
   if (input.admin === true) {
-    if (targetAuth.disabled || (profileSnapshot.exists && profile.status !== 'active')) {
-      throw new HttpsError('failed-precondition', 'Only an enabled, active account can receive administrator access.');
+    const previousRole = profile.get('role');
+    if (previousRole === 'platformAdmin') throw new HttpsError('already-exists', 'This account already has administrator access.');
+    if (!knownRoles.includes(previousRole as Role) || previousRole === 'platformAdmin') throw new HttpsError('failed-precondition', 'The profile role cannot be safely preserved for an administrator grant.');
+    const client = getSupabaseAdminClient();
+    let supabaseUid = String(profile.get('supabaseUid') ?? '');
+    let matchedUser: { id: string; email?: string; email_confirmed_at?: string | null } | null = null;
+    if (supabaseUid) {
+      const result = await client.auth.admin.getUserById(supabaseUid);
+      if (result.error) throw new HttpsError('failed-precondition', 'The target Supabase Auth account could not be verified.');
+      matchedUser = result.data.user;
+    } else {
+      const email = String(profile.get('email') ?? '').trim().toLowerCase();
+      if (!email) throw new HttpsError('failed-precondition', 'The profile needs a verified Supabase Auth account before administrator access can be granted.');
+      for (let page = 1; page <= 50 && !matchedUser; page += 1) {
+        const result = await client.auth.admin.listUsers({ page, perPage: 1000 });
+        if (result.error) throw new HttpsError('unavailable', 'Supabase accounts could not be checked.');
+        matchedUser = result.data.users.find((user) => user.email?.trim().toLowerCase() === email) ?? null;
+        if (result.data.users.length < 1000) break;
+      }
     }
-    const profilePayload = {
-      uid,
-      email: targetAuth.email ?? profile.email ?? '',
-      displayName: targetAuth.displayName ?? profile.displayName ?? '',
-      role: 'platformAdmin' as const,
-      status: 'active' as const,
-      updatedAt: FieldValue.serverTimestamp(),
-      updatedBy: auth.uid,
-      ...(profileSnapshot.exists ? {} : { createdAt: FieldValue.serverTimestamp() }),
-      ...(previousProfileRole && previousProfileRole !== 'platformAdmin' && !profile.adminPreviousRole
-        ? { adminPreviousRole: previousProfileRole }
-        : {}),
-    };
-    await profileRef.set(profilePayload, { merge: true });
-    await getAuth().setCustomUserClaims(uid, { ...(targetAuth.customClaims ?? {}), admin: true });
-    await audit(auth.uid, 'admin.granted', 'user', uid, ['customClaims.admin', 'profile.role']);
+    if (!matchedUser || !matchedUser.email || !matchedUser.email_confirmed_at) throw new HttpsError('failed-precondition', 'Only a verified Supabase Auth account can receive administrator access.');
+    if (matchedUser.email.trim().toLowerCase() !== String(profile.get('email') ?? '').trim().toLowerCase()) throw new HttpsError('failed-precondition', 'The Supabase account email does not match the Firestore profile.');
+    supabaseUid = matchedUser.id;
+    const auditRef = db.collection('auditLogs').doc();
+    await db.runTransaction(async (transaction) => {
+      const [current, linkedProfiles] = await Promise.all([
+        transaction.get(ref),
+        transaction.get(db.collection('users').where('supabaseUid', '==', supabaseUid).limit(2)),
+      ]);
+      if (!current.exists || current.get('status') !== 'active') throw new HttpsError('failed-precondition', 'Only an active Firestore profile can receive administrator access.');
+      if (current.get('role') !== previousRole || !knownRoles.includes(current.get('role') as Role) || current.get('role') === 'platformAdmin') throw new HttpsError('failed-precondition', 'The Firestore profile changed during administrator verification. Reload and try again.');
+      if (current.get('supabaseUid') && current.get('supabaseUid') !== matchedUser.id) throw new HttpsError('failed-precondition', 'This Firestore profile is now linked to another Supabase account.');
+      if (String(current.get('email') ?? '').trim().toLowerCase() !== matchedUser.email?.trim().toLowerCase()) throw new HttpsError('failed-precondition', 'The Firestore profile email changed during administrator verification. Reload and try again.');
+      if (typeof current.get('emailNormalized') === 'string' && current.get('emailNormalized').trim().toLowerCase() !== matchedUser.email?.trim().toLowerCase()) throw new HttpsError('failed-precondition', 'The normalized profile email conflicts with the verified Supabase account.');
+      if (linkedProfiles.docs.some((item) => item.id !== uid)) throw new HttpsError('failed-precondition', 'This Supabase account is already linked to a different Firestore profile.');
+      if (current.get('roleBeforeAdmin')) throw new HttpsError('failed-precondition', 'This profile has an unresolved previous administrator role state. Contact the platform team.');
+      transaction.update(ref, { supabaseUid, emailNormalized: matchedUser.email.trim().toLowerCase(), roleBeforeAdmin: previousRole, role: 'platformAdmin', updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid });
+      transaction.create(auditRef, { actorUid: auth.uid, actorType: 'user', action: 'admin.granted', targetType: 'user', targetId: uid, changedFields: ['supabaseUid', 'role', 'roleBeforeAdmin'], createdAt: FieldValue.serverTimestamp() });
+    });
   } else {
-    if (profileSnapshot.exists && profile.role === 'platformAdmin') {
-      const restoredRole = knownRoles.includes(profile.adminPreviousRole as Role) && profile.adminPreviousRole !== 'platformAdmin'
-        ? profile.adminPreviousRole as Role
-        : 'student';
-      await profileRef.update({
-        role: restoredRole,
-        adminPreviousRole: FieldValue.delete(),
-        updatedAt: FieldValue.serverTimestamp(),
-        updatedBy: auth.uid,
-      });
-    }
-    const nextClaims = { ...(targetAuth.customClaims ?? {}) };
-    delete nextClaims.admin;
-    await getAuth().setCustomUserClaims(uid, nextClaims);
-    await audit(auth.uid, 'admin.revoked', 'user', uid, ['customClaims.admin', 'profile.role']);
+    if (profile.get('role') !== 'platformAdmin') throw new HttpsError('failed-precondition', 'This account does not have administrator access.');
+    const previousRole = profile.get('roleBeforeAdmin');
+    if (!knownRoles.includes(previousRole as Role) || previousRole === 'platformAdmin') throw new HttpsError('failed-precondition', 'The original profile role is unavailable; a trusted operator must restore it safely.');
+    await ref.update({ role: previousRole, roleBeforeAdmin: FieldValue.delete(), updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid });
+    await audit(auth.uid, 'admin.revoked', 'user', uid, ['role', 'roleBeforeAdmin']);
   }
   return { ok: true, admin: input.admin };
 });
 
-export const setUserAffiliation = onCall(async (request) => {
+const setUserAffiliation = onCall(async (request) => {
   const auth = await requireAdmin(request);
   const input = record(request.data);
   const uid = requireId(input.uid, 'uid');
@@ -440,7 +672,7 @@ export const setUserAffiliation = onCall(async (request) => {
   return { ok: true };
 });
 
-export const saveNetworkRecord = onCall(async (request) => {
+const saveNetworkRecord = onCall(async (request) => {
   const auth = await requireAdmin(request);
   const input = record(request.data);
   const kind = text(input.kind, 'kind', 20, true);
@@ -473,7 +705,7 @@ export const saveNetworkRecord = onCall(async (request) => {
   return { id };
 });
 
-export const setAccountStatus = onCall(async (request) => {
+const setAccountStatus = onCall(async (request) => {
   const auth = await requireAdmin(request);
   const input = record(request.data);
   const uid = requireId(input.uid, 'uid');
@@ -486,12 +718,10 @@ export const setAccountStatus = onCall(async (request) => {
   if (snapshot.get('role') === 'platformAdmin') throw new HttpsError('failed-precondition', 'Platform-admin accounts are protected from suspension in this workflow.');
   await ref.update({ status, updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid });
   await audit(auth.uid, `user.${status}`, 'user', uid, ['status']);
-  if (status === 'suspended') await getAuth().updateUser(uid, { disabled: true });
-  else await getAuth().updateUser(uid, { disabled: false });
   return { ok: true };
 });
 
-export const reviewApplication = onCall(async (request) => {
+const reviewApplication = onCall(async (request) => {
   const auth = await requireAdmin(request);
   const input = record(request.data);
   const applicationId = requireId(input.applicationId, 'applicationId');
@@ -551,7 +781,7 @@ export const reviewApplication = onCall(async (request) => {
   return { ok: true, placementId: status === 'accepted' ? placementRef.id : null };
 });
 
-export const assignPlacementSupervisor = onCall(async (request) => {
+const assignPlacementSupervisor = onCall(async (request) => {
   const auth = await requireAdmin(request);
   const input = record(request.data);
   const placementId = requireId(input.placementId, 'placementId');
@@ -574,7 +804,7 @@ export const assignPlacementSupervisor = onCall(async (request) => {
   return { ok: true };
 });
 
-export const setPlacementStatus = onCall(async (request) => {
+const setPlacementStatus = onCall(async (request) => {
   const auth = await requireAdmin(request);
   const input = record(request.data);
   const placementId = requireId(input.placementId, 'placementId');
@@ -592,7 +822,7 @@ export const setPlacementStatus = onCall(async (request) => {
   return { ok: true };
 });
 
-export const getMyLogbookWorkspace = onCall(async (request) => {
+const getMyLogbookWorkspace = onCall(async (request) => {
   const auth = requireAuth(request);
   const profile = await db.collection('users').doc(auth.uid).get();
   if (!profile.exists || profile.get('status') !== 'active') throw new HttpsError('permission-denied', 'An active account is required.');
@@ -609,10 +839,6 @@ export const getMyLogbookWorkspace = onCall(async (request) => {
     const institution = await db.collection('institutions').doc(String(profile.get('institutionId'))).get();
     if (!institution.exists || institution.get('status') !== 'verified') throw new HttpsError('permission-denied', 'A verified institution is required for coordinator access.');
     placementQuery = db.collection('placements').where('institutionId', '==', profile.get('institutionId'));
-  }
-  else if (role === 'platformAdmin') {
-    if (!hasAdminClaim(auth)) throw new HttpsError('permission-denied', 'An administrator claim is required.');
-    placementQuery = db.collection('placements');
   }
   else throw new HttpsError('permission-denied', 'This account cannot access the logbook workspace.');
   const placementSnapshot = await placementQuery.limit(100).get();
@@ -637,7 +863,7 @@ export const getMyLogbookWorkspace = onCall(async (request) => {
   return { role, placements, entries };
 });
 
-export const createLogbookEntry = onCall(async (request) => {
+const createLogbookEntry = onCall(async (request) => {
   const auth = requireAuth(request);
   const profile = await db.collection('users').doc(auth.uid).get();
   if (!profile.exists || profile.get('status') !== 'active' || profile.get('role') !== 'student') throw new HttpsError('permission-denied', 'An active student account is required.');
@@ -666,7 +892,7 @@ export const createLogbookEntry = onCall(async (request) => {
   return { id: entryRef.id };
 });
 
-export const getMySkillWorkspace = onCall(async (request) => {
+const getMySkillWorkspace = onCall(async (request) => {
   const auth = requireAuth(request);
   const profile = await db.collection('users').doc(auth.uid).get();
   if (!profile.exists || profile.get('status') !== 'active' || profile.get('role') !== 'hostSupervisor') {
@@ -697,7 +923,7 @@ export const getMySkillWorkspace = onCall(async (request) => {
   return { records: records.flat() };
 });
 
-export const getAdminSkillWorkspace = onCall(async (request) => {
+const getAdminSkillWorkspace = onCall(async (request) => {
   await requireAdmin(request);
   const skills = await db.collectionGroup('skills').limit(200).get();
   const records = await Promise.all(skills.docs.map(async (skill) => {
@@ -720,7 +946,7 @@ export const getAdminSkillWorkspace = onCall(async (request) => {
   return { records };
 });
 
-export const createSkillEndorsement = onCall(async (request) => {
+const createSkillEndorsement = onCall(async (request) => {
   const auth = requireAuth(request);
   const profile = await db.collection('users').doc(auth.uid).get();
   if (!profile.exists || profile.get('status') !== 'active' || profile.get('role') !== 'hostSupervisor') {
@@ -753,7 +979,8 @@ export const createSkillEndorsement = onCall(async (request) => {
   return { ok: true };
 });
 
-export const reviewLogbookEntry = onCall(async (request) => {
+const reviewLogbookEntry = onCall(async (request) => {
+  const internalActor = (request as InternalRequest)[internalActorContext];
   const caller = requireAuth(request);
   const input = record(request.data);
   const entryId = requireId(input.entryId, 'entryId');
@@ -768,7 +995,7 @@ export const reviewLogbookEntry = onCall(async (request) => {
     const profileRef = db.collection('users').doc(caller.uid);
     const profile = await transaction.get(profileRef);
     if (!profile.exists || profile.get('status') !== 'active') throw new HttpsError('permission-denied', 'An active account is required.');
-    const isAdmin = hasAdminClaim(caller) && profile.get('role') === 'platformAdmin';
+    const isAdmin = internalActor?.role === 'platformAdmin';
     const placementRef = db.collection('placements').doc(String(entry.get('placementId')));
     const placement = await transaction.get(placementRef);
     let isAssignedSupervisor = false;
@@ -787,7 +1014,7 @@ export const reviewLogbookEntry = onCall(async (request) => {
   return { ok: true };
 });
 
-export const resolveEnquiry = onCall(async (request) => {
+const resolveEnquiry = onCall(async (request) => {
   const auth = await requireAdmin(request);
   const input = record(request.data);
   const id = requireId(input.id);
@@ -800,7 +1027,7 @@ export const resolveEnquiry = onCall(async (request) => {
   return { ok: true };
 });
 
-export const submitEnquiry = onCall({ enforceAppCheck: true }, async (request) => {
+const submitEnquiry = onCall(async (request) => {
   const input = record(request.data);
   const kind = text(input.kind, 'kind', 24, true);
   if (!['contact', 'partnership'].includes(kind)) throw new HttpsError('invalid-argument', 'Choose a supported enquiry type.');
@@ -809,4 +1036,136 @@ export const submitEnquiry = onCall({ enforceAppCheck: true }, async (request) =
     : { kind, institution: text(input.institution, 'institution', 180, true), town: text(input.town, 'town', 100, true), contactName: text(input.contactName, 'contactName', 120, true), email: text(input.email, 'email', 254, true), interest: text(input.interest, 'interest', 5000, true) };
   const ref = await db.collection('enquiries').add({ ...payload, status: 'new', createdAt: FieldValue.serverTimestamp(), ...(request.auth ? { submittedBy: request.auth.uid } : {}) });
   return { ok: true, id: ref.id };
+});
+
+
+const apiCallableHandlers: Record<string, CallableFunction<any, any>> = {
+  getPublicInternshipListings,
+  getPublicContent,
+  submitEnquiry,
+  submitApplication,
+  saveInternship,
+  deleteInternship,
+  savePublicContent,
+  deletePublicContent,
+  setUserRole,
+  setAdminAccess,
+  setUserAffiliation,
+  saveNetworkRecord,
+  setAccountStatus,
+  reviewApplication,
+  assignPlacementSupervisor,
+  setPlacementStatus,
+  getMyDashboard,
+  getMyLogbookWorkspace,
+  createLogbookEntry,
+  getMySkills,
+  saveMySkill,
+  addStarterSkills,
+  getMySkillWorkspace,
+  getAdminSkillWorkspace,
+  createSkillEndorsement,
+  reviewLogbookEntry,
+  resolveEnquiry,
+  getAdminAccounts,
+};
+
+const adminDashboardCollections = [
+  'users', 'internships', 'applications', 'placements', 'logbookEntries', 'events', 'resources',
+  'faqs', 'templates', 'enquiries', 'auditLogs', 'organizations', 'institutions',
+] as const;
+
+function serializeForHttp(value: unknown): unknown {
+  if (value instanceof Date) return value.toISOString();
+  if (Array.isArray(value)) return value.map(serializeForHttp);
+  if (value && typeof value === 'object') {
+    const candidate = value as { toDate?: unknown };
+    if (typeof candidate.toDate === 'function') {
+      const date = (candidate.toDate as () => Date)();
+      return Number.isNaN(date.getTime()) ? null : date.toISOString();
+    }
+    return Object.fromEntries(Object.entries(value).map(([key, nested]) => [key, serializeForHttp(nested)]));
+  }
+  return value;
+}
+
+async function loadAdminDashboard(actor: VerifiedActor) {
+  const [collectionResults, skillsResult, accountsResult] = await Promise.all([
+    Promise.all(adminDashboardCollections.map(async (name) => {
+      const snapshot = await db.collection(name).orderBy('createdAt', 'desc').limit(100).get();
+      return [name, snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))] as const;
+    })),
+    getAdminSkillWorkspace.run(createInternalRequest(actor, undefined)),
+    getAdminAccounts.run(createInternalRequest(actor, undefined)),
+  ]);
+  const records = Object.fromEntries(collectionResults.map(([name, rows]) => [name, serializeForHttp(rows)]));
+  return {
+    data: { ...records, skills: serializeForHttp(skillsResult.records) },
+    accounts: serializeForHttp(accountsResult.accounts),
+  };
+}
+
+function httpStatusForHttpsError(error: HttpsError) {
+  if (error.code === 'unauthenticated') return 401;
+  if (error.code === 'permission-denied') return 403;
+  if (error.code === 'invalid-argument') return 400;
+  if (error.code === 'not-found') return 404;
+  if (error.code === 'already-exists' || error.code === 'failed-precondition') return 409;
+  if (error.code === 'unavailable') return 503;
+  return 500;
+}
+
+export const appApi = onRequest({ secrets: [supabaseServiceRoleKey] }, async (request, response) => {
+  const origin = request.get('origin') ?? '';
+  const allowedOrigins = new Set(adminAllowedOrigins.value().split(',').map((item) => item.trim()).filter(Boolean));
+  if (!origin || !allowedOrigins.has(origin)) {
+    response.status(403).json({ error: 'This origin is not allowed.' });
+    return;
+  }
+  response.set('Access-Control-Allow-Origin', origin);
+  response.set('Vary', 'Origin');
+  response.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+  response.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  response.set('Cache-Control', 'no-store');
+  if (request.method === 'OPTIONS') {
+    response.status(204).send('');
+    return;
+  }
+  if (request.method !== 'POST') {
+    response.status(405).json({ error: 'Use POST for application API requests.' });
+    return;
+  }
+
+  try {
+    const input = record(request.body);
+    const action = text(input.action, 'action', 80, true);
+    const publicActions = new Set(['getPublicInternshipListings', 'getPublicContent', 'submitEnquiry']);
+    const actor = publicActions.has(action) ? null : await verifySupabaseRequest(request.get('authorization'));
+    if (action === 'whoAmI') {
+      if (!actor) throw new HttpsError('unauthenticated', 'A valid Supabase session is required.');
+      const profileSnapshot = await db.collection('users').doc(actor.profileUid).get();
+      response.status(200).json({ data: { user: { id: actor.supabaseUid, email: actor.email }, profile: serializeForHttp({ uid: actor.profileUid, ...profileSnapshot.data() }) } });
+      return;
+    }
+    if (action === 'dashboard') {
+      if (!actor || actor.role !== 'platformAdmin' || actor.status !== 'active') throw new HttpsError('permission-denied', 'An active platform administrator is required.');
+      response.status(200).json({ data: await loadAdminDashboard(actor) });
+      return;
+    }
+    const handler = apiCallableHandlers[action];
+    if (!handler) {
+      response.status(400).json({ error: 'This application API action is not available.' });
+      return;
+    }
+    const { action: _action, ...payload } = input;
+    const result = await handler.run(createInternalRequest(actor, payload));
+    response.status(200).json({ data: serializeForHttp(result) });
+  } catch (cause) {
+    if (cause instanceof HttpsError) {
+      response.status(httpStatusForHttpsError(cause)).json({ error: cause.message });
+      return;
+    }
+    console.error('Application API request failed.');
+    response.status(500).json({ error: 'The application request could not be completed.' });
+  }
 });

@@ -26,6 +26,7 @@ export default function App() {
               <Route path="/" element={<HomePage />} />
               <Route path="/internships" element={<InternshipsPage />} />
               <Route path="/login" element={<LoginPage />} />
+              <Route path="/admin/login" element={<Navigate to="/login" replace />} />
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/logbook" element={<LogbookPage />} />
               <Route path="/skills" element={<SkillsPage />} />

@@ -1,40 +1,53 @@
 # Firebase setup and administration
 
-This repository defaults to the Firebase project `aditermship` and Hosting site `aditernship`. Configure the project before enabling production account features. The browser app uses Firebase Authentication, Firestore, Cloud Functions, and App Check. Production permissions are enforced by `firestore.rules` and callable Cloud Functions, not by the visibility of UI controls.
+Firebase project `aditermship` provides Cloud Functions, Firestore, and Hosting. **The application does not use Firebase Auth.** Supabase Auth is the only identity provider for all users, including administrators. Firebase remains the application-data platform: the browser calls a Firebase Cloud Functions HTTP API, which validates the Supabase session and accesses Firestore with the Firebase Admin SDK.
 
-## Local browser configuration
+## Browser configuration
 
-1. Copy `.env.example` to `.env.local` and set `VITE_FIREBASE_API_KEY` and `VITE_FIREBASE_APP_ID` from the Firebase Console's web-app configuration for `aditermship`. `VITE_FIREBASE_AUTH_DOMAIN` and `VITE_FIREBASE_FUNCTIONS_REGION` are optional defaults shown in the example. These web configuration values are browser-visible; do not place service-account credentials or private keys in any `VITE_` variable.
-2. In Firebase Authentication, enable the Email/Password provider. Registration creates student accounts only and requires verified email before account features are enabled.
-3. Register the web app with Firebase App Check and add the real production domains to its allowlist. Set `VITE_FIREBASE_APPCHECK_SITE_KEY` to its reCAPTCHA v3 site key. The public enquiry callable enforces App Check, and the UI intentionally disables enquiry submission when App Check is not configured.
-4. Install dependencies with the repository lockfile and run `pnpm typecheck`, `pnpm build`, and `pnpm build:backend`.
+The app does not require Firebase web-app API key, app ID, auth domain, Firebase Auth, or Firebase client SDK initialization. Set these browser values in `.env.local`:
 
-Public internship listings are returned by a callable that includes only published records linked to a currently verified host organisation. Direct client reads of the `internships` collection are denied by Firestore Rules. Existing published listings without an `organizationId`, or linked to an unverified organisation, remain visible to administrators only; they are omitted from the public catalogue and cannot accept or be accepted into placements. An administrator must link the verified host organisation and publish the listing again. No existing Firestore records were migrated or modified as part of this work.
+```dotenv
+VITE_SUPABASE_URL=https://<project-ref>.supabase.co
+VITE_SUPABASE_ANON_KEY=<publishable-or-anon-key>
+VITE_FIREBASE_FUNCTIONS_REGION=africa-south1
+VITE_USE_FIREBASE_EMULATORS=false
+```
 
-Do not commit `.env.local`. `.gitignore` excludes `.env` and `.env.*`, while deliberately allowing `.env.example`.
+The Supabase URL and publishable/anon key are the only browser identity configuration. Do not put Firebase Admin credentials, service-account JSON, private keys, or the Supabase service-role key in the frontend, a `VITE_` variable, or a committed file.
+
+## Firestore Rules and data operations
+
+`firestore.rules` denies all direct browser reads and writes. Firebase Rules cannot validate the Supabase JWT, so all application data access—including profile, application, skills, logbook, admin operations, public content, and enquiries—must go through the `appApi` Cloud Function. The backend verifies the Supabase user and confirmed email, resolves the Firestore profile, applies role/status/affiliation checks, and uses the Admin SDK. Do not add a direct Firestore client or callable Firebase-auth path.
+
+The public internship API only returns published listings linked to a currently verified host organization. Public events, FAQs, resources, and templates are returned through narrowly scoped actions. Enquiry submission intentionally does not use App Check or reCAPTCHA, per the prior authorization; this reduces abuse protection and should be considered before significant public traffic.
 
 ## Emulators and tests
 
-`pnpm test:rules` starts the Firestore emulator with an isolated `demo-internshipnodes` project and runs `tests/firestore-rules.test.mjs`. It does not access production data. The test suite checks administrator-role self-grant prevention, private user data, verified affiliation scope, callable-only writes, student skills self-service, and audit/logbook protections.
+Run the local Firestore and Functions emulators with a local Supabase project configured for Auth and a local-only server secret. For example:
 
-To run the app against all emulators locally, build Functions first, set `VITE_USE_FIREBASE_EMULATORS=true` in `.env.local`, then run `pnpm exec firebase emulators:start --project aditermship --only auth,firestore,functions`. Keep these endpoints local. Do not disable the emulator connections while experimenting with test data. The Hosting site and project default in `.firebaserc` remain production identifiers; no deployment is required for emulator use.
+```bash
+pnpm exec firebase emulators:start --project demo-internshipnodes --only firestore,functions
+```
 
-## First platform administrator
+Set `VITE_USE_FIREBASE_EMULATORS=true` while using the emulator endpoint. The UI origin (usually `http://localhost:5173`) must be included in the local `ADMIN_ALLOWED_ORIGINS` parameter. Follow [SUPABASE_SETUP.md](SUPABASE_SETUP.md) for local-only Functions parameters/secrets. Do not use production service credentials in a shared or untrusted environment.
 
-There are no demo credentials, client-side role selectors, or admin self-registration. Administrative access is one Firebase Authentication custom claim, `admin: true`, paired with the existing active `platformAdmin` profile role. The one-time bootstrap requires an operator-selected Firebase Authentication UID and Google Application Default Credentials with narrowly scoped access to the production Firebase project.
+Run checks from the repository root:
 
-1. Create the intended administrator account through the normal student registration flow and verify its email. Confirm the UID directly in Firebase Authentication with the account owner.
-2. Build the Functions package: `pnpm build:backend`.
-3. On a trusted operator workstation, authenticate using a protected service-account file outside the repository or another approved Application Default Credentials method. Never copy a service-account JSON file into this repository or `.env`.
-4. Independently verify the target UID and project. Then run the one-time bootstrap exactly once: `pnpm --filter internshipnodes-functions bootstrap:first-admin --project aditermship --uid <VERIFIED_UID>`.
-5. Confirm the new account can access `/admin`; record the operator identity in the cloud provider's IAM/Cloud Audit Log. The script refuses a second bootstrap and writes an audit event. The administrator must sign out and back in, or refresh its Firebase ID token, after the claim is set.
+```bash
+pnpm test:rules
+pnpm build:backend
+pnpm test:auth
+pnpm build
+```
 
-The bootstrap script has **not** been run: no target UID was supplied. Do not run it against production without the verified UID and operator credential setup.
+The Rules test uses the isolated `demo-internshipnodes` emulator project and verifies that unauthenticated users, ordinary Firebase identities, and identities carrying the retained legacy `admin: true` claim cannot access Firestore directly.
 
-## Managed account roles
+## Server-side Firebase identity and billing
 
-New users receive only the `student` profile role and no admin claim. An active administrator may identify a verified Firebase account in the existing Users section and grant or revoke the single `admin: true` claim through the trusted `setAdminAccess` callable; self-revocation is blocked. Claim changes take effect after the target account signs in again or refreshes its Firebase ID token. The first account uses the operator bootstrap. Administrators may also link accounts to verified institutions or host organisations, then grant the existing `universityCoordinator` or `hostSupervisor` profile role. Cloud Functions verify the relationship; Firestore Rules re-check that the linked affiliation remains verified for scoped access. Changing a supervisor's host affiliation is blocked while that supervisor has active placements. Supervisors may sign only entries for their assigned placements; admins may return entries but cannot sign on a supervisor's behalf.
+Cloud Functions use the Firebase Admin SDK only on the server. Deployed Functions must use the approved Google Cloud runtime/workload identity; do not package service-account JSON keys in the repository. Functions run in `africa-south1`.
 
-## Production deployment caution
+**Production deployment is blocked:** Firebase project `aditermship` is on Spark, while second-generation Functions deployment requires billing to be enabled. Do not link billing or deploy Functions, Rules, or Hosting until the user separately resolves and approves that billing decision. Firebase Hosting site `aditernship` is also part of the coordinated release and must not be deployed independently of the API and restrictive Rules.
 
-No rules, Functions, Hosting preview, pull request, or production deployment was run as part of this work. This repository's GitHub Actions deploy Hosting previews for same-repository pull requests and deploy the live Hosting site on pushes to `main`. Do not open a pull request or push to `main` without explicit deployment approval. Rules and Functions require separately approved deployment after project configuration, App Check setup, and production review.
+## Administrator role and legacy claim
+
+An administrator is an email-confirmed Supabase user linked to an active Firestore profile with `role: platformAdmin`. Grants, revocations, and account/profile changes go through the trusted backend, which audits profile updates. The existing Firebase `admin: true` custom claim is intentionally left unchanged; it does not authorize the new app. Existing Firebase Auth accounts, Firestore profiles, document IDs, and data references are not deleted or disabled by this code migration. See [SUPABASE_SETUP.md](SUPABASE_SETUP.md) for profile linking and secret handling.

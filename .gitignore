@@ -6,4 +6,6 @@ functions/lib/
 .DS_Store
 .env
 .env.*
+functions/.secret.local
+functions/.env.local
 !.env.example

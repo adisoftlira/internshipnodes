@@ -1,7 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, Link } from 'react-router-dom';
-import { signOut } from 'firebase/auth';
-import { auth } from '../lib/firebase';
 import { useAuth } from '../lib/AuthContext';
 
 const navigation = [
@@ -27,23 +25,17 @@ function getInitialTheme(): Theme {
 export function AppShell({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
   const [signOutError, setSignOutError] = useState('');
-  const { user, isAdmin } = useAuth();
+  const { user, profile, signOut } = useAuth();
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    try {
-      window.localStorage.setItem('internshipnodes:theme', theme);
-    } catch {
-      // Theme remains active for this page load when storage is unavailable.
-    }
+    try { window.localStorage.setItem('internshipnodes:theme', theme); } catch { /* Keep this page's selected theme. */ }
   }, [theme]);
 
   const toggleTheme = () => setTheme((current) => current === 'dark' ? 'light' : 'dark');
   async function handleSignOut() {
-    if (!auth) return;
     setSignOutError('');
-    try { await signOut(auth); }
-    catch { setSignOutError('Sign out failed. Please try again.'); }
+    try { await signOut(); } catch { setSignOutError('Sign out failed. Please try again.'); }
   }
 
   return (
@@ -56,18 +48,14 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span className="brand-text">InternshipNodes<small>by Adisoft Investments Limited</small></span>
           </Link>
           <nav className="primary-nav" aria-label="Main navigation">
-            {navigation.map((item) => (
-              <NavLink key={item.to} to={item.to} className={({ isActive }) => isActive ? 'nav-link nav-link--active' : 'nav-link'}>
-                {item.label}
-              </NavLink>
-            ))}
+            {navigation.map((item) => <NavLink key={item.to} to={item.to} className={({ isActive }) => isActive ? 'nav-link nav-link--active' : 'nav-link'}>{item.label}</NavLink>)}
           </nav>
           <div className="header-actions">
-            <button className="icon-button" onClick={toggleTheme} type="button" aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} title="Switch theme">
-              <span aria-hidden="true">◐</span>
-            </button>
-            {isAdmin && <Link className="button button--secondary button--small" to="/admin">Admin</Link>}
-            {user ? <button className="button button--primary button--small header-signin" type="button" onClick={handleSignOut}>Sign out</button> : <Link className="button button--primary button--small header-signin" to="/login">Sign in</Link>}
+            <button className="icon-button" onClick={toggleTheme} type="button" aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} title="Switch theme"><span aria-hidden="true">◐</span></button>
+            {profile?.role === 'platformAdmin' && profile.status === 'active' && <Link className="button button--secondary button--small" to="/admin">Admin</Link>}
+            {user
+              ? <button className="button button--primary button--small header-signin" type="button" onClick={handleSignOut}>Sign out</button>
+              : <Link className="button button--primary button--small header-signin" to="/login">Sign in</Link>}
           </div>
         </div>
       </header>
