@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { assertProfileCanLink, chooseFirestoreProfile, isProtectedAdminEmail, isProtectedAdminProfile, ProfileLinkError, requireConfirmedIdentity, type ConfirmedIdentity, type ProfileCandidate } from '../_shared/authLogic.ts';
 import { createAppApiHandler, serializeForHttp } from '../_shared/http.ts';
 import { LegacyProfileScanLimitError, scanLegacyProfilesForEmail as scanLegacyProfilePages } from '../_shared/legacy-profile-scan.ts';
+import { RegistrationValidationError, registrationRoles, ugandaRegions, validateRegistrationMetadata as validateRegistrationMetadataPure } from '../_shared/registrationValidation.ts';
 import { FieldPath, FieldValue, FirestoreRest, type DocumentReference, type DocumentSnapshot } from '../_shared/firestore.ts';
 
 const projectId = Deno.env.get('FIREBASE_PROJECT_ID') || 'aditermship';
@@ -132,18 +133,43 @@ async function resolveFirestoreProfile(identity: ConfirmedIdentity, userMetadata
   }
 
   const profileRef = db.collection('users').doc(identity.id);
+  const isProtectedAdmin = isProtectedAdminEmail(identity.emailNormalized);
+  const registration = isProtectedAdmin
+    ? { role: 'student' as const, displayName: asText(userMetadata?.display_name, identity.email), phone: '', town: '', region: 'Central', termsAccepted: true as const, privacyAccepted: true as const }
+    : validateRegistrationMetadata(userMetadata);
+  const profileRole = isProtectedAdmin ? 'platformAdmin' : registration.role;
+  const profileStatus = isProtectedAdmin || registration.role === 'student' ? 'active' : 'pending';
   const created = {
     uid: identity.id,
     supabaseUid: identity.id,
     email: identity.email,
     emailNormalized: identity.emailNormalized,
-    displayName: typeof userMetadata?.display_name === 'string' ? userMetadata.display_name.slice(0, 120) : '',
-    role: isProtectedAdminEmail(identity.emailNormalized) ? 'platformAdmin' : 'student',
-    status: 'active',
-    ...(isProtectedAdminEmail(identity.emailNormalized) ? { protectedAdmin: true } : {}),
+    displayName: registration.displayName,
+    role: profileRole,
+    status: profileStatus,
+    phone: registration.phone,
+    town: registration.town,
+    region: registration.region,
+    termsAccepted: true,
+    privacyAccepted: true,
+    termsAcceptedAt: FieldValue.serverTimestamp(),
+    privacyAcceptedAt: FieldValue.serverTimestamp(),
+    requestedRole: registration.role,
+    ...(registration.position ? { position: registration.position } : {}),
+    ...(registration.contactEmail ? { contactEmail: registration.contactEmail } : {}),
+    ...(isProtectedAdmin ? { protectedAdmin: true } : {}),
     createdAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
   };
+  const affiliationRef = registration.role === 'hostSupervisor'
+    ? db.collection('organizations').doc(identity.id)
+    : registration.role === 'universityCoordinator' ? db.collection('institutions').doc(identity.id) : null;
+  if (registration.role === 'hostSupervisor' && registration.organizationName) {
+    Object.assign(created, { organizationId: identity.id, organizationName: registration.organizationName });
+  }
+  if (registration.role === 'universityCoordinator' && registration.institutionName) {
+    Object.assign(created, { institutionId: identity.id, institutionName: registration.institutionName });
+  }
   await db.runTransaction(async (transaction) => {
     const current = await transaction.get(profileRef);
     if (current.exists) {
@@ -155,7 +181,15 @@ async function resolveFirestoreProfile(identity: ConfirmedIdentity, userMetadata
       }
       const protectedAdmin = isProtectedAdminEmail(identity.emailNormalized);
       transaction.update(profileRef, { supabaseUid: identity.id, emailNormalized: identity.emailNormalized, ...(protectedAdmin ? { protectedAdmin: true, role: 'platformAdmin', status: 'active' } : {}), updatedAt: FieldValue.serverTimestamp() });
-    } else transaction.create(profileRef, created);
+      } else {
+        if (affiliationRef) {
+          const affiliation = await transaction.get(affiliationRef);
+          if (affiliation.exists) throw new HttpsError('already-exists', 'A registration affiliation already exists for this account.');
+          const affiliationName = registration.role === 'hostSupervisor' ? registration.organizationName : registration.institutionName;
+          transaction.create(affiliationRef, { name: affiliationName, town: registration.town, region: registration.region, contactEmail: registration.contactEmail, status: 'pending', createdBy: identity.id, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
+        }
+        transaction.create(profileRef, created);
+      }
   });
   const snapshot = await profileRef.get();
   const data = snapshot.data() ?? created;
@@ -210,6 +244,15 @@ function requireId(value: unknown, field = 'id') {
 
 function asText(value: unknown, fallback = '') {
   return typeof value === 'string' ? value : fallback;
+}
+
+function validateRegistrationMetadata(metadata: Record<string, unknown> | undefined) {
+  try {
+    return validateRegistrationMetadataPure(metadata);
+  } catch (cause) {
+    if (cause instanceof RegistrationValidationError) throw new HttpsError(cause.code, cause.message);
+    throw cause;
+  }
 }
 
 const getAdminAccounts = onCall(async (request) => {
@@ -710,6 +753,38 @@ const saveNetworkRecord = onCall(async (request) => {
   return { id };
 });
 
+const reviewRegistration = onCall(async (request) => {
+  const auth = await requireAdmin(request);
+  const input = record(request.data);
+  const uid = requireId(input.uid, 'uid');
+  const decision = text(input.decision, 'decision', 20, true);
+  if (!['approved', 'rejected'].includes(decision)) throw new HttpsError('invalid-argument', 'Choose approved or rejected.');
+  const profileRef = db.collection('users').doc(uid);
+  const auditRef = db.collection('auditLogs').doc();
+  await db.runTransaction(async (transaction) => {
+    const profile = await transaction.get(profileRef);
+    if (!profile.exists) throw new HttpsError('not-found', 'The registration profile does not exist.');
+    const role = profile.get('role');
+    if (!registrationRoles.has(String(role)) || profile.get('status') !== 'pending') throw new HttpsError('failed-precondition', 'Only pending host supervisor or university coordinator registrations can be reviewed.');
+    const field = role === 'hostSupervisor' ? 'organizationId' : 'institutionId';
+    const collectionName = role === 'hostSupervisor' ? 'organizations' : 'institutions';
+    const affiliationId = profile.get(field);
+    if (typeof affiliationId !== 'string' || !affiliationId) throw new HttpsError('failed-precondition', 'This registration has no linked affiliation.');
+    const affiliationRef = db.collection(collectionName).doc(affiliationId);
+    const affiliation = await transaction.get(affiliationRef);
+    if (!affiliation.exists || affiliation.get('status') !== 'pending') throw new HttpsError('failed-precondition', 'The linked affiliation must be pending before this registration is reviewed.');
+    if (decision === 'approved') {
+      transaction.update(profileRef, { status: 'active', reviewedBy: auth.uid, reviewedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid });
+      transaction.update(affiliationRef, { status: 'verified', verifiedBy: auth.uid, verifiedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid });
+    } else {
+      transaction.update(profileRef, { status: 'rejected', reviewedBy: auth.uid, reviewedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid });
+      transaction.update(affiliationRef, { status: 'rejected', updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid });
+    }
+    transaction.create(auditRef, { actorUid: auth.uid, actorType: 'user', action: `registration.${decision}`, targetType: 'user', targetId: uid, changedFields: ['status', field], createdAt: FieldValue.serverTimestamp() });
+  });
+  return { ok: true, status: decision === 'approved' ? 'active' : 'rejected' };
+});
+
 const setAccountStatus = onCall(async (request) => {
   const auth = await requireAdmin(request);
   const input = record(request.data);
@@ -720,6 +795,9 @@ const setAccountStatus = onCall(async (request) => {
   const ref = db.collection('users').doc(uid);
   const snapshot = await ref.get();
   if (!snapshot.exists) throw new HttpsError('not-found', 'The user profile does not exist.');
+  const currentStatus = snapshot.get('status');
+  if (status === 'active' && currentStatus !== 'suspended') throw new HttpsError('failed-precondition', 'Only suspended accounts can be reactivated here. Use registration review to approve or reject a pending account.');
+  if (status === 'suspended' && currentStatus !== 'active') throw new HttpsError('failed-precondition', 'Only active accounts can be suspended.');
   const protectedAdmin = isProtectedAdminProfile({ id: snapshot.id, email: snapshot.get('email'), emailNormalized: snapshot.get('emailNormalized'), protectedAdmin: snapshot.get('protectedAdmin') });
   if (protectedAdmin && status !== 'active') throw new HttpsError('failed-precondition', 'This protected administrator account cannot be suspended through the app.');
   if (snapshot.get('role') === 'platformAdmin' && !protectedAdmin) throw new HttpsError('failed-precondition', 'Platform-admin accounts are protected from suspension in this workflow.');
@@ -1059,6 +1137,7 @@ const apiCallableHandlers: Record<string, CallableHandler<any>> = {
   setAdminAccess,
   setUserAffiliation,
   saveNetworkRecord,
+  reviewRegistration,
   setAccountStatus,
   reviewApplication,
   assignPlacementSupervisor,

@@ -1,0 +1,43 @@
+export const registrationRoles = new Set(['student', 'hostSupervisor', 'universityCoordinator']);
+export const ugandaRegions = new Set(['Central', 'Eastern', 'Northern', 'Western']);
+
+export class RegistrationValidationError extends Error {
+  constructor(readonly code: 'invalid-argument' | 'failed-precondition', message: string) { super(message); }
+}
+
+function text(value: unknown, field: string, max = 4000, required = false): string {
+  if (typeof value !== 'string') throw new RegistrationValidationError('invalid-argument', `${field} must be text.`);
+  const clean = value.trim();
+  if (required && !clean) throw new RegistrationValidationError('invalid-argument', `${field} is required.`);
+  if (clean.length > max) throw new RegistrationValidationError('invalid-argument', `${field} must be ${max} characters or fewer.`);
+  return clean;
+}
+
+function emailText(value: unknown, field: string, required = false) {
+  const clean = text(value ?? '', field, 254, required).toLowerCase();
+  if (clean && !/^([^\s@]+)@([^\s@]+)\.[^\s@]+$/.test(clean)) throw new RegistrationValidationError('invalid-argument', `${field} must be a valid email address.`);
+  return clean;
+}
+
+export function validateRegistrationMetadata(metadata: Record<string, unknown> | undefined) {
+  const roleValue = typeof metadata?.registration_role === 'string' ? metadata.registration_role : 'student';
+  if (!registrationRoles.has(roleValue)) throw new RegistrationValidationError('failed-precondition', 'Public registration supports student, host organisation, or university coordinator accounts only.');
+  if (metadata?.terms_accepted !== true || metadata?.privacy_accepted !== true) throw new RegistrationValidationError('failed-precondition', 'Terms of Service and Privacy Policy acceptance is required.');
+  const result: Record<string, unknown> = {
+    role: roleValue,
+    displayName: text(metadata?.display_name ?? '', 'displayName', 120, true),
+    phone: text(metadata?.phone ?? '', 'phone', 40, true),
+    town: text(metadata?.town ?? '', 'town', 100, true),
+    region: text(metadata?.region ?? '', 'region', 30, true),
+    termsAccepted: true,
+    privacyAccepted: true,
+  };
+  if (!ugandaRegions.has(String(result.region))) throw new RegistrationValidationError('invalid-argument', 'Choose a valid Uganda region.');
+  if (roleValue !== 'student') {
+    result.position = text(metadata?.position ?? '', 'position', 120, true);
+    result.contactEmail = emailText(metadata?.contact_email, 'contactEmail', true);
+    const affiliationField = roleValue === 'hostSupervisor' ? 'organizationName' : 'institutionName';
+    result[affiliationField] = text(metadata?.[roleValue === 'hostSupervisor' ? 'organization_name' : 'institution_name'] ?? '', affiliationField, 180, true);
+  }
+  return result as { role: 'student' | 'hostSupervisor' | 'universityCoordinator'; displayName: string; phone: string; town: string; region: string; termsAccepted: true; privacyAccepted: true; position?: string; contactEmail?: string; organizationName?: string; institutionName?: string };
+}

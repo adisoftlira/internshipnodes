@@ -18,6 +18,7 @@ import { EventsPage } from './pages/EventsPage';
 import { ResourcesPage } from './pages/ResourcesPage';
 import { AdminPage } from './pages/AdminPage';
 import { UnauthorizedPage } from './pages/UnauthorizedPage';
+import { PrivacyPage, TermsPage } from './pages/PolicyPages';
 
 export default function App() {
   return (
@@ -30,6 +31,8 @@ export default function App() {
               <Route path="/internships" element={<InternshipsPage />} />
               <Route path="/login" element={<LoginPage />} />
               <Route path="/signup" element={<SignupPage />} />
+              <Route path="/terms" element={<TermsPage />} />
+              <Route path="/privacy" element={<PrivacyPage />} />
               <Route path="/auth/callback" element={<EmailConfirmationPage />} />
               <Route path="/admin/login" element={<Navigate to="/login" replace />} />
               <Route path="/dashboard" element={<DashboardPage />} />

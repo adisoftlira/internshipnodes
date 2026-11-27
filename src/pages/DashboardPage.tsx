@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Card, EmptyState, MetricCard, PageHeading, Tag } from '../components/ui';
+import { Card, EmptyState, MetricCard, PageHeading, ProgressBar, Tag } from '../components/ui';
 import { roleViews } from '../data/content';
 import { useLocalStorage } from '../lib/storage';
 import { useAuth } from '../lib/AuthContext';
@@ -50,16 +50,30 @@ export function DashboardPage() {
     <section className="section"><div className="section-heading"><div><h2>{selectedView.label} overview</h2><p className="muted small">{stats.intro}</p></div><Tag>Example figures</Tag></div><div className="grid">{stats.metrics.map((metric) => <MetricCard key={metric.label} label={metric.label} value={metric.value} note={metric.note} />)}</div></section>
   </>;
   if (!user) return <Card className="notice-card"><PageHeading eyebrow="Account dashboard" title="Sign in to see your progress" description="Your applications and placement records are private to your account." /><Link className="button button--primary" to="/login">Sign in</Link></Card>;
-  if (!profile || profile.status !== 'active') return <Card role="status"><p>{loading ? 'Loading your account…' : 'Account features are unavailable until your profile is active.'}</p></Card>;
+  if (!profile || profile.status !== 'active') {
+    const statusCopy = profile?.status === 'pending'
+      ? 'Your registration is awaiting administrator review. You can return here after approval.'
+      : profile?.status === 'rejected'
+        ? 'Your registration was not approved. Contact the platform team if you need to provide more information.'
+        : profile?.status === 'suspended'
+          ? 'This account is suspended. Contact the platform team for assistance.'
+          : 'Account features are unavailable until your profile is active.';
+    return <Card className="notice-card" role="status"><Tag tone="warning">{profile?.status ? profile.status : 'Account unavailable'}</Tag><p style={{ marginTop: 10 }}>{loading ? 'Loading your account…' : statusCopy}</p><p className="muted small" style={{ marginTop: 8 }}>You can sign out or contact a platform administrator if this status looks incorrect.</p></Card>;
+  }
   if (profile.role === 'platformAdmin') return <Card className="notice-card"><PageHeading eyebrow="Platform administration" title="Administrator dashboard" description="Your account has access to both platform and administrator features." /><Link className="button button--primary" to="/admin">Open administrator dashboard</Link></Card>;
 
   const roleLabel = profile.role === 'student' ? 'Student' : profile.role === 'hostSupervisor' ? 'Host supervisor' : 'University coordinator';
+  const completionFields = profile.role === 'student'
+    ? [profile.displayName, profile.email, profile.phone, profile.town, profile.region]
+    : [profile.displayName, profile.email, profile.phone, profile.town, profile.region, profile.position, profile.contactEmail, profile.organizationId || profile.institutionId];
+  const completion = completionFields.filter(Boolean).length;
   const metrics = profile.role === 'student'
     ? [{ label: 'Applications', value: applications.length, note: 'Your submitted applications' }, { label: 'In review', value: applications.filter((item) => ['applied', 'underReview', 'shortlisted'].includes(item.status ?? '')).length, note: 'Waiting for a decision' }, { label: 'Placements', value: placements.length, note: 'Accepted applications' }]
     : [{ label: 'Assigned placements', value: placements.length, note: profile.role === 'hostSupervisor' ? 'Placements assigned to you' : 'Placements in your institution scope' }, { label: 'Active placements', value: placements.filter((item) => item.status === 'active').length, note: 'Currently in progress' }, { label: 'Completed placements', value: placements.filter((item) => item.status === 'completed').length, note: 'Marked complete' }];
 
   return <>
     <PageHeading eyebrow="Uganda · field attachment" title={`${roleLabel} dashboard`} description="A live view of records available to your authenticated account." />
+    <Card className="stack" style={{ marginBottom: 18 }}><div className="cluster cluster--between"><div><h2>Profile completion</h2><p className="muted small">Complete your profile so placement and affiliation records stay accurate.</p></div><Tag tone={completion === completionFields.length ? 'success' : 'warning'}>{Math.round((completion / completionFields.length) * 100)}%</Tag></div><ProgressBar value={completion} max={completionFields.length} label={`${completion} of ${completionFields.length} profile details complete`} /></Card>
     {profile.role === 'universityCoordinator' && !profile.institutionId && <p className="form-alert" role="status">No institution is linked to this coordinator profile yet. Contact a platform administrator.</p>}
     {loading && <p className="form-hint" role="status" aria-live="polite">Loading your records…</p>}{error && <p className="form-alert" role="alert">Your records could not be loaded: {error}</p>}
     <section className="section"><div className="grid">{metrics.map((metric) => <MetricCard key={metric.label} label={metric.label} value={metric.value} note={metric.note} />)}</div></section>

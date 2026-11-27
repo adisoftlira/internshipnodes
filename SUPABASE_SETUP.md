@@ -4,7 +4,7 @@ Supabase Auth is the **only identity provider** for InternshipNodes users, inclu
 
 ## Supabase project and account policy
 
-The application has been configured for Supabase project `stgxmbocnxpchndpdutr` (`eu-west-1`, `https://stgxmbocnxpchndpdutr.supabase.co`). Confirm this is still the intended project before deployment. The hosted Supabase Auth “Allow new users to sign up” setting was enabled and confirmed after reloading the dashboard on 2026-11-26; email confirmation remains enabled. The local `enable_signup = true` entry in `supabase/config.toml` is for local development and does not change the hosted Auth setting. Public registration creates only a standard student account; no user can select a staff, coordinator, or administrator role. Organizations submit an onboarding/partnership request for admin review and verification, and receive no account or platform privileges through that form.
+The application has been configured for Supabase project `stgxmbocnxpchndpdutr` (`eu-west-1`, `https://stgxmbocnxpchndpdutr.supabase.co`). Confirm this is still the intended project before deployment. The hosted Supabase Auth “Allow new users to sign up” setting was enabled and confirmed after reloading the dashboard on 2026-11-26; email confirmation remains enabled. The local `enable_signup = true` entry in `supabase/config.toml` is for local development and does not change the hosted Auth setting. Public registration supports students, host supervisors, and university coordinators. Students become active after confirmation; staff and coordinator registrations create pending affiliation records and require administrator approval. No public registration can create administrator access.
 
 Configure the approved Site URL and local/production redirect URLs if email confirmation is used. The signup form relies on the configured Supabase Auth Site URL for confirmation links. Verify email delivery and account recovery procedures before launch.
 
@@ -35,11 +35,19 @@ The first protected request for an email-confirmed Supabase session resolves a F
 2. Query exact `email` and indexed `emailNormalized` values. If neither query finds a match, scan `users` in document-ID order, in pages of 500, up to 50,000 profiles.
 3. If the directory exceeds 50,000 profiles, fail closed and require a trusted operator to resolve the account. The function does not create a duplicate profile beyond the scan bound.
 4. Preserve the matched Firestore document ID and its references. After validating the confirmed identity, matching email, and absence of conflicting links, the server writes `supabaseUid` and lowercase `emailNormalized`.
-5. If no existing profile matches within the bound, the server creates a standard student profile under the Supabase UUID. The registration form sends a display name only and cannot select a role, status, or affiliation. Organization onboarding is a partnership enquiry; an administrator must verify the organization and separately provision or link staff accounts.
+5. If no existing profile matches within the bound, the server provisions the validated registration role under the Supabase UUID. Students become `active`; host supervisors and university coordinators become `pending` and receive a pending organization or institution record. Existing linked profiles are never overwritten by public metadata.
 
 Ambiguous email matches, mismatched emails, duplicate UID links, unconfirmed accounts, and profiles already linked to another Supabase account are rejected. Existing Firebase Auth users are not deleted or disabled. The existing Firebase `admin: true` custom claim is unchanged and never authorizes this app. Administrator authorization comes from an active Firestore profile with `role: platformAdmin`; admin grants/revocations remain server-side and audited.
 
 The first administrator cannot be created by the admin-only API: a trusted operator must provision or verify the active Firestore `platformAdmin` profile and link the intended confirmed Supabase account out of band. Later admin role changes remain behind the authenticated admin API. Do not run a live sign-in/bootstrap test that writes `supabaseUid` or `emailNormalized` unless production profile changes are separately approved.
+
+## Registration and account lifecycle
+
+The `/signup` form validates full name, phone, town, Uganda region, password strength, role-specific affiliation fields, and acceptance of the [Terms of Service](/terms) and [Privacy Policy](/privacy). It sends these fields as Supabase user metadata. `platformAdmin` is not an accepted public role. Duplicate email registration is handled by Supabase Auth and existing Firestore links are preserved.
+
+After email confirmation, a student can use the active dashboard. A host supervisor or university coordinator remains `pending` until an active platform administrator approves or rejects the registration through the admin dashboard. Approval verifies the linked affiliation and activates the profile; rejection marks both profile and affiliation as `rejected`. Administrators can later suspend or reactivate non-protected accounts. Pending, rejected, and suspended accounts can authenticate for status messaging but cannot use protected application actions.
+
+The login page supports password visibility and password-reset email delivery through Supabase Auth. Add the callback URL for password recovery as well as email confirmation: `https://aditernship.web.app/auth/callback` and `http://localhost:5173/auth/callback` for local development.
 
 Firestore Rules deny all browser reads and writes because Firebase Rules cannot validate Supabase JWTs. All application data access—including public listing/content reads, enquiries, user workflows, and admin actions—goes through the Edge Function. Do not add direct Firestore browser access or Firebase callable authentication.
 

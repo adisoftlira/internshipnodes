@@ -211,7 +211,7 @@ export function AdminPage() {
           : <Button size="small" variant="secondary" onClick={() => {
             if (window.confirm(`Reactivate protected administrator account for ${currentUserLabel(row)}?`)) void runCallable('setAccountStatus', { uid: row.id, status: 'active' }, 'Protected account reactivated.');
           }}>Reactivate protected account</Button>
-        : row.role === 'platformAdmin' ? 'Operator-managed' : <Button size="small" variant={row.status === 'suspended' ? 'secondary' : 'danger'} onClick={() => {
+        : row.role === 'platformAdmin' ? 'Operator-managed' : !['active', 'suspended'].includes(asString(row.status)) ? <Tag tone="warning">Review required</Tag> : <Button size="small" variant={row.status === 'suspended' ? 'secondary' : 'danger'} onClick={() => {
         const next = row.status === 'suspended' ? 'active' : 'suspended';
         const ok = window.confirm(`${next === 'suspended' ? 'Suspend' : 'Reactivate'} ${currentUserLabel(row)}? This will ${next === 'suspended' ? 'block account sign-in' : 'restore account sign-in'}.`);
         if (ok) void runCallable('setAccountStatus', { uid: row.id, status: next }, `Account ${next === 'suspended' ? 'suspended' : 'reactivated'}.`);
@@ -224,13 +224,16 @@ export function AdminPage() {
     const pendingLogs = data.logbookEntries.filter((item) => item.status === 'pending').length;
     const newEnquiries = data.enquiries.filter((item) => item.status === 'new').length;
     const draftListings = data.internships.filter((item) => item.status === 'draft').length;
+    const pendingRegistrations = data.users.filter((item) => item.status === 'pending' && ['hostSupervisor', 'universityCoordinator'].includes(asString(item.role))).sort((a, b) => dateTimestamp(b.createdAt) - dateTimestamp(a.createdAt));
     return <>
       <div className="admin-metrics">
         <MetricCard label="Registered accounts" value={data.users.length} note="Latest 100 profiles" />
         <MetricCard label="Published internships" value={data.internships.filter((item) => item.status === 'published').length} note={`${draftListings} drafts awaiting publication`} />
         <MetricCard label="Applications to review" value={pendingApps} note="Applied, under review, or shortlisted" />
+        <MetricCard label="Registration reviews" value={pendingRegistrations.length} note="Host and university accounts pending" />
         <MetricCard label="Open enquiries" value={newEnquiries} note="Submitted contact and partnership requests" />
       </div>
+      <section className="section"><Card className="stack"><div className="cluster cluster--between"><div><h2>Registration review queue</h2><p className="muted small">Verify the applicant and affiliation before activating privileged account access.</p></div><Tag tone={pendingRegistrations.length ? 'warning' : 'success'}>{pendingRegistrations.length} pending</Tag></div>{pendingRegistrations.length ? <div className="table-wrap"><table><thead><tr><th>Applicant</th><th>Requested access</th><th>Affiliation</th><th>Submitted</th><th>Decision</th></tr></thead><tbody>{pendingRegistrations.map((item) => { const role = asString(item.role); const affiliation = role === 'hostSupervisor' ? asString(item.organizationName, asString(item.organizationId, '—')) : asString(item.institutionName, asString(item.institutionId, '—')); return <tr key={item.id}><td><strong>{currentUserLabel(item)}</strong><br /><span className="muted small">{asString(item.email)} · {asString(item.phone)}</span></td><td>{roleLabels[role as AccountRole] ?? role}</td><td>{affiliation}<br /><span className="muted small">{asString(item.town)} · {asString(item.region)} · {asString(item.contactEmail)}</span></td><td>{dateLabel(item.createdAt)}</td><td><div className="cluster"><Button size="small" variant="primary" onClick={() => { if (window.confirm(`Approve ${currentUserLabel(item)}? This verifies the linked affiliation and activates the account.`)) void runCallable('reviewRegistration', { uid: item.id, decision: 'approved' }, 'Registration approved.'); }}>Approve</Button><Button size="small" variant="danger" onClick={() => { if (window.confirm(`Reject ${currentUserLabel(item)}? The account and linked affiliation will remain inaccessible.`)) void runCallable('reviewRegistration', { uid: item.id, decision: 'rejected' }, 'Registration rejected.'); }}>Reject</Button></div></td></tr>; })}</tbody></table></div> : <EmptyState title="No pending registrations">New host and university registrations will appear here after email confirmation.</EmptyState>}<p className="form-hint">Student profiles activate after email confirmation. Staff and coordinator registrations remain pending until an administrator approves them.</p></Card></section>
       <section className="section grid grid--two" aria-label="Review queues and recent activity">
         <Card className="stack">
           <div className="cluster cluster--between"><h2>Awaiting attention</h2><Tag tone="warning">Review queue</Tag></div>

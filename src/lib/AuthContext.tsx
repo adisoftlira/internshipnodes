@@ -4,12 +4,22 @@ import { callApi } from './api';
 import { supabase, supabaseConfigured } from './supabase';
 
 export type AccountRole = 'student' | 'hostSupervisor' | 'universityCoordinator' | 'platformAdmin';
-export type AccountStatus = 'active' | 'suspended' | 'pending';
+export type AccountStatus = 'active' | 'suspended' | 'pending' | 'rejected';
 export type UserProfile = {
   uid: string;
   supabaseUid?: string;
   displayName?: string;
   email?: string;
+  phone?: string;
+  town?: string;
+  region?: string;
+  position?: string;
+  contactEmail?: string;
+  organizationName?: string;
+  institutionName?: string;
+  requestedRole?: AccountRole;
+  termsAccepted?: boolean;
+  privacyAccepted?: boolean;
   institutionId?: string;
   organizationId?: string;
   protectedAdmin?: boolean;
@@ -90,7 +100,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     const result = await callApi<WhoAmI>('whoAmI', {}, token);
     setProfile(result.profile);
-    setError(result.profile.status === 'active' ? '' : 'This account is not active. Contact the platform team for assistance.');
+    setError(statusMessage(result.profile.status));
   }, []);
 
   useEffect(() => {
@@ -107,7 +117,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void callApi<WhoAmI>('whoAmI', {}, session.access_token).then((result) => {
       if (!active || current !== sequence.current) return;
       setProfile(result.profile);
-      if (result.profile.status !== 'active') setError('This account is not active. Contact the platform team for assistance.');
+      if (result.profile.status !== 'active') setError(statusMessage(result.profile.status));
     }).catch((cause: unknown) => {
       if (!active || current !== sequence.current) return;
       setProfile(null);
@@ -147,4 +157,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 export function useAuth() {
   return useContext(AuthContext);
+}
+
+function statusMessage(status: AccountStatus) {
+  if (status === 'pending') return 'Your registration is awaiting administrator review.';
+  if (status === 'rejected') return 'Your registration was not approved. Contact the platform team for assistance.';
+  if (status === 'suspended') return 'This account is suspended. Contact the platform team for assistance.';
+  return '';
 }

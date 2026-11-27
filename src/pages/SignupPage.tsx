@@ -1,100 +1,112 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Button, Card, PageHeading, Tag } from '../components/ui';
 import { callApi } from '../lib/api';
 import { useAuth } from '../lib/AuthContext';
 import { supabase } from '../lib/supabase';
 
-type RegistrationPath = 'student' | 'organization';
+type RegistrationRole = 'student' | 'hostSupervisor' | 'universityCoordinator';
 type WhoAmI = { profile: { role: string; status: string } };
+
+const roles: { id: RegistrationRole; label: string; description: string }[] = [
+  { id: 'student', label: 'Student', description: 'Find placements, submit applications, and track your learning.' },
+  { id: 'hostSupervisor', label: 'Host organisation', description: 'Register as the person supervising interns at your organisation.' },
+  { id: 'universityCoordinator', label: 'University coordinator', description: 'Coordinate placements for your institution.' },
+];
 
 function friendlySignupError(error: unknown) {
   const message = error instanceof Error ? error.message : '';
-  if (/signup.*disabled|signups.*not allowed|signups are disabled/i.test(message)) {
-    return 'Student registration is temporarily unavailable. Please try again later.';
-  }
+  if (/already registered|already exists|duplicate/i.test(message)) return 'An account may already exist for this email. Try signing in or resetting the password.';
+  if (/terms|privacy|acceptance/i.test(message)) return 'Accept the Terms of Service and Privacy Policy to continue.';
+  if (/signup.*disabled|signups.*not allowed/i.test(message)) return 'Registration is temporarily unavailable. Please try again later.';
   if (/password.*(at least|short|minimum)/i.test(message)) return 'Choose a password that meets the minimum length requirement.';
   if (/invalid.*email|email.*invalid/i.test(message)) return 'Enter a valid email address.';
   if (/too many requests|rate limit/i.test(message)) return 'There have been too many attempts. Wait a little and try again.';
   return 'We could not complete registration. Check your details and try again.';
 }
 
-function errorText(error: unknown) {
-  return error instanceof Error ? error.message : 'The request could not be submitted. Please try again.';
+function passwordScore(password: string) {
+  return [password.length >= 8, /[a-z]/.test(password), /[A-Z]/.test(password), /\d/.test(password), /[^A-Za-z0-9]/.test(password)].filter(Boolean).length;
 }
 
 export function SignupPage() {
-  const [path, setPath] = useState<RegistrationPath>('student');
+  const [role, setRole] = useState<RegistrationRole>('student');
   const [fullName, setFullName] = useState('');
-  const [studentEmail, setStudentEmail] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [town, setTown] = useState('');
+  const [region, setRegion] = useState('Central');
+  const [position, setPosition] = useState('');
+  const [affiliationName, setAffiliationName] = useState('');
+  const [contactEmail, setContactEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [organizationName, setOrganizationName] = useState('');
-  const [contactName, setContactName] = useState('');
-  const [organizationEmail, setOrganizationEmail] = useState('');
-  const [town, setTown] = useState('');
-  const [interest, setInterest] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [privacyAccepted, setPrivacyAccepted] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [organizationSubmitted, setOrganizationSubmitted] = useState(false);
   const { configured, loading, user, profile } = useAuth();
   const navigate = useNavigate();
+  const score = useMemo(() => passwordScore(password), [password]);
+  const affiliationLabel = role === 'hostSupervisor' ? 'Host organisation name' : 'University or institution name';
 
-  function choosePath(next: RegistrationPath) {
+  function chooseRole(next: RegistrationRole) {
     if (pending) return;
-    setPath(next);
+    setRole(next);
     setError('');
     setMessage('');
-    setOrganizationSubmitted(false);
   }
 
-  async function submitStudent(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
     setMessage('');
-    if (!supabase) {
-      setError('Account registration is temporarily unavailable. Please try again later.');
-      return;
-    }
-    if (password !== confirmPassword) {
-      setError('The passwords do not match.');
-      return;
-    }
-    if (password.length < 8) {
-      setError('Use a password with at least 8 characters.');
-      return;
-    }
-
+    if (!supabase) { setError('Account registration is temporarily unavailable. Please try again later.'); return; }
+    if (password !== confirmPassword) { setError('The passwords do not match.'); return; }
+    if (score < 4) { setError('Use at least 8 characters with uppercase, lowercase, a number, and a symbol.'); return; }
+    if (!termsAccepted || !privacyAccepted) { setError('Accept the Terms of Service and Privacy Policy to continue.'); return; }
     setPending(true);
     try {
+      const metadata: Record<string, unknown> = {
+        registration_role: role,
+        display_name: fullName.trim(),
+        phone: phone.trim(),
+        town: town.trim(),
+        region,
+        terms_accepted: termsAccepted,
+        privacy_accepted: privacyAccepted,
+      };
+      if (role !== 'student') Object.assign(metadata, {
+        position: position.trim(),
+        contact_email: contactEmail.trim(),
+        ...(role === 'hostSupervisor' ? { organization_name: affiliationName.trim() } : { institution_name: affiliationName.trim() }),
+      });
       const { data, error: signupError } = await supabase.auth.signUp({
-        email: studentEmail.trim(),
+        email: email.trim(),
         password,
-        options: {
-          data: { display_name: fullName.trim() },
-          emailRedirectTo: `${window.location.origin}/auth/callback`,
-        },
+        options: { data: metadata, emailRedirectTo: `${window.location.origin}/auth/callback` },
       });
       if (signupError) throw signupError;
-
-      if (data.session?.access_token) {
-        try {
-          const result = await callApi<WhoAmI>('whoAmI', {}, data.session.access_token);
-          if (result.profile.status !== 'active') {
-            setMessage('Your account has been created, but access is still under review. Please contact us if you need help.');
-            return;
-          }
-          setMessage('Your student account is ready. Opening your dashboard…');
-          navigate(result.profile.role === 'platformAdmin' ? '/admin' : '/dashboard', { replace: true });
-          return;
-        } catch {
-          setMessage('Your account was created. Confirm your email, then sign in to continue.');
+      if (!data.session?.access_token) {
+        setMessage(role === 'student'
+          ? 'Account created. Check your inbox and confirm your email before signing in.'
+          : 'Registration received. Confirm your email first; an administrator will review your affiliation before access is activated.');
+        return;
+      }
+      try {
+        const result = await callApi<WhoAmI>('whoAmI', {}, data.session.access_token);
+        if (result.profile.status !== 'active') {
+          setMessage('Your email is confirmed. Your registration is pending administrator review.');
           return;
         }
+        setMessage('Your account is ready. Opening your dashboard…');
+        navigate(result.profile.role === 'platformAdmin' ? '/admin' : '/dashboard', { replace: true });
+      } catch {
+        setMessage('Your account was created. Confirm your email, then sign in to continue.');
       }
-
-      setMessage('If this address can be registered, check your inbox for a confirmation link. After confirming, return here to sign in.');
     } catch (cause) {
       setError(friendlySignupError(cause));
     } finally {
@@ -102,100 +114,31 @@ export function SignupPage() {
     }
   }
 
-  async function submitOrganization(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError('');
-    setMessage('');
-    setPending(true);
-    try {
-      await callApi('submitEnquiry', {
-        kind: 'partnership',
-        institution: organizationName.trim(),
-        town: town.trim(),
-        contactName: contactName.trim(),
-        email: organizationEmail.trim(),
-        interest: interest.trim(),
-      });
-      setOrganizationSubmitted(true);
-      setMessage('Your onboarding request has been sent for administrator review. This request does not create an account or grant platform access.');
-    } catch (cause) {
-      setError(errorText(cause));
-    } finally {
-      setPending(false);
-    }
-  }
-
-  return (
-    <div className="signup-page">
-      <PageHeading
-        eyebrow="Join InternshipNodes"
-        title="Create an account or partner with us"
-        description="Students can register for a personal account. Organizations can request onboarding and will be reviewed before any staff access is provisioned."
-      />
-      {!configured && <Card className="notice-card" role="status"><Tag tone="warning">Setup required</Tag><p className="muted small" style={{ marginTop: 10 }}>Account registration and organization requests are temporarily unavailable. Please try again later.</p></Card>}
-
-      <div className="auth-shell signup-shell">
-        <Card className="stack signup-form-card">
-          <div className="signup-paths" role="group" aria-label="Choose how to join InternshipNodes">
-            <button type="button" className={path === 'student' ? 'signup-path signup-path--active' : 'signup-path'} aria-pressed={path === 'student'} onClick={() => choosePath('student')}>I’m a student</button>
-            <button type="button" className={path === 'organization' ? 'signup-path signup-path--active' : 'signup-path'} aria-pressed={path === 'organization'} onClick={() => choosePath('organization')}>We’re an organization</button>
-          </div>
-
-          {path === 'student' ? (
-            <>
-              <div><h2>Student account</h2><p className="muted small" style={{ marginTop: 6 }}>Use your own email address. After you confirm it, you can continue setting up your student profile.</p></div>
-              {user ? (
-                <div className="form-alert" role="status">
-                  <p>{profile?.status === 'active' ? 'You are already signed in.' : 'You are signed in, but this account has not yet been approved for platform access.'}</p>
-                  <Link to={profile?.status === 'active' ? '/dashboard' : '/login'} className="button button--secondary button--small" style={{ marginTop: 10 }}>{profile?.status === 'active' ? 'Open dashboard' : 'Go to sign in'}</Link>
-                </div>
-              ) : (
-                <form className="form-stack" onSubmit={submitStudent}>
-                  <label htmlFor="signup-full-name">Full name<input id="signup-full-name" type="text" autoComplete="name" maxLength={120} required value={fullName} onChange={(event) => setFullName(event.target.value)} /></label>
-                  <label htmlFor="signup-student-email">Email address<input id="signup-student-email" type="email" autoComplete="email" maxLength={254} required value={studentEmail} onChange={(event) => setStudentEmail(event.target.value)} /></label>
-                  <label htmlFor="signup-password">Password<input id="signup-password" type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} /><span className="form-hint">At least 8 characters.</span></label>
-                  <label htmlFor="signup-confirm-password">Confirm password<input id="signup-confirm-password" type="password" autoComplete="new-password" minLength={8} required value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /></label>
-                  {error && path === 'student' && <p className="form-alert" role="alert">{error}</p>}
-                  {message && path === 'student' && <p className="form-alert" role="status" aria-live="polite">{message}</p>}
-                  <Button type="submit" variant="primary" disabled={pending || loading || !configured} aria-busy={pending}>{pending ? 'Creating account…' : 'Create student account'}</Button>
-                  <p className="form-hint">By registering, you create a standard student account only. Administrator and staff access are assigned separately through an authorized process.</p>
-                </form>
-              )}
-            </>
-          ) : (
-            <>
-              <div><h2>Organization onboarding</h2><p className="muted small" style={{ marginTop: 6 }}>Tell the platform team about your organization and how you would like to support student placements.</p></div>
-              {organizationSubmitted ? (
-                <div className="stack" role="status" aria-live="polite"><p className="form-alert">{message}</p><Button type="button" variant="secondary" onClick={() => { setOrganizationSubmitted(false); setMessage(''); }}>Submit another request</Button></div>
-              ) : (
-                <form className="form-stack" onSubmit={submitOrganization}>
-                  <label htmlFor="signup-organization-name">Organization name<input id="signup-organization-name" type="text" maxLength={180} required value={organizationName} onChange={(event) => setOrganizationName(event.target.value)} /></label>
-                  <div className="form-row">
-                    <label htmlFor="signup-contact-name">Contact person<input id="signup-contact-name" type="text" autoComplete="name" maxLength={120} required value={contactName} onChange={(event) => setContactName(event.target.value)} /></label>
-                    <label htmlFor="signup-organization-town">Town or city<input id="signup-organization-town" type="text" maxLength={100} required value={town} onChange={(event) => setTown(event.target.value)} /></label>
-                  </div>
-                  <label htmlFor="signup-organization-email">Contact email<input id="signup-organization-email" type="email" autoComplete="email" maxLength={254} required value={organizationEmail} onChange={(event) => setOrganizationEmail(event.target.value)} /></label>
-                  <label htmlFor="signup-organization-interest">How would your organization like to support student placements?<textarea id="signup-organization-interest" maxLength={5000} required value={interest} onChange={(event) => setInterest(event.target.value)} /></label>
-                  {error && path === 'organization' && <p className="form-alert" role="alert">{error}</p>}
-                  <Button type="submit" variant="primary" disabled={pending || !configured} aria-busy={pending}>{pending ? 'Sending request…' : 'Request organization onboarding'}</Button>
-                  <p className="form-hint">Submitting this form does not create an organization login. An administrator must review and verify the organization before staff accounts can be provisioned.</p>
-                </form>
-              )}
-            </>
-          )}
-          {path === 'student' && !user && <p className="form-hint">Already registered? <Link to="/login">Sign in</Link>.</p>}
-          {path === 'organization' && message && !organizationSubmitted && <p className="form-alert" role="status" aria-live="polite">{message}</p>}
-        </Card>
-
-        <Card className="stack signup-aside">
-          <Tag tone="warning">How access works</Tag>
-          <h2>One platform, the right access for each account</h2>
-          <div className="signup-step"><h3>Students</h3><p className="muted small">Create an account, confirm your email, then use the student placement and learning tools.</p></div>
-          <div className="signup-step"><h3>Organizations</h3><p className="muted small">Submit an onboarding request. The platform team reviews it and verifies the organization before linking any staff accounts.</p></div>
-          <p className="form-hint">Platform roles are assigned separately. Signing up here does not provide administrator, coordinator, or supervisor access.</p>
-          <Link to="/internships" className="button button--secondary">Browse internships first</Link>
-        </Card>
-      </div>
+  return <div className="signup-page">
+    <PageHeading eyebrow="Join InternshipNodes" title="Create the right account for your placement journey" description="Students can activate immediately after email confirmation. Host organisations and university coordinators are reviewed before privileged access is enabled." />
+    {!configured && <Card className="notice-card" role="status"><Tag tone="warning">Setup required</Tag><p className="muted small" style={{ marginTop: 10 }}>Account registration is temporarily unavailable. Please try again later.</p></Card>}
+    <div className="auth-shell signup-shell">
+      <Card className="stack signup-form-card">
+        <div className="signup-paths signup-paths--three" role="group" aria-label="Choose account type">
+          {roles.map((item) => <button key={item.id} type="button" className={role === item.id ? 'signup-path signup-path--active' : 'signup-path'} aria-pressed={role === item.id} onClick={() => chooseRole(item.id)}>{item.label}</button>)}
+        </div>
+        <div><h2>{roles.find((item) => item.id === role)?.label} account</h2><p className="muted small" style={{ marginTop: 6 }}>{roles.find((item) => item.id === role)?.description}</p></div>
+        {user ? <div className="form-alert" role="status"><p>{profile?.status === 'active' ? 'You are already signed in.' : 'You are signed in, but this registration is not active yet.'}</p><Link to={profile?.role === 'platformAdmin' ? '/admin' : '/dashboard'} className="button button--secondary button--small" style={{ marginTop: 10 }}>Continue</Link></div> : <form className="form-stack" onSubmit={submit}>
+          <div className="form-row"><label htmlFor="signup-full-name">Full name<input id="signup-full-name" type="text" autoComplete="name" maxLength={120} required value={fullName} onChange={(event) => setFullName(event.target.value)} /></label><label htmlFor="signup-email">Email address<input id="signup-email" type="email" autoComplete="email" maxLength={254} required value={email} onChange={(event) => setEmail(event.target.value)} /></label></div>
+          <div className="form-row"><label htmlFor="signup-phone">Phone number<input id="signup-phone" type="tel" autoComplete="tel" maxLength={40} required value={phone} onChange={(event) => setPhone(event.target.value)} /></label><label htmlFor="signup-town">Town or district<input id="signup-town" type="text" maxLength={100} required value={town} onChange={(event) => setTown(event.target.value)} /></label></div>
+          <label htmlFor="signup-region">Uganda region<select id="signup-region" value={region} onChange={(event) => setRegion(event.target.value)}>{['Central', 'Eastern', 'Northern', 'Western'].map((item) => <option key={item}>{item}</option>)}</select></label>
+          {role !== 'student' && <><div className="form-row"><label htmlFor="signup-affiliation">{affiliationLabel}<input id="signup-affiliation" type="text" maxLength={180} required value={affiliationName} onChange={(event) => setAffiliationName(event.target.value)} /></label><label htmlFor="signup-position">Your position<input id="signup-position" type="text" maxLength={120} required value={position} onChange={(event) => setPosition(event.target.value)} /></label></div><label htmlFor="signup-contact-email">Organisation or institution contact email<input id="signup-contact-email" type="email" autoComplete="email" maxLength={254} required value={contactEmail} onChange={(event) => setContactEmail(event.target.value)} /></label></>}
+          <label htmlFor="signup-password">Password<div className="input-with-action"><input id="signup-password" type={showPassword ? 'text' : 'password'} autoComplete="new-password" minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} /><button type="button" className="input-action" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? 'Hide' : 'Show'}</button></div><span className="password-strength" aria-live="polite"><span style={{ width: `${score * 20}%` }} /> </span><span className="form-hint">Use 8+ characters, including uppercase, lowercase, a number, and a symbol.</span></label>
+          <label htmlFor="signup-confirm-password">Confirm password<div className="input-with-action"><input id="signup-confirm-password" type={showConfirm ? 'text' : 'password'} autoComplete="new-password" minLength={8} required value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /><button type="button" className="input-action" onClick={() => setShowConfirm((value) => !value)} aria-label={showConfirm ? 'Hide confirmation password' : 'Show confirmation password'}>{showConfirm ? 'Hide' : 'Show'}</button></div></label>
+          <label className="check-row"><input type="checkbox" checked={termsAccepted} onChange={(event) => setTermsAccepted(event.target.checked)} required /><span>I accept the <Link to="/terms" target="_blank">Terms of Service</Link>.</span></label>
+          <label className="check-row"><input type="checkbox" checked={privacyAccepted} onChange={(event) => setPrivacyAccepted(event.target.checked)} required /><span>I have read the <Link to="/privacy" target="_blank">Privacy Policy</Link>.</span></label>
+          {error && <p className="form-alert" role="alert">{error}</p>}{message && <p className="form-alert" role="status" aria-live="polite">{message}</p>}
+          <Button type="submit" variant="primary" disabled={pending || loading || !configured} aria-busy={pending}>{pending ? 'Creating account…' : `Create ${role === 'student' ? 'student' : 'registration'} account`}</Button>
+          <p className="form-hint">Administrator access is never created through public registration. Staff and coordinator access is enabled only after trusted administrator review.</p>
+        </form>}
+        {!user && <p className="form-hint">Already registered? <Link to="/login">Sign in</Link>.</p>}
+      </Card>
+      <Card className="stack signup-aside"><Tag tone="warning">How access works</Tag><h2>Verified accounts, clear responsibilities</h2><div className="signup-step"><h3>Students</h3><p className="muted small">Confirm your email, complete your profile, and apply for published opportunities.</p></div><div className="signup-step"><h3>Host organisations</h3><p className="muted small">Your affiliation is created as pending and must be verified before supervising placements.</p></div><div className="signup-step"><h3>Universities</h3><p className="muted small">Your institution is reviewed before coordinator tools become available.</p></div><Link to="/internships" className="button button--secondary">Browse internships first</Link></Card>
     </div>
-  );
+  </div>;
 }

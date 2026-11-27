@@ -1,35 +1,36 @@
-import { Link } from 'react-router-dom';
-import { Card, PageHeading } from '../components/ui';
+import { useState, type FormEvent } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Button, Card, PageHeading } from '../components/ui';
 import { useAuth } from '../lib/AuthContext';
+import { supabase } from '../lib/supabase';
 
 export function EmailConfirmationPage() {
   const { loading, user } = useAuth();
+  const [searchParams] = useSearchParams();
+  const isReset = searchParams.get('mode') === 'reset';
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [saving, setSaving] = useState(false);
 
-  const title = loading
-    ? 'Confirming your email'
-    : user
-      ? 'Email confirmed'
-      : 'This confirmation link could not be verified';
+  async function updatePassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setError(''); setMessage('');
+    if (password.length < 8 || !/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/\d/.test(password) || !/[^A-Za-z0-9]/.test(password)) { setError('Use 8+ characters with uppercase, lowercase, a number, and a symbol.'); return; }
+    if (password !== confirmPassword) { setError('The passwords do not match.'); return; }
+    if (!supabase) { setError('Account services are temporarily unavailable.'); return; }
+    setSaving(true);
+    try {
+      const { error: updateError } = await supabase.auth.updateUser({ password });
+      if (updateError) throw updateError;
+      setPassword(''); setConfirmPassword(''); setMessage('Your password has been updated. You can now continue to your account.');
+    } catch { setError('We could not update your password. Request a new reset link and try again.'); }
+    finally { setSaving(false); }
+  }
 
-  return (
-    <div style={{ maxWidth: 680, margin: '0 auto' }}>
-      <PageHeading
-        eyebrow="Email confirmation"
-        title={title}
-        description={loading
-          ? 'Please wait while we check your confirmation.'
-          : user
-            ? 'Your email address has been confirmed. You can continue to your account.'
-            : 'The link may have expired or already been used. Return to sign in, or create a new account if you have not registered yet.'}
-      />
-      {!loading && (
-        <Card role="status" style={{ marginTop: 16 }}>
-          <Link to={user ? '/dashboard' : '/login'} className="button button--primary">
-            {user ? 'Continue to your account' : 'Go to sign in'}
-          </Link>
-          {!user && <p className="form-hint" style={{ marginTop: 12 }}>If you still need to register, <Link to="/signup">create an account</Link> to request a new confirmation email.</p>}
-        </Card>
-      )}
-    </div>
-  );
+  if (isReset) return <div style={{ maxWidth: 680, margin: '0 auto' }}><PageHeading eyebrow="Account recovery" title="Choose a new password" description="Your reset link is private to this account. Set a strong new password before continuing." /><Card className="stack" style={{ marginTop: 16 }}>{loading ? <p role="status">Checking your recovery session…</p> : user ? <form className="form-stack" onSubmit={updatePassword}><label htmlFor="reset-password">New password<div className="input-with-action"><input id="reset-password" type={showPassword ? 'text' : 'password'} autoComplete="new-password" minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} /><button type="button" className="input-action" onClick={() => setShowPassword((value) => !value)}>{showPassword ? 'Hide' : 'Show'}</button></div><span className="form-hint">Use 8+ characters with uppercase, lowercase, a number, and a symbol.</span></label><label htmlFor="reset-confirm-password">Confirm new password<input id="reset-confirm-password" type={showPassword ? 'text' : 'password'} autoComplete="new-password" required value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /></label>{error && <p className="form-alert" role="alert">{error}</p>}{message && <p className="form-alert" role="status">{message}</p>}<Button type="submit" variant="primary" disabled={saving}>{saving ? 'Updating password…' : 'Update password'}</Button>{message && <Link className="button button--secondary" to="/dashboard">Continue to your account</Link>}</form> : <><p className="form-alert" role="alert">This recovery link is invalid or has expired. Request another reset link from the sign-in page.</p><Link className="button button--primary" to="/login">Return to sign in</Link></>}</Card></div>;
+
+  const title = loading ? 'Confirming your email' : user ? 'Email confirmed' : 'This confirmation link could not be verified';
+  return <div style={{ maxWidth: 680, margin: '0 auto' }}><PageHeading eyebrow="Email confirmation" title={title} description={loading ? 'Please wait while we check your confirmation.' : user ? 'Your email address has been confirmed. You can continue to your account.' : 'The link may have expired or already been used. Return to sign in, or create a new account if you have not registered yet.'} />{!loading && <Card role="status" style={{ marginTop: 16 }}><Link to={user ? (user ? '/dashboard' : '/login') : '/login'} className="button button--primary">{user ? 'Continue to your account' : 'Go to sign in'}</Link>{!user && <p className="form-hint" style={{ marginTop: 12 }}>If you still need to register, <Link to="/signup">create an account</Link> to request a new confirmation email.</p>}</Card>}</div>;
 }
