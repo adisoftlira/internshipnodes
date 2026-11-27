@@ -3,7 +3,7 @@ import { assertProfileCanLink, chooseFirestoreProfile, isProtectedAdminEmail, is
 import { createAppApiHandler, serializeForHttp } from '../_shared/http.ts';
 import { LegacyProfileScanLimitError, scanLegacyProfilesForEmail as scanLegacyProfilePages } from '../_shared/legacy-profile-scan.ts';
 import { RegistrationValidationError, registrationRoles, ugandaRegions, validateRegistrationMetadata as validateRegistrationMetadataPure } from '../_shared/registrationValidation.ts';
-import { canAccessCoordinatorInstitution, canEditLogbookEntry, canReadNotification, canSaveRequestDerivedListingStatus, canTransitionPlacementRequest, canWithdrawApplication, validateLogbookEntry, validatePlacementRequest, WorkflowValidationError } from '../_shared/workflowLogic.ts';
+import { canAccessCoordinatorInstitution, canEditLogbookEntry, canReadNotification, canSaveRequestDerivedListingStatus, canTransitionPlacementRequest, canWithdrawApplication, isStudentLogbookEntryOwner, validateLogbookEntry, validatePlacementRequest, WorkflowValidationError } from '../_shared/workflowLogic.ts';
 import { FieldPath, FieldValue, FirestoreRest, type DocumentReference, type DocumentSnapshot, type Transaction } from '../_shared/firestore.ts';
 
 const projectId = Deno.env.get('FIREBASE_PROJECT_ID') || 'aditermship';
@@ -332,15 +332,16 @@ const updateMyProfile = onCall(async (request) => {
   if (!current.exists) throw new HttpsError('not-found', 'Your application profile does not exist.');
   const role = current.get('role') as Role;
   const profile = validateProfileUpdate(role, input);
-  const affiliationId = role === 'hostSupervisor' ? current.get('organizationId') : role === 'universityCoordinator' ? current.get('institutionId') : '';
   const affiliationCollection = role === 'hostSupervisor' ? 'organizations' : 'institutions';
   const auditRef = db.collection('auditLogs').doc();
+  const affiliationAuditRef = db.collection('auditLogs').doc();
   await db.runTransaction(async (transaction) => {
     const fresh = await transaction.get(currentRef);
     if (!fresh.exists || fresh.get('role') !== role || fresh.get('status') !== 'active') throw new HttpsError('failed-precondition', 'Your profile changed or is no longer active. Reload and try again.');
     let affiliationRef: DocumentReference | undefined;
     let affiliationFields: Record<string, unknown> | undefined;
     if (role !== 'student') {
+      const affiliationId = role === 'hostSupervisor' ? fresh.get('organizationId') : fresh.get('institutionId');
       if (typeof affiliationId !== 'string' || !affiliationId) throw new HttpsError('failed-precondition', 'A verified affiliation is required before updating organisation or institution details.');
       affiliationRef = db.collection(affiliationCollection).doc(affiliationId);
       const affiliation = await transaction.get(affiliationRef);
@@ -352,6 +353,7 @@ const updateMyProfile = onCall(async (request) => {
     transaction.update(currentRef, { ...profile, updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid });
     if (affiliationRef && affiliationFields) transaction.update(affiliationRef, { ...affiliationFields, updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid });
     transaction.create(auditRef, { actorUid: auth.uid, actorType: 'user', action: 'profile.updated', targetType: 'user', targetId: auth.uid, changedFields: Object.keys(profile), createdAt: FieldValue.serverTimestamp() });
+    if (affiliationRef && affiliationFields) transaction.create(affiliationAuditRef, { actorUid: auth.uid, actorType: 'user', action: `${role === 'hostSupervisor' ? 'organization' : 'institution'}.profile_updated`, targetType: role === 'hostSupervisor' ? 'organization' : 'institution', targetId: affiliationRef.id, changedFields: Object.keys(affiliationFields), createdAt: FieldValue.serverTimestamp() });
   });
   return { ok: true };
 });
@@ -688,6 +690,7 @@ const saveInternship = onCall(async (request) => {
     };
     transaction.set(ref, payload, { merge: true });
     transaction.create(auditRef, { actorUid: auth.uid, actorType: 'user', action: prior?.exists ? 'internship.updated' : 'internship.created', targetType: 'internship', targetId: id, changedFields: Object.keys(payload), createdAt: FieldValue.serverTimestamp() });
+    if (status === 'published' && prior?.get('status') !== 'published') notifyRole(transaction, 'student', { type: 'listingPublished', title: 'New placement opportunity', message: `A new placement in ${town} is open for applications.`, href: `/internships/${id}` });
   });
   return { id };
 });
@@ -901,6 +904,10 @@ const saveNetworkRecord = onCall(async (request) => {
   await db.runTransaction(async (transaction) => {
     const prior = input.id ? await transaction.get(ref) : null;
     if (input.id && !prior?.exists) throw new HttpsError('not-found', 'The organization or institution no longer exists.');
+    const affiliationField = kind === 'organization' ? 'organizationId' : 'institutionId';
+    const linkedUsers = prior?.exists && prior.get('status') !== status
+      ? await transaction.get(db.collection('users').where(affiliationField, '==', id).limit(100))
+      : null;
     const payload = {
       name, town, region, contactEmail, status,
       updatedAt: FieldValue.serverTimestamp(),
@@ -910,6 +917,10 @@ const saveNetworkRecord = onCall(async (request) => {
     };
     transaction.set(ref, payload, { merge: true });
     transaction.create(auditRef, { actorUid: auth.uid, actorType: 'user', action: `${kind}.${status}`, targetType: kind, targetId: id, changedFields: Object.keys(payload), createdAt: FieldValue.serverTimestamp() });
+    if (linkedUsers) for (const linkedUser of linkedUsers.docs) {
+      if (linkedUser.get('status') !== 'active') continue;
+      notifyUser(transaction, linkedUser.id, { type: 'verification', title: status === 'verified' ? 'Affiliation verified' : status === 'rejected' ? 'Affiliation status updated' : 'Affiliation review reopened', message: `${name} is now marked ${status}.`, href: kind === 'organization' ? '/organization' : '/coordinator' });
+    }
   });
   return { id };
 });
@@ -1288,7 +1299,9 @@ const getMyLogbookWorkspace = onCall(async (request) => {
     };
   }));
   const entrySnapshots = await Promise.all(scopedPlacements.map((placement) => db.collection('logbookEntries').where('placementId', '==', placement.id).limit(100).get()));
-  const entries = entrySnapshots.flatMap((snapshot) => snapshot.docs.map((item) => ({
+  const entries = entrySnapshots.flatMap((snapshot) => snapshot.docs
+    .filter((item) => role !== 'student' || isStudentLogbookEntryOwner(item.get('studentUid'), auth.uid))
+    .map((item) => ({
     id: item.id,
     placementId: item.get('placementId') ?? '',
     studentUid: item.get('studentUid') ?? '',
@@ -1306,8 +1319,9 @@ const getMyLogbookWorkspace = onCall(async (request) => {
     status: item.get('status') ?? 'pending',
     reviewNote: item.get('reviewNote') ?? '',
     reviewedBy: item.get('reviewedBy') ?? '',
+    reviewerName: asText(item.get('reviewerName')),
     reviewedAt: serializeForHttp(item.get('reviewedAt')) ?? null,
-    reviewHistory: serializeForHttp(item.get('reviewHistory')) ?? [],
+    reviewHistory: serializeForHttp(Array.isArray(item.get('reviewHistory')) ? item.get('reviewHistory') : []),
     createdAt: serializeForHttp(item.get('createdAt')) ?? null,
   })));
   return { role, placements: scopedPlacements, entries, affiliation: affiliation?.exists ? serializeForHttp({ id: affiliation.id, ...affiliation.data() }) : null };
@@ -1359,7 +1373,7 @@ const getMyCoordinatorWorkspace = onCall(async (request) => {
     };
   }));
   const visitRecords = visitsSnapshot.docs.filter((item) => canAccessCoordinatorInstitution(institutionId, item.get('institutionId'))).map((item) => ({ id: item.id, placementId: item.get('placementId') ?? '', studentUid: item.get('studentUid') ?? '', visitAt: serializeForHttp(item.get('visitAt')) ?? null, purpose: item.get('purpose') ?? '', notes: item.get('notes') ?? '', status: item.get('status') ?? 'planned', createdAt: serializeForHttp(item.get('createdAt')) ?? null }));
-  return { institution: serializeForHttp({ id: institution.id, name: institution.get('name') ?? '', town: institution.get('town') ?? '', region: institution.get('region') ?? '', contactEmail: institution.get('contactEmail') ?? '', status: institution.get('status') ?? '' }), placements: placements.filter((item): item is NonNullable<typeof item> => item !== null), visits: visitRecords };
+  return { institution: serializeForHttp({ id: institution.id, name: institution.get('name') ?? '', town: institution.get('town') ?? '', region: institution.get('region') ?? '', contactEmail: institution.get('contactEmail') ?? '', status: institution.get('status') ?? '' }), placements: placements.filter((item): item is NonNullable<typeof item> => item !== null), visits: visitRecords, limits: { placements: 100, visits: 100, logbookEntriesPerPlacement: 100, skillsPerStudent: 100 } };
 });
 
 const saveCoordinatorVisit = onCall(async (request) => {
@@ -1455,7 +1469,7 @@ const submitLogbookEntry = onCall(async (request) => {
     if (!placement.exists || placement.get('studentUid') !== auth.uid || placement.get('status') !== 'active') throw new HttpsError('permission-denied', 'Choose one of your active placements.');
     if (existing.exists && (existing.get('studentUid') !== auth.uid || existing.get('placementId') !== placementId || !canEditLogbookEntry(existing.get('status')))) throw new HttpsError('permission-denied', 'Only your draft or returned entry can be submitted.');
     const priorHistory = existing.exists && Array.isArray(existing.get('reviewHistory')) ? existing.get('reviewHistory') : [];
-    const payload = { ...fields, placementId, studentUid: auth.uid, status: 'pending', submittedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), ...(existing.exists ? { lastReviewedBy: existing.get('reviewedBy') ?? null, lastReviewedAt: existing.get('reviewedAt') ?? null } : { createdAt: FieldValue.serverTimestamp() }), reviewHistory: priorHistory };
+    const payload = { ...fields, placementId, studentUid: auth.uid, status: 'pending', submittedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), ...(existing.exists ? { reviewNote: FieldValue.delete(), reviewedBy: FieldValue.delete(), reviewedAt: FieldValue.delete(), reviewerName: FieldValue.delete(), lastReviewedBy: FieldValue.delete(), lastReviewedAt: FieldValue.delete() } : { createdAt: FieldValue.serverTimestamp() }), reviewHistory: priorHistory };
     if (existing.exists) transaction.update(entryRef, payload); else transaction.create(entryRef, payload);
     transaction.create(auditRef, { actorUid: auth.uid, actorType: 'user', action: 'logbook.submitted', targetType: 'logbookEntry', targetId: entryId, changedFields: Object.keys(payload), createdAt: FieldValue.serverTimestamp() });
     const supervisorUid = placement.get('supervisorUid');
@@ -1582,8 +1596,9 @@ const reviewLogbookEntry = onCall(async (request) => {
     if (!isAdmin && !isAssignedSupervisor) throw new HttpsError('permission-denied', 'Only the assigned supervisor may sign this entry; administrators may return it for correction.');
     if (isAdmin && decision === 'signed') throw new HttpsError('permission-denied', 'An administrator cannot sign on behalf of the assigned supervisor.');
     const reviewHistory = Array.isArray(entry.get('reviewHistory')) ? entry.get('reviewHistory') as Record<string, unknown>[] : [];
-    transaction.update(entryRef, { status: decision, reviewNote: note, reviewedBy: caller.uid, reviewedAt: FieldValue.serverTimestamp(), reviewHistory: [...reviewHistory, { decision, note, reviewerUid: caller.uid, reviewedAt: new Date() }] });
-    transaction.create(auditRef, { actorUid: caller.uid, actorType: 'user', action: `logbook.${decision}`, targetType: 'logbookEntry', targetId: entryId, changedFields: ['status', 'reviewNote', 'reviewedBy', 'reviewedAt', 'reviewHistory'], createdAt: FieldValue.serverTimestamp() });
+    const reviewerName = asText(profile.get('displayName'));
+    transaction.update(entryRef, { status: decision, reviewNote: note, reviewedBy: caller.uid, reviewerName, reviewedAt: FieldValue.serverTimestamp(), reviewHistory: [...reviewHistory, { decision, note, reviewerUid: caller.uid, reviewerName, reviewedAt: new Date() }] });
+    transaction.create(auditRef, { actorUid: caller.uid, actorType: 'user', action: `logbook.${decision}`, targetType: 'logbookEntry', targetId: entryId, changedFields: ['status', 'reviewNote', 'reviewedBy', 'reviewerName', 'reviewedAt', 'reviewHistory'], createdAt: FieldValue.serverTimestamp() });
     const studentUid = String(entry.get('studentUid') ?? '');
     if (studentUid) notifyUser(transaction, studentUid, { type: 'logbookReview', title: decision === 'signed' ? 'Logbook entry signed' : 'Logbook changes requested', message: note, href: '/logbook' });
   });

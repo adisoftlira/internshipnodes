@@ -119,6 +119,10 @@ export function canEditLogbookEntry(status: unknown): boolean {
   return status === 'draft' || status === 'returned' || status === 'changesRequested';
 }
 
+export function isStudentLogbookEntryOwner(entryStudentUid: unknown, actorUid: string): boolean {
+  return typeof entryStudentUid === 'string' && entryStudentUid.length > 0 && entryStudentUid === actorUid;
+}
+
 export function canTransitionPlacementRequest(from: unknown, to: unknown): boolean {
   if (from === 'pending') return to === 'underReview' || to === 'changesRequested' || to === 'approved' || to === 'rejected';
   if (from === 'underReview') return to === 'changesRequested' || to === 'approved' || to === 'rejected';

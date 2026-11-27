@@ -262,6 +262,14 @@ th { color: var(--muted); font-size: .74rem; font-weight: 700; text-transform: u
   body * { visibility: hidden !important; }
   .logbook-print-area, .logbook-print-area * { visibility: visible !important; }
   .logbook-print-area { display: block !important; position: absolute; inset: 0; width: 100%; padding: 0; background: #fff !important; color: #111 !important; font: 10.5pt/1.45 Arial, sans-serif; }
+  .print-report, .print-report * { visibility: visible !important; }
+  .print-report { display: block !important; position: absolute; inset: 0; width: 100%; margin: 0; padding: 0; background: #fff !important; color: #111 !important; font: 9pt/1.35 Arial, sans-serif; }
+  .print-report .section-heading > button { display: none !important; }
+  .print-report .table-wrap { overflow: visible !important; }
+  .print-report table { width: 100%; border-collapse: collapse; }
+  .print-report th, .print-report td { padding: 5px; border: 1px solid #777; color: #111 !important; vertical-align: top; }
+  .print-report .tag { color: #111 !important; }
+  .print-report a, .print-report .button { display: none !important; }
   .logbook-print-area h1, .logbook-print-area h2 { margin: 0 0 8px; color: #111 !important; font-family: Arial, sans-serif; letter-spacing: 0; }
   .logbook-print-area h1 { font-size: 19pt; }
   .logbook-print-area h2 { margin-top: 18px; font-size: 14pt; }

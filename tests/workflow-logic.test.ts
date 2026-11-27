@@ -6,6 +6,7 @@ import {
   canSaveRequestDerivedListingStatus,
   canTransitionPlacementRequest,
   canWithdrawApplication,
+  isStudentLogbookEntryOwner,
   validateLogbookEntry,
   validatePlacementRequest,
   WorkflowValidationError,
@@ -55,6 +56,13 @@ Deno.test('only still-applied applications can be withdrawn and only draft/retur
   assertEquals(canEditLogbookEntry('returned'), true);
   assertEquals(canEditLogbookEntry('changesRequested'), true);
   assertEquals(canEditLogbookEntry('signed'), false);
+});
+
+Deno.test('student logbook reads require the entry owner UID to match the signed-in profile UID', () => {
+  assertEquals(isStudentLogbookEntryOwner('student-1', 'student-1'), true);
+  assertEquals(isStudentLogbookEntryOwner('student-2', 'student-1'), false);
+  assertEquals(isStudentLogbookEntryOwner('', 'student-1'), false);
+  assertEquals(isStudentLogbookEntryOwner(undefined, 'student-1'), false);
 });
 
 Deno.test('placement requests follow the pending-review-approval-publication sequence', () => {
