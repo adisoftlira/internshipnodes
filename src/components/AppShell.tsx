@@ -1,18 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, Link } from 'react-router-dom';
 import { useAuth } from '../lib/AuthContext';
-
-const navigation = [
-  { to: '/internships', label: 'Internships' },
-  { to: '/dashboard', label: 'Dashboard' },
-  { to: '/notifications', label: 'Notifications' },
-  { to: '/logbook', label: 'Logbook' },
-  { to: '/skills', label: 'Skills' },
-  { to: '/cv', label: 'CV guidance' },
-  { to: '/report', label: 'Report help' },
-  { to: '/events', label: 'Calendar' },
-  { to: '/resources', label: 'Resources' },
-];
+import { usePublishedSiteSettings } from '../lib/usePublishedSiteSettings';
 
 type Theme = 'light' | 'dark';
 
@@ -27,6 +16,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
   const [signOutError, setSignOutError] = useState('');
   const { user, profile, signOut } = useAuth();
+  const { settings } = usePublishedSiteSettings();
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -44,14 +34,14 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="flag-strip" aria-hidden="true" />
       <header className="site-header">
         <div className="header-inner">
-          <Link className="brand" to="/" aria-label="InternshipNodes home">
+          <Link className="brand" to="/" aria-label={`${settings.brandName} home`}>
             <span className="brand-mark" aria-hidden="true"><i /><i /><i /><i /></span>
-            <span className="brand-text">InternshipNodes<small>by Adisoft Investments Limited</small></span>
+            <span className="brand-text">{settings.brandName}<small>{settings.brandSubtitle}</small></span>
           </Link>
           <nav className="primary-nav" aria-label="Main navigation">
             {profile?.role === 'hostSupervisor' && profile.status === 'active' && <NavLink to="/organization" className={({ isActive }) => isActive ? 'nav-link nav-link--active' : 'nav-link'}>Organization</NavLink>}
             {profile?.role === 'universityCoordinator' && profile.status === 'active' && <NavLink to="/coordinator" className={({ isActive }) => isActive ? 'nav-link nav-link--active' : 'nav-link'}>University workspace</NavLink>}
-            {navigation.map((item) => <NavLink key={item.to} to={item.to} className={({ isActive }) => isActive ? 'nav-link nav-link--active' : 'nav-link'}>{item.label}</NavLink>)}
+            {settings.navigation.map((item) => <NavLink key={item.href} to={item.href} className={({ isActive }) => isActive ? 'nav-link nav-link--active' : 'nav-link'}>{item.label}</NavLink>)}
           </nav>
           <div className="header-actions">
             <button className="icon-button" onClick={toggleTheme} type="button" aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} title="Switch theme"><span aria-hidden="true">◐</span></button>
@@ -65,8 +55,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       {signOutError && <p className="form-alert" role="alert">{signOutError}</p>}
       <main className="site-main"><div className="container">{children}</div></main>
       <footer className="site-footer">
-        <p>© 2026 Adisoft Investments Limited, Uganda</p>
-        <nav aria-label="Company and legal information" className="cluster"><Link to="/about">About</Link><Link to="/contact">Contact</Link><Link to="/terms">Terms</Link><Link to="/privacy">Privacy</Link></nav>
+        <p>{settings.footerCopyright}</p>
       </footer>
     </>
   );
