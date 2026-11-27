@@ -3,7 +3,7 @@ import { assertProfileCanLink, chooseFirestoreProfile, isProtectedAdminEmail, is
 import { createAppApiHandler, serializeForHttp } from '../_shared/http.ts';
 import { LegacyProfileScanLimitError, scanLegacyProfilesForEmail as scanLegacyProfilePages } from '../_shared/legacy-profile-scan.ts';
 import { RegistrationValidationError, registrationRoles, ugandaRegions, validateRegistrationMetadata as validateRegistrationMetadataPure } from '../_shared/registrationValidation.ts';
-import { canEditLogbookEntry, canReadNotification, canSaveRequestDerivedListingStatus, canTransitionPlacementRequest, canWithdrawApplication, getRegistrationReviewTransition, isStudentLogbookEntryOwner, validateLogbookEntry, validatePlacementRequest, WorkflowValidationError } from '../_shared/workflowLogic.ts';
+import { canDownloadLogbookAttachment, canEditLogbookEntry, canReadNotification, canSaveRequestDerivedListingStatus, canSignLogbookEntry, canTransitionPlacementRequest, canWithdrawApplication, getRegistrationReviewTransition, isStudentLogbookEntryOwner, validateLogbookEntry, validatePlacementRequest, WorkflowValidationError } from '../_shared/workflowLogic.ts';
 import { FieldPath, FieldValue, FirestoreRest, type DocumentReference, type DocumentSnapshot, type Transaction } from '../_shared/firestore.ts';
 import { canAccessSupportConversation, canSendSupportReply, canTransitionContentReport, canTransitionPlacementChangeRequest, canSupervisorAccessStudentAttachment } from '../_shared/adminHostLogic.ts';
 import { canAccessCoordinatorWorkspace, canReadCoordinatorInstitutionRow, matchesCoordinatorPlacement, normalizeCoordinatorPageSize, selectCoordinatorPage } from '../_shared/coordinatorLogic.ts';
@@ -510,12 +510,14 @@ const submitApplication = onCall(async (request) => {
 // checked per record without exposing internship collection reads to anonymous clients.
 type PublicInternshipListing = {
   id: string;
+  status: 'published';
   title: string;
   host: string;
   role: string;
   town: string;
   region: string;
   slots: number;
+  applicationDeadline: string | null;
   support: string;
   description: string;
   requirements: string;
@@ -538,12 +540,14 @@ const getPublicInternshipListings = onCall(async (_request) => {
       const slots = Number(listing.get('slots') ?? 0);
       return {
         id: listing.id,
+        status: 'published' as const,
         title: asText(listing.get('title')),
         host: asText(organization.get('name')),
         role: asText(listing.get('role')),
         town: asText(listing.get('town')),
         region: asText(listing.get('region')),
         slots: Number.isInteger(slots) && slots > 0 ? slots : 0,
+        applicationDeadline: listing.get('applicationDeadline') instanceof Date ? (listing.get('applicationDeadline') as Date).toISOString() : asText(listing.get('applicationDeadline')) || null,
         support: asText(listing.get('support')),
         description: asText(listing.get('description')),
         requirements: asText(listing.get('requirements')),
@@ -1286,23 +1290,28 @@ const getMyLogbookWorkspace = onCall(async (request) => {
     placementQuery = db.collection('placements').where('institutionId', '==', profile.get('institutionId'));
   }
   else throw new HttpsError('permission-denied', 'This account cannot access the logbook workspace.');
-  const placementSnapshot = await placementQuery.limit(100).get();
+  const placementSnapshot = await placementQuery.limit(101).get();
+  const placementsMayBeTruncated = placementSnapshot.size > 100;
   const organizationId = profile.get('organizationId');
   let affiliation: DocumentSnapshot | null = null;
   if (role === 'hostSupervisor' && typeof organizationId === 'string') affiliation = await db.collection('organizations').doc(organizationId).get();
   if (role === 'universityCoordinator' && typeof profile.get('institutionId') === 'string') affiliation = await db.collection('institutions').doc(String(profile.get('institutionId'))).get();
-  const placements = placementSnapshot.docs
+  const placements = placementSnapshot.docs.slice(0, 100)
     .filter((item) => role !== 'hostSupervisor' || item.get('organizationId') === organizationId)
-    .map((item) => ({ id: item.id, studentUid: item.get('studentUid') ?? '', supervisorUid: item.get('supervisorUid') ?? '', institutionId: item.get('institutionId') ?? '', organizationId: item.get('organizationId') ?? '', status: item.get('status') ?? '', internshipTitle: item.get('internshipTitle') ?? item.get('internshipId') ?? '', startDate: serializeForHttp(item.get('startDate')) ?? null, endDate: serializeForHttp(item.get('endDate')) ?? null }));
+    .map((item) => ({ id: item.id, studentUid: item.get('studentUid') ?? '', supervisorUid: item.get('supervisorUid') ?? '', institutionId: item.get('institutionId') ?? '', organizationId: item.get('organizationId') ?? '', internshipId: item.get('internshipId') ?? '', status: item.get('status') ?? '', internshipTitle: item.get('internshipTitle') ?? item.get('internshipId') ?? '', startDate: serializeForHttp(item.get('startDate')) ?? null, endDate: serializeForHttp(item.get('endDate')) ?? null, durationWeeks: Number(item.get('durationWeeks') ?? 0) || null }));
   const scopedPlacements = await Promise.all(placements.map(async (placement) => {
-    const [student, organization, institution, supervisor] = await Promise.all([
+    const [student, organization, institution, supervisor, internship] = await Promise.all([
       db.collection('users').doc(String(placement.studentUid)).get(),
       typeof placement.organizationId === 'string' && placement.organizationId ? db.collection('organizations').doc(placement.organizationId).get() : Promise.resolve(null),
       typeof placement.institutionId === 'string' && placement.institutionId ? db.collection('institutions').doc(placement.institutionId).get() : Promise.resolve(null),
       typeof placement.supervisorUid === 'string' && placement.supervisorUid ? db.collection('users').doc(placement.supervisorUid).get() : Promise.resolve(null),
+      role === 'student' && typeof placement.internshipId === 'string' && placement.internshipId ? db.collection('internships').doc(placement.internshipId).get() : Promise.resolve(null),
     ]);
     return {
       ...placement,
+      startDate: placement.startDate ?? (role === 'student' ? serializeForHttp(internship?.get('expectedStartDate') ?? internship?.get('startDate')) ?? null : null),
+      endDate: placement.endDate ?? (role === 'student' ? serializeForHttp(internship?.get('endDate')) ?? null : null),
+      durationWeeks: placement.durationWeeks ?? (role === 'student' ? Number(internship?.get('durationWeeks') ?? 0) || null : null),
       studentName: student.exists ? asText(student.get('displayName')) : '',
       studentEmail: student.exists && role === 'student' ? asText(student.get('email')) : '',
       studentCourse: student.exists ? asText(student.get('course')) : '',
@@ -1321,13 +1330,13 @@ const getMyLogbookWorkspace = onCall(async (request) => {
   }));
   const entrySnapshots = await Promise.all(scopedPlacements.map(async (placement) => {
     const rows: DocumentSnapshot[] = []; let cursor: DocumentSnapshot | null = null; let truncated = false;
-    for (let page = 0; page < (role === 'hostSupervisor' ? 20 : 1); page += 1) {
+    for (let page = 0; page < (role === 'hostSupervisor' || role === 'student' ? 20 : 1); page += 1) {
       let query = db.collection('logbookEntries').where('placementId', '==', placement.id);
       if (cursor) query = query.startAfter(cursor);
       const result = await query.limit(100).get(); rows.push(...result.docs);
       if (result.size < 100) break;
       cursor = result.docs[result.docs.length - 1] ?? null;
-      if (role === 'hostSupervisor' && page === 19) {
+      if (page === (role === 'hostSupervisor' || role === 'student' ? 19 : 0)) {
         const next = await db.collection('logbookEntries').where('placementId', '==', placement.id).startAfter(cursor).limit(1).get();
         truncated = next.size > 0; break;
       }
@@ -1362,7 +1371,7 @@ const getMyLogbookWorkspace = onCall(async (request) => {
     attachmentContentType: typeof record(item.get('attachment')).contentType === 'string' ? record(item.get('attachment')).contentType : '',
     createdAt: serializeForHttp(item.get('createdAt')) ?? null,
   })));
-  return { role, placements: scopedPlacements, entries, entriesMayBeTruncated, affiliation: affiliation?.exists ? serializeForHttp({ id: affiliation.id, ...affiliation.data() }) : null };
+  return { role, placements: scopedPlacements, entries, entriesMayBeTruncated, placementsMayBeTruncated, affiliation: affiliation?.exists ? serializeForHttp({ id: affiliation.id, ...affiliation.data() }) : null };
 });
 
 const createLogbookAttachmentUpload = onCall(async (request) => {
@@ -1389,12 +1398,12 @@ const completeLogbookAttachmentUpload = onCall(async (request) => {
 const getLogbookAttachmentDownload = onCall(async (request) => {
   const auth = requireAuth(request); const entryId = requireId(record(request.data).entryId, 'entryId'); const entry = await db.collection('logbookEntries').doc(entryId).get();
   if (!entry.exists) throw new HttpsError('not-found', 'Logbook entry not found.'); const studentUid = String(entry.get('studentUid') ?? ''); const placementId = String(entry.get('placementId') ?? '');
-  const profile = await db.collection('users').doc(auth.uid).get(); const role = String(profile.get('role')); let allowed = role === 'student' && auth.uid === studentUid || role === 'platformAdmin' && profile.get('status') === 'active';
+  const profile = await db.collection('users').doc(auth.uid).get(); const role = String(profile.get('role')); let assignedVerifiedSupervisor = false;
   if (role === 'hostSupervisor') {
     const orgId = String(profile.get('organizationId') ?? ''); const org = orgId ? await db.collection('organizations').doc(orgId).get() : null; const placement = await db.collection('placements').doc(placementId).get();
-    allowed = Boolean(profile.exists && profile.get('status') === 'active' && org?.exists && org.get('status') === 'verified' && placement.exists && canSupervisorAccessStudentAttachment({ uid: auth.uid, role, status: String(profile.get('status')), organizationId: orgId }, placement.data() ?? {}, auth.uid, studentUid, orgId));
+    assignedVerifiedSupervisor = Boolean(profile.exists && profile.get('status') === 'active' && org?.exists && org.get('status') === 'verified' && placement.exists && canSupervisorAccessStudentAttachment({ uid: auth.uid, role, status: String(profile.get('status')), organizationId: orgId }, placement.data() ?? {}, auth.uid, studentUid, orgId));
   }
-  if (!allowed) throw new HttpsError('permission-denied', 'Only the student owner, assigned verified supervisor, or an active administrator may access this attachment.');
+  if (!canDownloadLogbookAttachment({ role, uid: auth.uid, active: profile.exists && profile.get('status') === 'active' }, studentUid, assignedVerifiedSupervisor)) throw new HttpsError('permission-denied', 'Only the student owner, assigned verified supervisor, or an active administrator may access this attachment.');
   const attachment = record(entry.get('attachment')); const path = attachment.storagePath;
   if (typeof path !== 'string' || !path.startsWith(`${studentUid}/logbook/${placementId}/`)) throw new HttpsError('not-found', 'No private attachment is available.');
   const bucket = Deno.env.get('PRIVATE_PROFILE_BUCKET') || 'private-profile-documents'; const result = await getSupabaseAdminClient().storage.from(bucket).createSignedUrl(path, 300);
@@ -1828,7 +1837,7 @@ const reviewLogbookEntry = onCall(async (request) => {
         isAssignedSupervisor = organization.exists && organization.get('status') === 'verified' && placement.get('organizationId') === organizationId;
       }
     }
-    if (!isAdmin && !isAssignedSupervisor) throw new HttpsError('permission-denied', 'Only the assigned supervisor may sign this entry; administrators may return it for correction.');
+    if (!isAdmin && !canSignLogbookEntry({ role: profile.get('role'), uid: caller.uid }, placement.exists ? placement.get('supervisorUid') : undefined, isAssignedSupervisor)) throw new HttpsError('permission-denied', 'Only the assigned supervisor for a verified host may sign this entry; students cannot approve their own logbooks.');
     if (isAdmin && decision === 'signed') throw new HttpsError('permission-denied', 'An administrator cannot sign on behalf of the assigned supervisor.');
     const reviewHistory = Array.isArray(entry.get('reviewHistory')) ? entry.get('reviewHistory') as Record<string, unknown>[] : [];
     const reviewerName = asText(profile.get('displayName'));

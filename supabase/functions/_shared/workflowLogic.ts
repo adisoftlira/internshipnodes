@@ -123,6 +123,17 @@ export function isStudentLogbookEntryOwner(entryStudentUid: unknown, actorUid: s
   return typeof entryStudentUid === 'string' && entryStudentUid.length > 0 && entryStudentUid === actorUid;
 }
 
+export function canSignLogbookEntry(actor: { role: unknown; uid: string }, assignedSupervisorUid: unknown, verifiedHost: boolean): boolean {
+  return actor.role === 'hostSupervisor' && verifiedHost && typeof assignedSupervisorUid === 'string' && assignedSupervisorUid.length > 0 && assignedSupervisorUid === actor.uid;
+}
+
+export function canDownloadLogbookAttachment(actor: { role: unknown; uid: string; active: boolean }, studentUid: string, assignedVerifiedSupervisor: boolean): boolean {
+  if (!actor.active) return false;
+  if (actor.role === 'student') return actor.uid === studentUid && Boolean(studentUid);
+  if (actor.role === 'platformAdmin') return true;
+  return actor.role === 'hostSupervisor' && assignedVerifiedSupervisor;
+}
+
 export function canTransitionPlacementRequest(from: unknown, to: unknown): boolean {
   if (from === 'pending') return to === 'underReview' || to === 'changesRequested' || to === 'approved' || to === 'rejected';
   if (from === 'underReview') return to === 'changesRequested' || to === 'approved' || to === 'rejected';

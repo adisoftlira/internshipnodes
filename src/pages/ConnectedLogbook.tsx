@@ -4,11 +4,12 @@ import { Button, Card, EmptyState, PageHeading, Tag, useToast } from '../compone
 import { useAuth } from '../lib/AuthContext';
 import { callApi } from '../lib/api';
 import { supabase } from '../lib/supabase';
+import { createLogbookPdf } from '../lib/studentJourney';
 
 type Placement = { id: string; studentUid: string; studentName: string; studentEmail: string; studentCourse: string; studentStudyYear: string; supervisorUid: string; supervisorName: string; supervisorEmail: string; institutionId: string; institutionName: string; institutionTown: string; institutionRegion: string; organizationId: string; hostName: string; hostTown: string; hostRegion: string; hostContactEmail: string; status: string; internshipTitle: string; startDate: string | null; endDate: string | null };
 type ReviewHistory = { decision?: string; note?: string; reviewerUid?: string; reviewerName?: string; reviewedAt?: string | null };
 type Entry = { id: string; placementId: string; studentUid: string; week: number; dateStart: string; dateEnd: string; topic: string; theory: string; tasks: string; result: string; challenges: string; lessons: string; notes: string; hours: number; status: string; reviewNote: string; reviewedBy: string; reviewerName: string; reviewedAt: string | null; reviewHistory: ReviewHistory[]; createdAt: string | null; attachmentName?: string; attachmentContentType?: string };
-type Workspace = { role: string; placements: Placement[]; entries: Entry[]; affiliation: { id: string; name?: string; status?: string; town?: string; region?: string } | null };
+type Workspace = { role: string; placements: Placement[]; entries: Entry[]; entriesMayBeTruncated?: boolean; placementsMayBeTruncated?: boolean; affiliation: { id: string; name?: string; status?: string; town?: string; region?: string } | null };
 type Draft = { entryId?: string; placementId: string; week: string; dateStart: string; dateEnd: string; hours: string; topic: string; theory: string; tasks: string; result: string; challenges: string; lessons: string; notes: string };
 const blankDraft: Draft = { placementId: '', week: '', dateStart: '', dateEnd: '', hours: '', topic: '', theory: '', tasks: '', result: '', challenges: '', lessons: '', notes: '' };
 
@@ -102,6 +103,19 @@ export function ConnectedLogbook() {
   }
 
   function printEntries(target: string) {
+    if (profile?.role === 'student') {
+      const selected = target === 'all' ? visibleEntries : visibleEntries.filter((entry) => entry.id === target);
+      const pdf = createLogbookPdf(target === 'all' ? 'Full student logbook' : `Logbook entry · Week ${selected[0]?.week ?? ''}`, selected.map((entry) => ({
+        week: entry.week, topic: entry.topic, dateStart: entry.dateStart, dateEnd: entry.dateEnd, hours: entry.hours,
+        placementTitle: placementFor(entry.placementId)?.internshipTitle, hostName: placementFor(entry.placementId)?.hostName, supervisorName: placementFor(entry.placementId)?.supervisorName,
+        status: entry.status, theory: entry.theory, tasks: entry.tasks, result: entry.result, challenges: entry.challenges,
+        lessons: entry.lessons, notes: entry.notes, reviewNote: entry.reviewNote, reviewerName: entry.reviewerName, reviewedAt: entry.reviewedAt,
+      })));
+      const url = URL.createObjectURL(pdf);
+      const anchor = document.createElement('a'); anchor.href = url; anchor.download = target === 'all' ? 'internshipnodes-logbook.pdf' : `internshipnodes-logbook-week-${selected[0]?.week ?? 'entry'}.pdf`; anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return;
+    }
     setPrintTarget(target);
     window.setTimeout(() => window.print(), 100);
   }
@@ -119,8 +133,9 @@ export function ConnectedLogbook() {
   const entryForPrint = (entry: Entry) => printTarget === 'all' || printTarget === entry.id;
 
   return <>
-    <PageHeading eyebrow="Practical learning · Uganda" title="Weekly logbook" description={isStudent ? 'Save drafts, record weekly learning, and submit entries to your assigned host supervisor.' : isSupervisor ? 'Review entries only for placements assigned to your supervisor account.' : 'Monitor entries only for placements in your institution; host supervisors retain sign-off authority.'} action={<div className="cluster"><Button variant="secondary" onClick={() => printEntries('all')} disabled={visibleEntries.length === 0}>Print / save full logbook PDF</Button><Tag>{isStudent ? 'Student workspace' : isSupervisor ? 'Supervisor workspace' : 'Coordinator view'}</Tag></div>} />
+    <PageHeading eyebrow="Practical learning · Uganda" title="Weekly logbook" description={isStudent ? 'Save drafts, record weekly learning, and submit entries to your assigned host supervisor.' : isSupervisor ? 'Review entries only for placements assigned to your supervisor account.' : 'Monitor entries only for placements in your institution; host supervisors retain sign-off authority.'} action={<div className="cluster"><Button variant="secondary" onClick={() => printEntries('all')} disabled={visibleEntries.length === 0}>{isStudent && (workspace.entriesMayBeTruncated || workspace.placementsMayBeTruncated) ? 'Download available entries PDF' : isStudent ? 'Download full logbook PDF' : 'Print / save full logbook PDF'}</Button><Tag>{isStudent ? 'Student workspace' : isSupervisor ? 'Supervisor workspace' : 'Coordinator view'}</Tag></div>} />
     {loading && <p className="form-hint" role="status" aria-live="polite">Loading your logbook entries…</p>}{error && <p className="form-alert" role="alert">{error} <Button size="small" onClick={() => void load()}>Try again</Button></p>}{formError && <p className="form-alert" role="alert">{formError}</p>}
+    {isStudent && (workspace.entriesMayBeTruncated || workspace.placementsMayBeTruncated) && <p className="form-hint" role="status">Some older records are outside this workspace's retrieval bound (100 placements, up to 2,000 entries per placement). The PDF includes only entries currently loaded here; it is not a complete logbook if those bounds were reached.</p>}
     <Card className="notice-card"><p className="strong">Private placement records</p><p className="muted small">Students may edit their own draft or returned entries and download their own logbook at any placement stage. Only the assigned host supervisor can sign off. Coordinator access is institution-scoped and read-only for logbook approvals.</p></Card>
     <section className="section grid grid--wide" aria-label="Logbook entries and submission form">
       <div className="stack"><div className="section-heading"><div><h2>{isStudent ? 'Your weekly entries' : 'Entries in your assigned scope'}</h2><p className="muted small">{visibleEntries.length} {visibleEntries.length === 1 ? 'entry' : 'entries'}</p></div></div>
@@ -139,7 +154,7 @@ export function ConnectedLogbook() {
             {isStudent && ['draft', 'returned', 'changesRequested'].includes(entry.status) && <Button size="small" variant="secondary" style={{ marginTop: 10 }} onClick={() => editEntry(entry)}>Edit {entry.status === 'draft' ? 'draft' : 'returned entry'}</Button>}
             {isSupervisor && entry.status === 'pending' && <div className="form-stack section"><label htmlFor={`review-${entry.id}`}>Review comment<textarea id={`review-${entry.id}`} maxLength={1000} rows={3} value={notes[entry.id] ?? ''} onChange={(event) => setNotes({ ...notes, [entry.id]: event.target.value })} /></label><div className="cluster"><Button variant="primary" disabled={pending} onClick={() => void reviewEntry(entry, 'signed')}>Record sign-off</Button><Button variant="secondary" disabled={pending} onClick={() => void reviewEntry(entry, 'returned')}>Request changes</Button></div></div>}
             {isCoordinator && <p className="form-hint">Monitoring only. Coordinator accounts cannot approve or sign this entry.</p>}
-            <div className="cluster logbook-screen-controls" style={{ marginTop: 12 }}><Button size="small" variant="secondary" onClick={() => printEntries(entry.id)}>Print / save entry PDF</Button></div>
+            <div className="cluster logbook-screen-controls" style={{ marginTop: 12 }}><Button size="small" variant="secondary" onClick={() => printEntries(entry.id)}>{isStudent ? 'Download entry PDF' : 'Print / save entry PDF'}</Button></div>
           </Card>;
         }) : <Card><EmptyState title={loading ? 'Loading entries' : 'No logbook entries yet'}>{isStudent ? 'Start a draft or submit a weekly entry for one of your active placements.' : 'Entries will appear when students submit a logbook for a placement in your scope.'}</EmptyState></Card>}
       </div>
