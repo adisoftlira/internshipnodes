@@ -8,6 +8,7 @@ import { FieldPath, FieldValue, FirestoreRest, type DocumentReference, type Docu
 import { canAccessSupportConversation, canSendSupportReply, canTransitionContentReport, canTransitionPlacementChangeRequest, canSupervisorAccessStudentAttachment } from '../_shared/adminHostLogic.ts';
 import { canAccessCoordinatorWorkspace, canReadCoordinatorInstitutionRow, matchesCoordinatorPlacement, normalizeCoordinatorPageSize, selectCoordinatorPage } from '../_shared/coordinatorLogic.ts';
 import { isSitePageKey, SitePageValidationError, sitePageKeys, validateSitePagePayload } from '../_shared/siteContentLogic.ts';
+import { SiteSettingsValidationError, toPublicSiteSettings, validateSiteSettings, type SiteSettingsData } from '../_shared/siteSettings.ts';
 
 const projectId = Deno.env.get('FIREBASE_PROJECT_ID') || 'aditermship';
 const serviceAccountJson = Deno.env.get('FIREBASE_SERVICE_ACCOUNT_JSON') || '';
@@ -646,6 +647,25 @@ const saveSitePage = onCall(async (request) => {
   return { key, page };
 });
 
+function safeExternalUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !value.trim()) return undefined;
+  try { const url = new URL(value.trim()); return ['http:', 'https:'].includes(url.protocol) ? url.toString() : undefined; } catch { return undefined; }
+}
+
+const getPublicSiteSettings = onCall(async (_request) => {
+  const snapshot = await db.collection('siteSettings').doc('public').get();
+  if (!snapshot.exists || snapshot.get('status') !== 'published') return { settings: null };
+  try { return { settings: serializeForHttp(toPublicSiteSettings(validateSiteSettings(snapshot.data()))) }; }
+  catch (cause) { if (cause instanceof SiteSettingsValidationError) return { settings: null }; throw cause; }
+});
+
+const getPublicInstitutions = onCall(async (_request) => {
+  const snapshot = await db.collection('institutions').where('status', '==', 'verified').limit(100).get();
+  const records = snapshot.docs.map((item) => ({ id: item.id, name: asText(item.get('name')), town: asText(item.get('town')), region: asText(item.get('region')), ...(safeExternalUrl(item.get('website')) ? { website: safeExternalUrl(item.get('website')) } : {}) })).filter((item) => item.name && item.town && ['Central', 'Eastern', 'Northern', 'Western'].includes(item.region));
+  records.sort((left, right) => left.name.localeCompare(right.name));
+  return { records };
+});
+
 const getMyDashboard = onCall(async (request) => {
   const auth = requireAuth(request);
   const profile = await db.collection('users').doc(auth.uid).get();
@@ -839,6 +859,30 @@ const deletePublicContent = onCall(async (request) => {
   return { ok: true };
 });
 
+const saveSiteSettings = onCall(async (request) => {
+  const auth = await requireAdmin(request);
+  const input = record(request.data);
+  let validated: SiteSettingsData;
+  try {
+    validated = validateSiteSettings(record(input.data));
+  } catch (cause) {
+    if (cause instanceof SiteSettingsValidationError) throw new HttpsError('invalid-argument', cause.message);
+    throw cause;
+  }
+  const ref = db.collection('siteSettings').doc('public');
+  const prior = await ref.get();
+  const payload = {
+    ...validated,
+    updatedAt: FieldValue.serverTimestamp(),
+    updatedBy: auth.uid,
+    ...(prior.exists ? {} : { createdAt: FieldValue.serverTimestamp(), createdBy: auth.uid }),
+    ...(validated.status === 'published' ? { publishedAt: FieldValue.serverTimestamp(), publishedBy: auth.uid } : {}),
+  };
+  await ref.set(payload, { merge: true });
+  await audit(auth.uid, prior.exists ? 'siteSettings.updated' : 'siteSettings.created', 'siteSettings', ref.id, Object.keys(validated));
+  return { id: ref.id, settings: serializeForHttp(validated) };
+});
+
 const setUserRole = onCall(async (request) => {
   const auth = await requireAdmin(request);
   const input = record(request.data);
@@ -987,6 +1031,8 @@ const saveNetworkRecord = onCall(async (request) => {
   if (!['Central', 'Eastern', 'Northern', 'Western'].includes(region)) throw new HttpsError('invalid-argument', 'Choose a valid Uganda region.');
   const contactEmail = text(data.contactEmail ?? '', 'contactEmail', 254);
   if (contactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) throw new HttpsError('invalid-argument', 'Enter a valid contact email address.');
+  const website = kind === 'institution' ? text(data.website ?? '', 'website', 500) : '';
+  if (website && !safeExternalUrl(website)) throw new HttpsError('invalid-argument', 'Website must be a valid http or https URL.');
   const auditRef = db.collection('auditLogs').doc();
   await db.runTransaction(async (transaction) => {
     const prior = input.id ? await transaction.get(ref) : null;
@@ -996,7 +1042,7 @@ const saveNetworkRecord = onCall(async (request) => {
       ? await transaction.get(db.collection('users').where(affiliationField, '==', id).limit(100))
       : null;
     const payload = {
-      name, town, region, contactEmail, status,
+      name, town, region, contactEmail, status, ...(kind === 'institution' ? { website } : {}),
       updatedAt: FieldValue.serverTimestamp(),
       updatedBy: auth.uid,
       ...(prior?.exists ? {} : { createdAt: FieldValue.serverTimestamp(), createdBy: auth.uid }),
@@ -2108,11 +2154,14 @@ const apiCallableHandlers: Record<string, CallableHandler<any>> = {
   getPublicSitePage,
   getAdminSitePages,
   saveSitePage,
+  getPublicSiteSettings,
+  getPublicInstitutions,
   submitEnquiry,
   submitApplication,
   saveInternship,
   deleteInternship,
   savePublicContent,
+  saveSiteSettings,
   deletePublicContent,
   setUserRole,
   setAdminAccess,
@@ -2215,7 +2264,7 @@ async function countPlacedStudents(): Promise<number> {
   throw new HttpsError('resource-exhausted', 'Placed-student totals are not available right now. Try again later.');
 }
 async function loadAdminDashboard(actor: VerifiedActor) {
-  const [collectionResults, skillsResult, accountsResult, metricPairs, placedStudents] = await Promise.all([
+  const [collectionResults, skillsResult, accountsResult, metricPairs, placedStudents, siteSettingsSnapshot] = await Promise.all([
     Promise.all(adminDashboardCollections.map(async (name) => {
       const snapshot = await db.collection(name).orderBy('createdAt', 'desc').limit(100).get();
       return [name, snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))] as const;
@@ -2224,13 +2273,14 @@ async function loadAdminDashboard(actor: VerifiedActor) {
     getAdminAccounts.run(createInternalRequest(actor, undefined)),
     Promise.all(adminDashboardCollections.map(async (name) => [name, await scanAdminCollectionCounts(name)] as const)),
     countPlacedStudents(),
+    db.collection('siteSettings').doc('public').get(),
   ]);
   const records = Object.fromEntries(collectionResults.map(([name, rows]) => [name, serializeForHttp(rows)]));
   const metrics = Object.fromEntries(metricPairs);
   const studentTotal = metrics.users?.byRole?.student ?? 0;
   if (metrics.users) Object.assign(metrics.users, { students: studentTotal, placedStudents, seekingStudents: Math.max(0, studentTotal - placedStudents) });
   return {
-    data: { ...records, skills: serializeForHttp(skillsResult.records), metrics },
+    data: { ...records, skills: serializeForHttp(skillsResult.records), metrics, siteSettings: siteSettingsSnapshot.exists ? serializeForHttp(siteSettingsSnapshot.data()) : null },
     accounts: serializeForHttp(accountsResult.accounts),
   };
 }
@@ -2322,7 +2372,7 @@ async function queryAdminRecords(input: unknown) {
   const nextCursor = hasMore ? (output.length === pageSizeValue ? String(output.at(-1)?.id ?? lastScanned) : lastScanned) : null;
   return { records: serializeForHttp(output), nextCursor, scanned, bounded: scanned === scanLimit, pageSize: pageSizeValue, filters: { collection, q: term, status, region, from, to } };
 }
-const publicActions = new Set(['getPublicInternshipListings', 'getPublicContent', 'getPublicSitePage', 'submitEnquiry', 'submitContentReport']);
+const publicActions = new Set(['getPublicInternshipListings', 'getPublicContent', 'getPublicSitePage', 'getPublicSiteSettings', 'getPublicInstitutions', 'submitEnquiry', 'submitContentReport']);
 const handleRequest = createAppApiHandler<VerifiedActor>({
   allowedOrigins,
   publicActions,
