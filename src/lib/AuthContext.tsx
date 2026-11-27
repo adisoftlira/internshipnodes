@@ -122,6 +122,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (!session?.access_token) return;
+    const handleFocus = () => {
+      void refreshProfile().catch((cause: unknown) => {
+        setError(cause instanceof Error ? cause.message : 'Your account permissions could not be refreshed.');
+      });
+    };
+    window.addEventListener('focus', handleFocus);
+    return () => window.removeEventListener('focus', handleFocus);
+  }, [refreshProfile, session?.access_token]);
+
+  useEffect(() => {
     const current = ++sequence.current;
     if (!sessionLoaded) return;
     if (!session?.access_token) {
