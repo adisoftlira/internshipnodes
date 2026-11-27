@@ -53,3 +53,45 @@ The operator reports configuring `FIREBASE_SERVICE_ACCOUNT_JSON`, `FIREBASE_PROJ
 3. Confirm/provision the initial active Firestore `platformAdmin` profile and Supabase account link out of band without changing the existing Firebase custom claim.
 4. Use the authorized feature-branch PR path; require the GitHub Actions configuration gate before any future merge-to-main production release, with the Edge API deployed before the frontend.
 5. Run only production smoke tests that do not write protected profile data unless that data change is separately approved.
+
+
+# Dashboard, placement workflow, and digital logbook implementation plan
+
+## Scope and architecture
+
+Implement the attached dashboard and internship-workflow requirements in the current GitHub `main` application, starting from commit `47dcf5d`. Preserve the existing React 19, TypeScript, Vite, Supabase Auth, Supabase Edge Function `app-api`, Firestore REST adapter, and Firebase Hosting/GitHub Actions architecture. Keep registration, login, password recovery, email confirmation, identity linking, and account lifecycle behavior untouched. All new reads and writes go through authenticated Edge Function handlers; browser Firestore access remains denied.
+
+Extend existing pages rather than rebuilding the site: the student `/dashboard` view, `/organization` host workspace, `/logbook`, `/admin`, `/profile`, and `/resources` remain the primary role destinations. Add a small authenticated notification surface in the shared shell and a coordinator dashboard component rendered from the existing dashboard route. Keep the existing visual language, Uganda-focused brand, typography, palette, responsive navigation, cards, tables, and interaction patterns.
+
+## Data and workflow decisions
+
+Use additive, backwards-compatible Firestore records/fields without destructive migrations or touching production data during tests. Add `placementRequests` records distinct from public `internships`, with `kind` (`new` or `change`), host organization and submitter IDs, request fields, status history, administrator notes, and final listing reference. Hosts may submit requests only for their verified linked organisation; they cannot write or publish internship listings. Administrators review, request clarification, approve/reject, and create/publish the final listing through trusted API transactions.
+
+Extend `logbookEntries` additively for draft/edit/resubmit, date ranges, theory, activities, results, challenges/lessons, hours, private attachment metadata, review comments, reviewer UID/time, and explicit status mapping (`draft`, `pending`, `approved`/signed, `changesRequested`). Student ownership and active-placement checks, immutable approved entries, and assigned-host-only sign-off are enforced in server handlers. Use the existing private Supabase Storage configuration with per-user/per-entry paths for optional attachments. Generate individual and complete logbook PDFs from the authorized workspace response, include a print-friendly view and a manual signature area, and never represent typed text as a verified signature.
+
+Create per-user and role-broadcast `notifications` records through the Edge Function for consequential workflow transitions. Use per-user read markers for broadcasts so one account cannot mark a shared notice read for another. Derive weekly logbook reminders from the signed-in student's active placements and recent entries. Add a coordinator-only `coordinatorVisits` collection and institution-scoped workspace/export operations. Use authenticated support enquiries with submitter-owned status/history and administrator responses; retain the existing general and partnership enquiry paths.
+
+Add a coordinator dashboard with institution-scoped student, placement, progress, logbook-hour and visit summaries and CSV export. Add student application withdrawal only while status is still `applied`; decision, slot, assignment, request, logbook, notification, and review transitions remain server-validated and audited. Admin dashboard counts must come from persisted data rather than demonstration figures; return exact server-computed totals separately from bounded management result pages.
+
+## Authorization and compatibility
+
+The Edge Function derives the actor UID and role from the verified Supabase identity and linked active Firestore profile; client role/UID/organization/institution values never grant scope. Every new action checks role, profile status, verified affiliation, record ownership, allowed transition, and relevant placement/application relationship. Sensitive mutations use Firestore transactions and server audit records. Coordinator access is read-only for student/logbook review data except coordinator visit records and exports within the verified institution. Hosts see only their verified organization and assigned placements/students. Students see only their own data. Admins alone publish or modify public listings. Firestore Rules remain deny-all for direct client reads/writes.
+
+## Project structure
+
+- `src/pages/DashboardPage.tsx`, new coordinator dashboard component, `OrganizationDashboardPage.tsx`, `ConnectedLogbook.tsx`, `AdminPage.tsx`, `ProfilePage.tsx`, and `ResourcesPage.tsx`: role-based pages, forms, status/history surfaces, safe exports, loading/empty/error/success states.
+- `src/components/AppShell.tsx` and a new notification component: shared authenticated notification count/inbox and responsive shell navigation.
+- `src/lib/api.ts` and new focused client helpers (including PDF/CSV generation): typed calls, authorized export presentation, and minimal reusable formatting.
+- `supabase/functions/app-api/index.ts`: trusted actions, role scopes, transaction boundaries, safe projections, notification writes, server-side dashboard totals, and audits.
+- `supabase/functions/_shared/firestore.ts`: only narrowly needed query projection/pagination improvements, with adapter tests.
+- `supabase/functions/_shared/workflowLogic.ts` and focused tests: pure validators, state transitions, status labels, and export-safe mapping where useful.
+- `tests/`: unit and handler-boundary regressions; no production account, Firestore, or storage writes during validation.
+- `TODO.md` and this plan: explicit request outcomes, progress and known limits.
+
+## Validation and delivery
+
+Run the available TypeScript diagnostics, `pnpm typecheck`, `pnpm build`, `pnpm check:edge`, `pnpm test:edge`, `pnpm test:auth`, and Firestore Rules tests where the emulator is available; add focused tests for request validation/transition rules, application withdrawal ownership/status, logbook draft/review transitions, role and affiliation scoping, notification read isolation, coordinator institution scope, and exact admin totals/query projection. Do not claim end-to-end production journeys were exercised when they were not. Review mobile-responsive styles, route manifest synchronization, secret exposure, and `git diff --check`. Use the existing feature-branch/PR and GitHub Actions deployment workflow; do not push directly to `main` or make unapproved production database changes. The production deployment is separate from the code change and must be confirmed by its workflow result.
+
+## Design direction
+
+Reuse the existing InternshipNodes Uganda visual system rather than redesigning: clear operational cards and status badges, compact but legible tables, high-contrast primary actions, and restrained green/yellow accents. Keep interactions direct and role-specific, with explicit confirmation for irreversible administrative decisions, plain-language status explanations, readable mobile layouts, and accessible loading/empty/error feedback. No decorative imagery is needed for these internal dashboards.
