@@ -21,15 +21,15 @@ type AdminData = {
   users: Row[]; internships: Row[]; applications: Row[]; placements: Row[];
   logbookEntries: Row[]; events: Row[]; resources: Row[]; faqs: Row[];
   templates: Row[]; enquiries: Row[]; auditLogs: Row[]; organizations: Row[]; institutions: Row[]; placementRequests: Row[]; skills: Row[];
-  metrics: Record<string, { total: number; byStatus: Record<string, number>; byRole: Record<string, number> }>;
+  metrics: Record<string, { total: number; byStatus: Record<string, number>; byRole: Record<string, number>; byRoleStatus?: Record<string, number>; students?: number; placedStudents?: number; seekingStudents?: number; availableSlots?: number }>;
 };
-type Section = 'overview' | 'placementRequests' | 'internships' | 'operations' | 'users' | 'partners' | 'skills' | 'content' | 'enquiries' | 'audit';
+type Section = 'overview' | 'reports' | 'placementRequests' | 'internships' | 'operations' | 'users' | 'partners' | 'skills' | 'content' | 'enquiries' | 'audit';
 type ContentCollection = 'events' | 'resources' | 'faqs' | 'templates';
 type NetworkKind = 'organization' | 'institution';
 const emptyData: AdminData = { users: [], internships: [], applications: [], placements: [], logbookEntries: [], events: [], resources: [], faqs: [], templates: [], enquiries: [], auditLogs: [], organizations: [], institutions: [], placementRequests: [], skills: [], metrics: {} };
 const roleLabels: Record<AccountRole, string> = { student: 'Student', hostSupervisor: 'Host supervisor', universityCoordinator: 'University coordinator', platformAdmin: 'Platform admin' };
 const sections: { id: Section; label: string }[] = [
-  { id: 'overview', label: 'Overview' }, { id: 'placementRequests', label: 'Host requests' }, { id: 'internships', label: 'Internships' },
+  { id: 'overview', label: 'Overview' }, { id: 'reports', label: 'Reports & search' }, { id: 'placementRequests', label: 'Host requests' }, { id: 'internships', label: 'Internships' },
   { id: 'operations', label: 'Applications & progress' }, { id: 'users', label: 'Users' }, { id: 'partners', label: 'Partners & affiliations' }, { id: 'skills', label: 'Skills & endorsements' },
   { id: 'content', label: 'Public content' }, { id: 'enquiries', label: 'Enquiries' }, { id: 'audit', label: 'Audit log' },
 ];
@@ -47,6 +47,7 @@ const contentFields: Record<ContentCollection, { name: string; label: string; mu
   templates: [{ name: 'title', label: 'Template title' }, { name: 'category', label: 'Category' }, { name: 'body', label: 'Template body', multiline: true }],
 };
 
+function csvCell(value: unknown) { let text = value instanceof Date ? value.toISOString() : typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value ?? ''); if (/^[\s]*[=+@\-]/.test(text)) text = `'${text}`; return `"${text.replace(/"/g, '""')}"`; }
 function asString(value: unknown, fallback = '') { return typeof value === 'string' ? value : fallback; }
 function dateLabel(value: unknown) {
   if (!value) return '—';
@@ -83,6 +84,14 @@ export function AdminPage() {
   const [actionErrorText, setActionErrorText] = useState('');
   const [adminAccounts, setAdminAccounts] = useState<AdminAccount[]>([]);
   const [search, setSearch] = useState('');
+  const [reportCollection, setReportCollection] = useState('users');
+  const [reportFilters, setReportFilters] = useState({ q: '', status: '', region: '', from: '', to: '' });
+  const [reportRows, setReportRows] = useState<Row[]>([]);
+  const [reportCursor, setReportCursor] = useState<string | null>(null);
+  const [reportCurrentCursor, setReportCurrentCursor] = useState<string>('');
+  const [reportHistory, setReportHistory] = useState<string[]>([]);
+  const [reportMeta, setReportMeta] = useState({ scanned: 0, bounded: false, pageSize: 25 });
+  const [reportLoading, setReportLoading] = useState(false);
   const [listing, setListing] = useState<Record<string, string> | null>(null);
   const [editingListingId, setEditingListingId] = useState('');
   const [contentCollection, setContentCollection] = useState<ContentCollection>('events');
@@ -227,15 +236,27 @@ export function AdminPage() {
     const newEnquiries = data.metrics.enquiries?.byStatus?.new ?? 0;
     const draftListings = data.metrics.internships?.byStatus?.draft ?? 0;
     const requestQueue = data.metrics.placementRequests?.byStatus?.pending ?? 0;
+    const studentMetric = data.metrics.users;
+    const applicationStatusSummary = Object.entries(appStatuses).map(([status, count]) => `${displayStatus(status)} ${count}`).join(' · ') || 'No applications';
+    const pendingOrganizations = data.metrics.organizations?.byStatus?.pending ?? 0;
+    const pendingInstitutions = data.metrics.institutions?.byStatus?.pending ?? 0;
+    const completedPlacements = data.metrics.placements?.byStatus?.completed ?? 0;
+    const activePlacements = data.metrics.placements?.byStatus?.active ?? 0;
     const pendingRegistrations = data.users.filter((item) => item.status === 'pending' && ['hostSupervisor', 'universityCoordinator'].includes(asString(item.role))).sort((a, b) => dateTimestamp(b.createdAt) - dateTimestamp(a.createdAt));
     return <>
       <div className="admin-metrics">
+        <MetricCard label="Students" value={studentMetric?.students ?? studentMetric?.byRole?.student ?? 0} note="All profiles whose current role is student" />
+        <MetricCard label="Students placed / seeking" value={`${studentMetric?.placedStudents ?? 0} / ${studentMetric?.seekingStudents ?? 0}`} note="Distinct learners with active/completed placement records vs remaining student profiles" />
         <MetricCard label="Registered accounts" value={data.metrics.users?.total ?? 0} note="Exact database total" />
-        <MetricCard label="Published internships" value={data.metrics.internships?.byStatus?.published ?? 0} note={`${draftListings} drafts awaiting publication`} />
+        <MetricCard label="Published listings / open slots" value={`${data.metrics.internships?.byStatus?.published ?? 0} / ${data.metrics.internships?.availableSlots ?? 0}`} note={`${draftListings} drafts; slots reflect the current published listing records`} />
+        <MetricCard label="Host organisations pending review" value={pendingOrganizations} note={`${data.metrics.organizations?.byStatus?.verified ?? 0} verified`} />
+        <MetricCard label="Institutions pending review" value={pendingInstitutions} note={`${data.metrics.institutions?.byStatus?.verified ?? 0} verified`} />
+        <MetricCard label="Applications by status" value={data.metrics.applications?.total ?? 0} note={applicationStatusSummary} />
         <MetricCard label="Applications to review" value={pendingApps} note="Applied, under review, or shortlisted" />
         <MetricCard label="Host placement requests" value={requestQueue} note="Awaiting administrator review" />
         <MetricCard label="Verified hosts" value={data.metrics.organizations?.byStatus?.verified ?? 0} note="Verified organisation records" />
-        <MetricCard label="Pending logbooks" value={pendingLogs} note="Entries awaiting supervisor review" />
+        <MetricCard label="Active / completed placements" value={`${activePlacements} / ${completedPlacements}`} note="Database-wide placement status totals" />
+        <MetricCard label="Logbook review activity" value={data.metrics.logbookEntries?.total ?? 0} note={`${pendingLogs} pending · ${data.metrics.logbookEntries?.byStatus?.returned ?? 0} returned · ${data.metrics.logbookEntries?.byStatus?.signed ?? 0} signed`} />
         <MetricCard label="Registration reviews" value={pendingRegistrations.length} note="Host and university accounts pending" />
         <MetricCard label="Verified institutions" value={data.metrics.institutions?.byStatus?.verified ?? 0} note="Verified institution records" />
         <MetricCard label="Open enquiries" value={newEnquiries} note="Submitted contact and partnership requests" />
@@ -249,7 +270,7 @@ export function AdminPage() {
           <div className="queue-row"><span>Logbook entries</span><strong>{pendingLogs}</strong></div>
           <div className="queue-row"><span>New enquiries</span><strong>{newEnquiries}</strong></div>
           <div className="queue-row"><span>Draft internship listings</span><strong>{draftListings}</strong></div>
-          <p className="form-hint">Headline counts are calculated across the database. Tables show the latest 100 records and may need narrower searches as the platform grows.</p>
+          <p className="form-hint">Counts are calculated across Firestore; student placement totals are distinct students with active or completed placement records. Use Reports & search for bounded server-side filters, older page results, and page-scoped CSV exports.</p>
         </Card>
         <Card className="stack">
           <div className="cluster cluster--between"><h2>Recent admin activity</h2><Button size="small" variant="quiet" onClick={() => setSection('audit')}>Open audit log</Button></div>
@@ -349,12 +370,48 @@ export function AdminPage() {
     return <section className="stack"><div><h2>Contact and partnership enquiries</h2><p className="muted small">Submitted contact details are visible only to authorized administrators.</p></div><Card>{data.enquiries.length ? <div className="table-wrap"><table><thead><tr><th>Enquiry</th><th>Contact</th><th>Message</th><th>Status</th><th>Update</th></tr></thead><tbody>{data.enquiries.map((item) => <tr key={item.id}><td><strong>{displayStatus(item.kind)}</strong><br /><span className="muted small">{dateLabel(item.createdAt)}</span></td><td>{asString(item.name, asString(item.contactName))}<br /><a href={`mailto:${asString(item.email)}`}>{asString(item.email)}</a>{typeof item.institution === 'string' && <><br />{asString(item.institution)} · {asString(item.town)}</>}</td><td>{asString(item.message, asString(item.interest))}</td><td><Tag tone={item.status === 'resolved' ? 'success' : 'warning'}>{displayStatus(item.status)}</Tag></td><td><select aria-label={`Update enquiry ${item.id}`} value={asString(item.status, 'new')} onChange={(event) => void runCallable('resolveEnquiry', { id: item.id, status: event.target.value }, 'Enquiry status updated.')}><option value="new">New</option><option value="inProgress">In progress</option><option value="resolved">Resolved</option></select></td></tr>)}</tbody></table></div> : <EmptyState title="No enquiries received">Submitted contact and partnership requests will appear here.</EmptyState>}</Card></section>;
   }
 
+  async function loadAdminReport(cursor?: string) {
+    if (!verified) return;
+    setReportLoading(true);
+    setLoadError('');
+    try {
+      const result = await callAdminApi<{ records: Row[]; nextCursor: string | null; scanned: number; bounded: boolean; pageSize: number }>('adminQueryRecords', {
+        collection: reportCollection, ...reportFilters, ...(cursor ? { cursor } : {}), pageSize: 25,
+      });
+      setReportRows(result.records);
+      setReportCurrentCursor(cursor || '');
+      setReportCursor(result.nextCursor);
+      setReportMeta({ scanned: result.scanned, bounded: result.bounded, pageSize: result.pageSize });
+    } catch (cause) { setActionErrorText(actionError(cause)); }
+    finally { setReportLoading(false); }
+  }
+  function exportReportCsv() {
+    if (!reportRows.length) return;
+    const fields = Array.from(new Set(reportRows.flatMap((row) => Object.keys(row).filter((key) => !/cv|document|private|storage|token/i.test(key)))));
+    const csv = [fields.map(csvCell).join(','), ...reportRows.map((row) => fields.map((key) => csvCell(row[key])).join(','))].join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url; anchor.download = `internshipnodes-${reportCollection}-page.csv`; anchor.click();
+    URL.revokeObjectURL(url);
+  }
+  function renderReports() {
+    return <section className="stack"><div><h2>Platform reports and record search</h2><p className="muted small">Search and filter records on the server by date, status and region. Results are ordered newest-first, paged in groups of 25, and CSV export contains only the visible page. Search scans at most 500 matching-filter records per request; use Next to continue into older records.</p></div>
+      <Card className="stack"><div className="form-row"><label>Record type<select value={reportCollection} onChange={(event) => { setReportCollection(event.target.value); setReportRows([]); setReportCursor(null); setReportHistory([]); }}><option value="users">Students and accounts</option><option value="organizations">Host organisations</option><option value="institutions">Institutions</option><option value="placementRequests">Placement requests</option><option value="internships">Listings</option><option value="applications">Applications</option><option value="placements">Placements</option><option value="logbookEntries">Logbook entries</option><option value="enquiries">Enquiries</option><option value="auditLogs">Audit records</option></select></label><label>Search<input value={reportFilters.q} maxLength={120} onChange={(event) => setReportFilters({ ...reportFilters, q: event.target.value })} placeholder="Name, location, title, or ID" /></label></div>
+        <div className="form-row"><label>Status<input value={reportFilters.status} maxLength={40} onChange={(event) => setReportFilters({ ...reportFilters, status: event.target.value })} placeholder="Any status" /></label><label>Region<select value={reportFilters.region} onChange={(event) => setReportFilters({ ...reportFilters, region: event.target.value })}><option value="">All regions</option>{['Central', 'Eastern', 'Northern', 'Western'].map((region) => <option key={region}>{region}</option>)}</select></label></div>
+        <div className="form-row"><label>Created from<input type="date" value={reportFilters.from} onChange={(event) => setReportFilters({ ...reportFilters, from: event.target.value ? `${event.target.value}T00:00:00.000Z` : '' })} /></label><label>Created through<input type="date" value={reportFilters.to.slice(0, 10)} onChange={(event) => setReportFilters({ ...reportFilters, to: event.target.value ? `${event.target.value}T23:59:59.999Z` : '' })} /></label></div>
+        <div className="cluster"><Button variant="primary" disabled={reportLoading} onClick={() => { setReportHistory([]); void loadAdminReport(); }}>{reportLoading ? 'Searching…' : 'Run report'}</Button><Button variant="secondary" disabled={!reportRows.length} onClick={exportReportCsv}>Export visible page (CSV)</Button></div>
+      </Card>
+      {(reportRows.length > 0 || reportCursor) && <Card><p className="form-hint">{reportRows.length} records shown · {reportMeta.scanned} scanned on the server{reportMeta.bounded ? ' · scan cap reached; refine filters or continue by cursor' : ''}. Export scope: this page only.</p><div className="table-wrap"><table><thead><tr><th>Record</th><th>Status / role</th><th>Region</th><th>Created</th><th>ID</th></tr></thead><tbody>{reportRows.map((row) => <tr key={row.id}><td><strong>{asString(row.displayName, asString(row.name, asString(row.title, asString(row.internshipTitle, asString(row.topic, asString(row.action, asString(row.email, row.id)))))))}</strong></td><td>{displayStatus(row.status ?? row.role ?? row.kind ?? '—')}</td><td>{asString(row.region, '—')}</td><td>{dateLabel(row.createdAt)}</td><td>{row.id}</td></tr>)}</tbody></table></div><div className="cluster" style={{ marginTop: 12 }}><Button size="small" variant="secondary" disabled={!reportHistory.length || reportLoading} onClick={() => { const previous = reportHistory.at(-1); setReportHistory((history) => history.slice(0, -1)); void loadAdminReport(previous || undefined); }}>Previous page</Button><Button size="small" variant="secondary" disabled={!reportCursor || reportLoading} onClick={() => { const currentCursor = reportCursor; if (currentCursor) setReportHistory((history) => [...history, reportCurrentCursor]); void loadAdminReport(currentCursor || undefined); }}>Next page</Button></div></Card>}
+      {!reportRows.length && !reportCursor && !reportLoading && <EmptyState title="No report results">Run a report to search records with server-side filters. Exports are bounded to a visible page and omit private document/storage fields.</EmptyState>}
+    </section>;
+  }
   function renderAudit() {
     const sorted = data.auditLogs.slice().sort((a, b) => dateTimestamp(b.createdAt) - dateTimestamp(a.createdAt));
     return <section className="stack"><div><h2>Administrative audit log</h2><p className="muted small">History entries cannot be edited or deleted. They show who made each change and when, without including private document contents.</p></div><Card>{sorted.length ? <div className="table-wrap"><table><thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Fields</th></tr></thead><tbody>{sorted.map((item) => <tr key={item.id}><td>{dateLabel(item.createdAt)}</td><td>{asString(item.actorUid, 'Operator bootstrap')}<br /><span className="muted small">{asString(item.actorType)}</span></td><td>{asString(item.action)}</td><td>{asString(item.targetType)} / {asString(item.targetId)}</td><td>{Array.isArray(item.changedFields) ? item.changedFields.join(', ') : '—'}</td></tr>)}</tbody></table></div> : <EmptyState title="Audit log is empty">Important admin changes will be recorded here.</EmptyState>}</Card></section>;
   }
 
-  const sectionContent: Record<Section, () => React.ReactNode> = { overview: renderOverview, placementRequests: renderPlacementRequests, internships: renderInternships, operations: renderOperations, users: renderUsers, partners: renderPartners, skills: renderSkills, content: renderContent, enquiries: renderEnquiries, audit: renderAudit };
+  const sectionContent: Record<Section, () => React.ReactNode> = { overview: renderOverview, reports: renderReports, placementRequests: renderPlacementRequests, internships: renderInternships, operations: renderOperations, users: renderUsers, partners: renderPartners, skills: renderSkills, content: renderContent, enquiries: renderEnquiries, audit: renderAudit };
   return <>
     <PageHeading eyebrow="Platform administration · Uganda" title="Admin dashboard" description={`Signed in as ${verifiedAdmin?.email || user?.email || 'authorized administrator'}. Manage publishing and platform workflows from one protected workspace.`} action={<Button size="small" variant="secondary" onClick={() => void reload()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh data'}</Button>} />
     <div className="admin-security-banner"><span className="admin-security-dot" aria-hidden="true" /><p><strong>Admin controls</strong><span>Only authorized administrators can change accounts and listings.</span></p></div>

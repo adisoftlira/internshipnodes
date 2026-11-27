@@ -1692,6 +1692,8 @@ async function scanAdminCollectionCounts(name: (typeof adminDashboardCollections
   let total = 0;
   const byStatus: Record<string, number> = {};
   const byRole: Record<string, number> = {};
+  const byRoleStatus: Record<string, number> = {};
+  let availableSlots = 0;
   for (let page = 0; page < 10000; page += 1) {
     let query = db.collection(name).limit(500);
     if (cursor) query = query.startAfter(cursor);
@@ -1701,16 +1703,32 @@ async function scanAdminCollectionCounts(name: (typeof adminDashboardCollections
       const status = item.get('status');
       if (typeof status === 'string') byStatus[status] = (byStatus[status] ?? 0) + 1;
       const role = item.get('role');
-      if (typeof role === 'string') byRole[role] = (byRole[role] ?? 0) + 1;
+      if (typeof role === 'string') { byRole[role] = (byRole[role] ?? 0) + 1; if (typeof status === 'string') { const key = `${role}:${status}`; byRoleStatus[key] = (byRoleStatus[key] ?? 0) + 1; } }
+      if (name === 'internships' && status === 'published') { const slots = Number(item.get('slots') ?? 0); if (Number.isInteger(slots) && slots > 0) availableSlots += slots; }
     }
-    if (snapshot.size < 500) return { total, byStatus, byRole };
+    if (snapshot.size < 500) return { total, byStatus, byRole, byRoleStatus, ...(name === 'internships' ? { availableSlots } : {}) };
     cursor = snapshot.docs[snapshot.docs.length - 1];
   }
   throw new HttpsError('resource-exhausted', `Exact totals for ${name} are not available right now. Try again later.`);
 }
 
+async function countPlacedStudents(): Promise<number> {
+  let cursor: DocumentSnapshot | undefined;
+  const studentUids = new Set<string>();
+  for (let page = 0; page < 10000; page += 1) {
+    let query = db.collection('placements').limit(500);
+    if (cursor) query = query.startAfter(cursor);
+    const snapshot = await query.get();
+    for (const placement of snapshot.docs) {
+      if (['active', 'completed'].includes(String(placement.get('status') ?? '')) && typeof placement.get('studentUid') === 'string') studentUids.add(String(placement.get('studentUid')));
+    }
+    if (snapshot.size < 500) return studentUids.size;
+    cursor = snapshot.docs[snapshot.docs.length - 1];
+  }
+  throw new HttpsError('resource-exhausted', 'Placed-student totals are not available right now. Try again later.');
+}
 async function loadAdminDashboard(actor: VerifiedActor) {
-  const [collectionResults, skillsResult, accountsResult, metricPairs] = await Promise.all([
+  const [collectionResults, skillsResult, accountsResult, metricPairs, placedStudents] = await Promise.all([
     Promise.all(adminDashboardCollections.map(async (name) => {
       const snapshot = await db.collection(name).orderBy('createdAt', 'desc').limit(100).get();
       return [name, snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))] as const;
@@ -1718,14 +1736,102 @@ async function loadAdminDashboard(actor: VerifiedActor) {
     getAdminSkillWorkspace.run(createInternalRequest(actor, undefined)),
     getAdminAccounts.run(createInternalRequest(actor, undefined)),
     Promise.all(adminDashboardCollections.map(async (name) => [name, await scanAdminCollectionCounts(name)] as const)),
+    countPlacedStudents(),
   ]);
   const records = Object.fromEntries(collectionResults.map(([name, rows]) => [name, serializeForHttp(rows)]));
+  const metrics = Object.fromEntries(metricPairs);
+  const studentTotal = metrics.users?.byRole?.student ?? 0;
+  if (metrics.users) Object.assign(metrics.users, { students: studentTotal, placedStudents, seekingStudents: Math.max(0, studentTotal - placedStudents) });
   return {
-    data: { ...records, skills: serializeForHttp(skillsResult.records), metrics: Object.fromEntries(metricPairs) },
+    data: { ...records, skills: serializeForHttp(skillsResult.records), metrics },
     accounts: serializeForHttp(accountsResult.accounts),
   };
 }
 
+const adminSearchCollections = new Set([
+  'users', 'organizations', 'institutions', 'placementRequests', 'internships', 'applications',
+  'placements', 'logbookEntries', 'enquiries', 'auditLogs', 'notifications',
+]);
+const adminSearchFields: Record<string, string[]> = {
+  users: ['displayName', 'email', 'role', 'status', 'region', 'town'],
+  organizations: ['name', 'town', 'region', 'status', 'contactEmail'],
+  institutions: ['name', 'town', 'region', 'status', 'contactEmail'],
+  placementRequests: ['organizationName', 'titleOrField', 'town', 'region', 'status'],
+  internships: ['title', 'host', 'town', 'region', 'status'],
+  applications: ['studentName', 'internshipTitle', 'status'],
+  placements: ['studentName', 'internshipTitle', 'status'],
+  logbookEntries: ['studentUid', 'topic', 'status'],
+  enquiries: ['name', 'email', 'kind', 'status', 'town', 'region'],
+  auditLogs: ['actorUid', 'action', 'targetType', 'targetId'],
+  notifications: ['recipientUid', 'title', 'type'],
+};
+function adminFilterText(input: Record<string, unknown>, key: string, maximum: number): string {
+  const value = input[key];
+  if (value === undefined || value === '') return '';
+  if (typeof value !== 'string' || value.length > maximum || /[\u0000-\u001f]/.test(value)) throw new HttpsError('invalid-argument', `${key} is invalid.`);
+  return value.trim();
+}
+async function queryAdminRecords(input: unknown) {
+  const filters = record(input);
+  const collection = adminFilterText(filters, 'collection', 40);
+  if (!adminSearchCollections.has(collection)) throw new HttpsError('invalid-argument', 'This admin record type is not searchable.');
+  const term = adminFilterText(filters, 'q', 120).toLocaleLowerCase();
+  const status = adminFilterText(filters, 'status', 40);
+  const region = adminFilterText(filters, 'region', 40);
+  const from = adminFilterText(filters, 'from', 30);
+  const to = adminFilterText(filters, 'to', 30);
+  const cursor = adminFilterText(filters, 'cursor', 128);
+  if (cursor && !/^[A-Za-z0-9_-]{1,128}$/.test(cursor)) throw new HttpsError('invalid-argument', 'The page cursor has an invalid format.');
+  const pageSizeValue = Number(filters.pageSize ?? 25);
+  if (!Number.isInteger(pageSizeValue) || pageSizeValue < 1 || pageSizeValue > 50) throw new HttpsError('invalid-argument', 'Page size must be from 1 to 50.');
+  const date = (value: string, field: string) => {
+    if (!value) return null;
+    const result = new Date(value);
+    if (Number.isNaN(result.getTime())) throw new HttpsError('invalid-argument', `${field} must be a valid date.`);
+    return result;
+  };
+  const fromDate = date(from, 'from');
+  const toDate = date(to, 'to');
+  if (fromDate && toDate && fromDate > toDate) throw new HttpsError('invalid-argument', 'The start date must be before the end date.');
+  let query = db.collection(collection).orderBy('createdAt', 'desc');
+  if (cursor) {
+    const cursorSnapshot = await db.collection(collection).doc(cursor).get();
+    if (!cursorSnapshot.exists) throw new HttpsError('invalid-argument', 'The page cursor is no longer available; restart the search.');
+    query = query.startAfter(cursorSnapshot);
+  }
+  const output: Record<string, unknown>[] = [];
+  let lastScanned = '';
+  let scanned = 0;
+  const scanLimit = 500;
+  while (output.length < pageSizeValue && scanned < scanLimit) {
+    const batchSize = Math.min(100, scanLimit - scanned, Math.max(pageSizeValue, 25));
+    let pageQuery = query.limit(batchSize);
+    if (lastScanned) {
+      const nextSnapshot = await db.collection(collection).doc(lastScanned).get();
+      if (!nextSnapshot.exists) break;
+      pageQuery = query.startAfter(nextSnapshot).limit(batchSize);
+    }
+    const snapshot = await pageQuery.get();
+    if (!snapshot.size) break;
+    scanned += snapshot.size;
+    for (const document of snapshot.docs) {
+      lastScanned = document.id;
+      const data = document.data() ?? {};
+      const searchable = [document.id, ...adminSearchFields[collection].map((field) => String(data[field] ?? ''))].join(' ').toLocaleLowerCase();
+      const createdAt = data.createdAt instanceof Date ? data.createdAt : new Date(String(data.createdAt ?? ''));
+      const matchesStatus = !status || String(data.status ?? '') === status;
+      const matchesRegion = !region || String(data.region ?? '') === region;
+      const matchesFrom = !fromDate || (!Number.isNaN(createdAt.getTime()) && createdAt >= fromDate);
+      const matchesTo = !toDate || (!Number.isNaN(createdAt.getTime()) && createdAt <= toDate);
+      if (matchesStatus && matchesRegion && matchesFrom && matchesTo && (!term || searchable.includes(term))) output.push({ id: document.id, ...data });
+      if (output.length === pageSizeValue) break;
+    }
+    if (snapshot.size < batchSize) break;
+  }
+  const hasMore = output.length === pageSizeValue || scanned === scanLimit;
+  const nextCursor = hasMore ? (output.length === pageSizeValue ? String(output.at(-1)?.id ?? lastScanned) : lastScanned) : null;
+  return { records: serializeForHttp(output), nextCursor, scanned, bounded: scanned === scanLimit, pageSize: pageSizeValue, filters: { collection, q: term, status, region, from, to } };
+}
 const publicActions = new Set(['getPublicInternshipListings', 'getPublicContent', 'submitEnquiry']);
 const handleRequest = createAppApiHandler<VerifiedActor>({
   allowedOrigins,
@@ -1740,6 +1846,10 @@ const handleRequest = createAppApiHandler<VerifiedActor>({
     if (action === 'dashboard') {
       if (!actor || actor.role !== 'platformAdmin' || actor.status !== 'active') throw new HttpsError('permission-denied', 'An active platform administrator is required.');
       return loadAdminDashboard(actor);
+    }
+    if (action === 'adminQueryRecords') {
+      if (!actor || actor.role !== 'platformAdmin' || actor.status !== 'active') throw new HttpsError('permission-denied', 'An active platform administrator is required.');
+      return queryAdminRecords(payload);
     }
     const handler = apiCallableHandlers[action];
     if (!handler) throw new HttpsError('invalid-argument', 'This application API action is not available.');
