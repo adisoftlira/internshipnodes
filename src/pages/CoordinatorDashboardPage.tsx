@@ -3,20 +3,59 @@ import { Link } from 'react-router-dom';
 import { Button, Card, EmptyState, MetricCard, PageHeading, Tag, useToast } from '../components/ui';
 import { useAuth } from '../lib/AuthContext';
 import { callApi } from '../lib/api';
+import { canOpenCoordinatorDashboard, coordinatorReportCoverage } from '../../supabase/functions/_shared/coordinatorLogic';
 
-type StudentPlacement = { id: string; studentUid: string; studentName: string; course: string; studyYear: string; status: string; internshipTitle: string; organizationId: string; supervisorUid: string; startDate: string | null; endDate: string | null; logbookEntries: number; signedEntries: number; pendingEntries: number; totalHours: number; lastLogbookAt: string | null; overdue: boolean; skills: { id: string; name: string; practicePercent: number }[] };
-type Visit = { id: string; placementId: string; studentUid: string; visitAt: string | null; purpose: string; notes: string; status: string; createdAt: string | null };
-type Workspace = { institution: { id: string; name: string; town: string; region: string; contactEmail: string; status: string }; placements: StudentPlacement[]; visits: Visit[]; limits?: { placements: number; visits: number; logbookEntriesPerPlacement: number; skillsPerStudent: number } };
-
-function dateLabel(value: string | null) { if (!value) return '—'; const date = new Date(value); return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat('en-UG', { dateStyle: 'medium', timeStyle: 'short' }).format(date); }
+type CoordinatorFilters = { status: string; course: string; overdue: 'any' | 'yes' | 'no' | 'unknown'; from: string; to: string };
+type Endorsement = { id?: string; supervisorUid: string; note: string; createdAt: string | null };
+type EndorsementPage = { items: Endorsement[]; cursor: string | null; hasMore: boolean };
+type Skill = { id: string; name: string; practicePercent: number; endorsementCount: number; endorsements: Endorsement[]; mayBeTruncated?: boolean; endorsementsMayBeTruncated?: boolean };
+type StudentPlacement = {
+  id: string; studentUid: string; studentName: string; course: string; studyYear: string; status: string;
+  internshipTitle: string; organizationId: string; organizationName: string; supervisorUid: string;
+  startDate: string | null; endDate: string | null; logbookEntries: number;
+  logbookStatusCounts: Record<string, number>; uniqueWeeksByStatus: Record<string, number>;
+  totalHours: number; latestEntry: { id: string; topic: string; week: number | string | null; status: string; submittedAt: string | null } | null;
+  lastLogbookAt: string | null; overdue: boolean; overdueState: 'overdue' | 'current' | 'unknown'; overdueDays: number | null; logbookSummaryComplete: boolean;
+  logbookSummaryLimit: number; skills: Skill[]; skillsMayBeTruncated: boolean; skillsSummaryLimit: number;
+};
+type Workspace = {
+  institution: { id: string; name: string; town: string; region: string; contactEmail: string; status: string };
+  placements: StudentPlacement[]; nextCursor: string | null; hasMore: boolean; scanned: number;
+  filters: CoordinatorFilters;
+  limits: { placementPageSize: number; placementScanSize: number; logbookSummaryEntries: number; skillsSummary: number; endorsementsPerSkill: number };
+};
+type Visit = { id: string; placementId: string; studentUid: string; studentName: string; course: string; internshipTitle: string; visitAt: string | null; purpose: string; notes: string; status: string; createdAt: string | null };
+type VisitPage = { visits: Visit[]; nextCursor: string | null; hasMore: boolean; scanned: number; limit: number };
+type DetailPage = {
+  logbooks: { id: string; week: number | string | null; hours: number; status: string; topic: string; submittedAt: string | null }[];
+  nextLogbookCursor: string | null; hasMoreLogbooks: boolean;
+  skills: Skill[]; nextSkillCursor: string | null; hasMoreSkills: boolean;
+  limits: { logbooksPerPage: number; skillsPerPage: number; endorsementsPerSkill: number };
+};
+type PlacementDetail = DetailPage & { logbookCursor: string | null; skillCursor: string | null; logbooksLoaded: number; skillsLoaded: number };
+const emptyFilters: CoordinatorFilters = { status: '', course: '', overdue: 'any', from: '', to: '' };
+function dateLabel(value: string | null | undefined) { if (!value) return '—'; const date = new Date(value); return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat('en-UG', { dateStyle: 'medium', timeStyle: 'short' }).format(date); }
+function dayLabel(value: string | null | undefined) { if (!value) return '—'; const date = new Date(value); return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat('en-UG', { dateStyle: 'medium' }).format(date); }
 function statusLabel(value: string) { return value.replace(/([A-Z])/g, ' $1').replace(/^./, (letter) => letter.toUpperCase()); }
 function csvCell(value: unknown) { return `"${String(value ?? '').replaceAll('"', '""')}"`; }
+function filterDescription(filters: CoordinatorFilters) {
+  return [filters.status ? `status: ${statusLabel(filters.status)}` : 'status: all', filters.course ? `course contains: ${filters.course}` : 'course: all', `overdue: ${filters.overdue === 'any' ? 'all' : filters.overdue === 'unknown' ? 'summary incomplete' : filters.overdue}`, filters.from || filters.to ? `placement overlap: ${filters.from || 'any'} through ${filters.to || 'any'}` : 'placement dates: all'].join(' · ');
+}
 
 export function CoordinatorDashboardPage() {
   const { user, profile, loading: authLoading } = useAuth();
   const toast = useToast();
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [visitPage, setVisitPage] = useState<VisitPage | null>(null);
+  const [details, setDetails] = useState<Record<string, PlacementDetail>>({});
+  const [endorsementPages, setEndorsementPages] = useState<Record<string, EndorsementPage>>({});
+  const [endorsementLoading, setEndorsementLoading] = useState<Record<string, boolean>>({});
+  const [draftFilters, setDraftFilters] = useState<CoordinatorFilters>(emptyFilters);
+  const [filters, setFilters] = useState<CoordinatorFilters>(emptyFilters);
   const [loading, setLoading] = useState(false);
+  const [moreLoading, setMoreLoading] = useState(false);
+  const [visitsLoading, setVisitsLoading] = useState(false);
+  const [detailLoading, setDetailLoading] = useState<Record<string, boolean>>({});
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [purpose, setPurpose] = useState('');
@@ -25,34 +64,121 @@ export function CoordinatorDashboardPage() {
   const [visitNotes, setVisitNotes] = useState('');
   const [visitStatus, setVisitStatus] = useState('planned');
 
-  const load = useCallback(async () => {
+  const loadWorkspacePage = useCallback(async (cursor?: string, append = false) => {
     if (!user) return;
-    setLoading(true); setError('');
-    try { setWorkspace(await callApi<Workspace>('getMyCoordinatorWorkspace')); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : 'Coordinator records could not be loaded.'); }
-    finally { setLoading(false); }
+    if (append) setMoreLoading(true); else { setLoading(true); setError(''); }
+    try {
+      const page = await callApi<Workspace>('getMyCoordinatorWorkspace', { filters, pageSize: 20, ...(cursor ? { cursor } : {}) });
+      setWorkspace((current) => append && current ? {
+        ...page,
+        placements: [...current.placements, ...page.placements.filter((row) => !current.placements.some((prior) => prior.id === row.id))],
+        scanned: current.scanned + page.scanned,
+      } : page);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Coordinator records could not be loaded.'); }
+    finally { setLoading(false); setMoreLoading(false); }
+  }, [filters, user]);
+
+  const loadVisitPage = useCallback(async (cursor?: string, append = false) => {
+    if (!user) return;
+    setVisitsLoading(true);
+    try {
+      const page = await callApi<VisitPage>('getMyCoordinatorVisits', cursor ? { cursor } : {});
+      setVisitPage((current) => append && current ? { ...page, visits: [...current.visits, ...page.visits.filter((row) => !current.visits.some((prior) => prior.id === row.id))], scanned: current.scanned + page.scanned } : page);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Institution visit history could not be loaded.'); }
+    finally { setVisitsLoading(false); }
   }, [user]);
-  useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    if (!canOpenCoordinatorDashboard(Boolean(user), profile)) return;
+    setWorkspace(null); setVisitPage(null); setDetails({}); setEndorsementPages({});
+    void loadWorkspacePage();
+    void loadVisitPage();
+  }, [loadWorkspacePage, loadVisitPage, profile, user]);
+
+  async function loadPlacementDetails(placementId: string, append = false) {
+    if (!user || detailLoading[placementId]) return;
+    setDetailLoading((current) => ({ ...current, [placementId]: true }));
+    try {
+      const current = details[placementId];
+      const includeLogbooks = !append || Boolean(current?.logbookCursor);
+      const includeSkills = !append || Boolean(current?.skillCursor);
+      const page = await callApi<DetailPage>('getMyCoordinatorPlacementDetails', {
+        placementId, includeLogbooks, includeSkills,
+        ...(append && current?.logbookCursor ? { logbookCursor: current.logbookCursor } : {}),
+        ...(append && current?.skillCursor ? { skillCursor: current.skillCursor } : {}),
+      });
+      setDetails((items) => {
+        const previous = items[placementId];
+        return { ...items, [placementId]: {
+          ...page,
+          logbooks: append && previous ? [...previous.logbooks, ...page.logbooks] : page.logbooks,
+          skills: append && previous ? [...previous.skills, ...page.skills.filter((skill) => !previous.skills.some((item) => item.id === skill.id))] : page.skills,
+          logbookCursor: page.nextLogbookCursor,
+          skillCursor: page.nextSkillCursor,
+          logbooksLoaded: (append && previous ? previous.logbooksLoaded : 0) + page.logbooks.length,
+          skillsLoaded: (append && previous ? previous.skillsLoaded : 0) + page.skills.length,
+        } };
+      });
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Placement detail could not be loaded.'); }
+    finally { setDetailLoading((current) => ({ ...current, [placementId]: false })); }
+  }
+
+  async function loadEndorsements(placementId: string, skillId: string, initial: Endorsement[] = []) {
+    const key = `${placementId}:${skillId}`; const current = endorsementPages[key];
+    if (!user || endorsementLoading[key] || (current && !current.hasMore)) return;
+    setEndorsementLoading((state) => ({ ...state, [key]: true }));
+    try {
+      const page = await callApi<{ endorsements: Endorsement[]; nextCursor: string | null; hasMore: boolean }>('getMyCoordinatorSkillEndorsements', { placementId, skillId, ...(current?.cursor ? { cursor: current.cursor } : {}) });
+      setEndorsementPages((state) => {
+        const previous = state[key]; const items = [...(previous?.items ?? [])];
+        for (const endorsement of initial) if (!items.some((item) => item.id && item.id === endorsement.id)) items.push(endorsement);
+        for (const endorsement of page.endorsements) if (!items.some((item) => item.id && item.id === endorsement.id)) items.push(endorsement);
+        return { ...state, [key]: { items, cursor: page.nextCursor, hasMore: page.hasMore } };
+      });
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Skill endorsements could not be loaded.'); }
+    finally { setEndorsementLoading((state) => ({ ...state, [key]: false })); }
+  }
 
   async function saveVisit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setPending(true); setError('');
     try {
       await callApi('saveCoordinatorVisit', { placementId: visitPlacementId, visitAt: new Date(visitAt).toISOString(), purpose, notes: visitNotes, status: visitStatus });
-      setPurpose(''); setVisitAt(''); setVisitNotes(''); setVisitStatus('planned'); toast('Institution visit saved.'); await load();
+      setPurpose(''); setVisitAt(''); setVisitNotes(''); setVisitStatus('planned'); toast('Institution visit saved.'); await loadVisitPage();
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'The visit record could not be saved.'); }
     finally { setPending(false); }
   }
 
+  function applyFilters(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setWorkspace(null); setDetails({}); setFilters({ ...draftFilters, course: draftFilters.course.trim() });
+  }
+  function resetFilters() { setWorkspace(null); setDetails({}); setDraftFilters(emptyFilters); setFilters(emptyFilters); }
+
+  const placements = workspace?.placements ?? [];
+  const overdueCount = placements.filter((item) => item.overdue).length;
+  const pendingLogs = placements.reduce((total, item) => total + (item.logbookStatusCounts.pending ?? 0), 0);
+  const hours = placements.reduce((total, item) => total + item.totalHours, 0);
+  const visiblePlacementIds = new Set(placements.map((item) => item.id));
+  const visibleVisits = (visitPage?.visits ?? []).filter((visit) => visiblePlacementIds.has(visit.placementId));
+  const hasMore = workspace?.hasMore ?? false;
+  const coverage = workspace ? coordinatorReportCoverage({ institutionName: workspace.institution.name, filters, loaded: placements.length, scanned: workspace.scanned, hasMore, logbookLimit: workspace.limits.logbookSummaryEntries, skillLimit: workspace.limits.skillsSummary, endorsementLimit: workspace.limits.endorsementsPerSkill, visitLoaded: visibleVisits.length, visitHasMore: visitPage?.hasMore ?? false }) : 'Loading institution-scoped report coverage…';
+
   function exportCsv() {
-    if (!workspace) return;
-    const headers = ['Student', 'Course', 'Study year', 'Placement', 'Placement status', 'Logbook entries', 'Signed entries', 'Pending entries', 'Hours recorded', 'Last logbook entry', 'Overdue', 'Skills', 'Institution visits loaded', 'Visit history loaded'];
-    const rows = workspace.placements.map((item) => {
-      const visits = workspace.visits.filter((visit) => visit.placementId === item.id);
-      return [item.studentName, item.course, item.studyYear, item.internshipTitle, item.status, item.logbookEntries, item.signedEntries, item.pendingEntries, item.totalHours, item.lastLogbookAt ?? '', item.overdue ? 'Yes' : 'No', item.skills.map((skill) => `${skill.name} (${skill.practicePercent}%)`).join('; '), visits.length, visits.map((visit) => `${dateLabel(visit.visitAt)} · ${statusLabel(visit.status)} · ${visit.purpose}`).join('; ')];
+    if (!workspace || placements.length === 0) return;
+    const headers = ['Student', 'Student ID', 'Course / programme', 'Study year', 'Placement', 'Host organisation', 'Placement status', 'Placement start', 'Placement end', 'Logbook entries counted (loaded summary)', 'Logbook summary complete', 'Draft entries', 'Pending entries', 'Returned entries', 'Signed entries', 'Other statuses', 'Unique draft weeks', 'Unique pending weeks', 'Unique returned weeks', 'Unique signed weeks', 'Hours in loaded summary', 'Latest entry topic', 'Latest entry status', 'Latest entry date', 'Overdue', 'Days overdue', 'Skills shown', 'Skill endorsements shown', 'Visit records loaded for this placement', 'Visit history shown'];
+    const rows = placements.map((item) => {
+      const visits = visibleVisits.filter((visit) => visit.placementId === item.id);
+      const endorsements = item.skills.flatMap((skill) => skill.endorsements.map((entry) => `${skill.name}: ${entry.supervisorUid}${entry.note ? ` (${entry.note})` : ''}`));
+      return [item.studentName, item.studentUid, item.course, item.studyYear, item.internshipTitle, item.organizationName, item.status, item.startDate ?? '', item.endDate ?? '', item.logbookEntries, item.logbookSummaryComplete ? 'Yes' : 'No; summary capped', item.logbookStatusCounts.draft ?? 0, item.logbookStatusCounts.pending ?? 0, item.logbookStatusCounts.returned ?? 0, item.logbookStatusCounts.signed ?? 0, item.logbookStatusCounts.other ?? 0, item.uniqueWeeksByStatus.draft ?? 0, item.uniqueWeeksByStatus.pending ?? 0, item.uniqueWeeksByStatus.returned ?? 0, item.uniqueWeeksByStatus.signed ?? 0, item.totalHours, item.latestEntry?.topic ?? '', item.latestEntry?.status ?? '', item.latestEntry?.submittedAt ?? '', item.overdueState, item.overdueDays ?? '', item.skills.map((skill) => `${skill.name} (${skill.practicePercent}%)`).join('; '), endorsements.join('; '), visits.length, visits.map((visit) => `${dayLabel(visit.visitAt)} · ${statusLabel(visit.status)} · ${visit.purpose}`).join('; ')];
     });
-    const limits = workspace.limits ?? { placements: 100, visits: 100, logbookEntriesPerPlacement: 100, skillsPerStudent: 100 };
-    const coverage = `Dashboard data is capped at ${limits.placements} placements, ${limits.visits} visits overall, ${limits.logbookEntriesPerPlacement} logbook entries per placement, and ${limits.skillsPerStudent} skills per student. Visit columns contain only loaded records; larger records may be omitted.`;
-    const csv = [[`Report coverage`, coverage], [], headers, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n');
+    const coverageLines = [
+      ['Institution report coverage', coverage],
+      ['Selected filters', filterDescription(filters)],
+      ['Export scope', `${placements.length} currently loaded placement rows matching the selected filters; CSV is limited to loaded rows, not an all-institution total when more pages remain.`],
+      ['Visit coverage', `${visibleVisits.length} loaded visit records associated with the displayed placement rows; visit pagination ${visitPage?.hasMore ? 'has more records' : 'has no further records in the loaded query'}.`],
+      ['Generated', new Date().toISOString()], [], headers,
+    ];
+    const csv = [...coverageLines, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a'); link.href = url; link.download = `internshipnodes-institution-report-${new Date().toISOString().slice(0, 10)}.csv`; link.click(); URL.revokeObjectURL(url);
   }
@@ -60,24 +186,26 @@ export function CoordinatorDashboardPage() {
   if (authLoading) return <Card role="status"><p>Loading your account…</p></Card>;
   if (!user) return <Card className="notice-card"><PageHeading eyebrow="University coordination" title="Sign in to open your workspace" description="Coordinator records are limited to the institution linked to your account." /><Link className="button button--primary" to="/login">Sign in</Link></Card>;
   if (!profile || profile.status !== 'active') return <Card role="status"><p>Your coordinator workspace is unavailable until your account is active.</p></Card>;
-  if (profile.role !== 'universityCoordinator') return <Card className="notice-card"><PageHeading eyebrow="University coordination" title="Coordinator access required" description="This workspace is available to active university-coordinator accounts linked to a verified institution." /><Link className="button button--secondary" to="/dashboard">Open your dashboard</Link></Card>;
-
-  const placements = workspace?.placements ?? [];
-  const overdueCount = placements.filter((item) => item.overdue).length;
-  const pendingLogs = placements.reduce((total, item) => total + item.pendingEntries, 0);
-  const hours = placements.reduce((total, item) => total + item.totalHours, 0);
+  if (!canOpenCoordinatorDashboard(Boolean(user), profile)) return <Card className="notice-card"><PageHeading eyebrow="University coordination" title="Coordinator access required" description="This workspace is available to active university-coordinator accounts linked to a verified institution." /><Link className="button button--secondary" to="/dashboard">Open your dashboard</Link></Card>;
 
   return <>
-    <PageHeading eyebrow="University coordination · field attachment" title="Coordinator dashboard" description="Monitor student placements and logbook progress within your institution, plan visits, and prepare institution reports." action={<div className="cluster"><Button variant="secondary" onClick={exportCsv} disabled={!workspace || placements.length === 0}>Download CSV report</Button><Button variant="primary" onClick={() => window.print()} disabled={!workspace}>Print / save PDF</Button></div>} />
-    {loading && <p className="form-hint" role="status" aria-live="polite">Loading students and placement progress…</p>}
-    {error && <p className="form-alert" role="alert">{error} <Button size="small" onClick={() => void load()}>Try again</Button></p>}
-    <Card className="notice-card"><div className="cluster cluster--between"><div><p className="strong">{workspace?.institution.name ?? profile.institutionName ?? 'Your institution'}</p><p className="muted small">{workspace?.institution.town ?? profile.town ?? '—'} · {workspace?.institution.region ?? profile.region ?? '—'} · {workspace?.institution.contactEmail ?? profile.officialInstitutionalEmail ?? profile.contactEmail ?? profile.email}</p><p className="muted small">Institution records are visible only to coordinators linked to this institution. Host supervisors retain their separate approval/sign-off duties.</p></div><div className="cluster"><Tag tone={workspace?.institution.status === 'verified' ? 'success' : 'warning'}>{statusLabel(workspace?.institution.status ?? 'loading')}</Tag><Link className="button button--secondary button--small" to="/profile">Edit coordinator profile</Link><Link className="button button--secondary button--small" to="/notifications">Notifications</Link></div></div></Card>
-    <section className="section grid" aria-label="Institution placement metrics"><MetricCard label="Assigned placements" value={placements.length} note="Within your institution" /><MetricCard label="Active placements" value={placements.filter((item) => item.status === 'active').length} note="Currently in progress" /><MetricCard label="Overdue logbooks" value={overdueCount} note="Active students with no entry in 7 days" /><MetricCard label="Hours recorded" value={hours} note={`${pendingLogs} entries awaiting host review`} /></section>
+    <PageHeading eyebrow="University coordination · field attachment" title="Coordinator dashboard" description="Monitor assigned students, logbook progress, placement dates, skills, and field visits within your verified institution." action={<div className="cluster"><Button variant="secondary" onClick={exportCsv} disabled={!workspace || placements.length === 0}>Export filtered CSV</Button><Button variant="primary" onClick={() => window.print()} disabled={!workspace || placements.length === 0}>Print / save PDF</Button></div>} />
+    {loading && <p className="form-hint" role="status" aria-live="polite">Loading institution-scoped placements…</p>}
+    {error && <p className="form-alert" role="alert">{error} <Button size="small" onClick={() => void loadWorkspacePage()}>Try again</Button></p>}
+    <Card className="notice-card"><div className="cluster cluster--between"><div><p className="strong">{workspace?.institution.name ?? profile.institutionName ?? 'Your institution'}</p><p className="muted small">{workspace?.institution.town ?? profile.town ?? '—'} · {workspace?.institution.region ?? profile.region ?? '—'} · {workspace?.institution.contactEmail ?? profile.officialInstitutionalEmail ?? profile.contactEmail ?? profile.email}</p><p className="muted small">Every report query is authorized and scoped on the server to this verified institution. Coordinators monitor progress and record visits; only host supervisors sign or return logbook entries.</p></div><div className="cluster"><Tag tone={workspace?.institution.status === 'verified' ? 'success' : 'warning'}>{statusLabel(workspace?.institution.status ?? 'loading')}</Tag><Link className="button button--secondary button--small" to="/profile">Edit coordinator profile</Link><Link className="button button--secondary button--small" to="/notifications">Notifications</Link></div></div></Card>
 
-    <section className="section print-report"><div className="section-heading"><div><h2>Students and placement progress</h2><p className="muted small">Placement, logbook, hour, overdue, and skills summaries are loaded from your institution’s records.</p><p className="muted small">Report limits: up to {workspace?.limits?.placements ?? 100} placements and {workspace?.limits?.visits ?? 100} visits; up to {workspace?.limits?.logbookEntriesPerPlacement ?? 100} logbook entries per placement and {workspace?.limits?.skillsPerStudent ?? 100} skills per student. Larger records may be omitted.</p></div><Button size="small" variant="secondary" onClick={exportCsv} disabled={!workspace || placements.length === 0}>Export CSV</Button></div><Card>{placements.length ? <div className="table-wrap"><table><thead><tr><th>Student</th><th>Placement</th><th>Logbook completion</th><th>Hours</th><th>Skills</th><th>Monitoring</th></tr></thead><tbody>{placements.map((item) => <tr key={item.id}><td><strong>{item.studentName || 'Student'}</strong><br /><span className="muted small">{item.course || 'Programme not listed'} · {item.studyYear || '—'}</span></td><td>{item.internshipTitle}<br /><span className="muted small">{statusLabel(item.status)} · {dateLabel(item.startDate)} – {dateLabel(item.endDate)}</span></td><td>{item.logbookEntries} entries · {item.signedEntries} signed · {item.pendingEntries} pending</td><td>{item.totalHours}</td><td>{item.skills.length ? item.skills.map((skill) => <Tag key={skill.id}>{skill.name} · {skill.practicePercent}%</Tag>) : '—'}</td><td>{item.overdue ? <Tag tone="warning">Overdue</Tag> : <Tag tone="success">Current</Tag>}<br /><span className="muted small">Last entry: {dateLabel(item.lastLogbookAt)}</span><br /><Link to="/logbook" className="small">Open logbook view</Link></td></tr>)}</tbody></table></div> : <EmptyState title={loading ? 'Loading placement records' : 'No students assigned yet'}>Students assigned to your institution will appear here after an application is accepted.</EmptyState>}</Card></section>
+    <section className="section" aria-label="Institution report filters"><Card><form className="form-stack" onSubmit={applyFilters}><div><h2>Filter institution report</h2><p className="muted small">Filters are applied by the server before records are returned. Date range means placements overlapping the selected dates.</p></div><div className="form-row"><label>Placement status<select value={draftFilters.status} onChange={(event) => setDraftFilters({ ...draftFilters, status: event.target.value })}><option value="">All statuses</option><option value="active">Active</option><option value="completed">Completed</option></select></label><label>Course / programme contains<input maxLength={120} value={draftFilters.course} onChange={(event) => setDraftFilters({ ...draftFilters, course: event.target.value })} placeholder="e.g. Public Health" /></label></div><div className="form-row"><label>Overdue logbook<select value={draftFilters.overdue} onChange={(event) => setDraftFilters({ ...draftFilters, overdue: event.target.value as CoordinatorFilters['overdue'] })}><option value="any">Any</option><option value="yes">Overdue only</option><option value="no">Current / not overdue</option><option value="unknown">Summary incomplete</option></select></label><div className="form-row"><label>Placement overlaps from<input type="date" value={draftFilters.from} onChange={(event) => setDraftFilters({ ...draftFilters, from: event.target.value })} /></label><label>Through<input type="date" value={draftFilters.to} onChange={(event) => setDraftFilters({ ...draftFilters, to: event.target.value })} /></label></div></div><div className="cluster"><Button type="submit" variant="primary" disabled={loading}>Apply filters</Button><Button type="button" variant="secondary" onClick={resetFilters} disabled={loading}>Reset</Button></div></form></Card></section>
+
+    <section className="section grid" aria-label="Loaded institution report metrics"><MetricCard label="Loaded placements" value={placements.length} note={hasMore ? 'Filtered page set is partial; load more' : 'All matching placement pages loaded'} /><MetricCard label="Active in loaded rows" value={placements.filter((item) => item.status === 'active').length} note="Loaded filtered records only" /><MetricCard label="Overdue in loaded rows" value={overdueCount} note="Active placement with no entry for more than 7 days" /><MetricCard label="Hours in loaded summaries" value={hours} note={`${pendingLogs} pending entries in loaded summaries; counts may be capped`} /></section>
+
+    <section className="section print-report"><div className="section-heading"><div><p className="eyebrow">Institution report · {workspace?.institution.name ?? profile.institutionName ?? 'Your institution'}</p><h2>Students and placement progress</h2><p className="muted small">Filters: {filterDescription(filters)}</p><p className="muted small">Coverage: {coverage}</p></div><Button size="small" variant="secondary" onClick={exportCsv} disabled={!workspace || placements.length === 0}>Export loaded rows</Button></div><Card>{placements.length ? <div className="table-wrap"><table><thead><tr><th>Student / programme</th><th>Placement / host</th><th>Logbook statuses</th><th>Hours / latest entry</th><th>Skills / endorsements</th><th>Progress</th></tr></thead><tbody>{placements.map((item) => {
+      const detail = details[item.id];
+      const visits = visibleVisits.filter((visit) => visit.placementId === item.id);
+      return <tr key={item.id}><td><strong>{item.studentName || 'Student'}</strong><br /><span className="muted small">{item.course || 'Programme not listed'} · {item.studyYear || '—'}</span><br /><span className="muted small">Student ID: {item.studentUid}</span></td><td><strong>{item.internshipTitle}</strong><br /><span className="muted small">{item.organizationName || item.organizationId || 'Host not listed'}</span><br /><span className="muted small">{statusLabel(item.status)} · {dayLabel(item.startDate)} – {dayLabel(item.endDate)}</span></td><td>{item.logbookEntries} loaded · {item.logbookStatusCounts.signed ?? 0} signed · {item.logbookStatusCounts.pending ?? 0} pending · {item.logbookStatusCounts.returned ?? 0} returned<br /><span className="muted small">{item.logbookSummaryComplete ? 'Summary complete' : `Summary capped at ${item.logbookSummaryLimit}; overdue state requires checking full history` }</span></td><td>{item.totalHours} loaded hours<br /><span className="muted small">Latest in summary: {item.latestEntry ? `${item.latestEntry.topic || 'Entry'} · week ${item.latestEntry.week ?? '—'} · ${statusLabel(item.latestEntry.status)} · ${dateLabel(item.latestEntry.submittedAt)}` : 'No dated entry loaded'}</span></td><td>{item.skills.length ? item.skills.map((skill) => { const key = `${item.id}:${skill.id}`; const page = endorsementPages[key]; const canLoad = skill.mayBeTruncated || skill.endorsementsMayBeTruncated || Boolean(page?.hasMore); return <div key={skill.id}><strong>{skill.name}</strong> · {skill.practicePercent}% · {skill.endorsementCount} endorsements{skill.endorsements.length ? ` (${skill.endorsements.map((entry) => entry.supervisorUid).join(', ')})` : ''}{page?.items.map((entry, index) => <div className="muted small" key={entry.id ?? `${entry.supervisorUid}-${index}`}>Endorsement: {entry.supervisorUid}{entry.note ? ` · ${entry.note}` : ''} · {dateLabel(entry.createdAt)}</div>)}{canLoad && (!page || page.hasMore) && <Button size="small" variant="quiet" disabled={endorsementLoading[key]} onClick={() => void loadEndorsements(item.id, skill.id, skill.endorsements)}>{endorsementLoading[key] ? 'Loading endorsements…' : page ? 'Load more endorsements' : 'Load endorsement history'}</Button>}</div>; }) : '—'}{item.skillsMayBeTruncated && <p className="muted small">More than {item.skillsSummaryLimit} skills; load detail pages.</p>}</td><td>{item.overdueState === 'overdue' ? <Tag tone="warning">Overdue{item.overdueDays ? ` · ${item.overdueDays} days` : ''}</Tag> : item.overdueState === 'unknown' ? <Tag tone="warning">Check history</Tag> : <Tag tone="success">Current</Tag>}<br /><span className="muted small">Last entry: {dayLabel(item.lastLogbookAt)}</span><br /><span className="muted small">{visits.length} visit records loaded for this placement</span><details className="detail-block" onToggle={(event) => { if (event.currentTarget.open && !details[item.id] && !detailLoading[item.id]) void loadPlacementDetails(item.id); }}><summary>Open student drill-down</summary><div className="stack" style={{ marginTop: 10 }}><p className="muted small">Placement ID: {item.id} · Host supervisor ID: {item.supervisorUid || '—'}</p><p><strong>Logbook status totals (loaded summary):</strong> {Object.entries(item.logbookStatusCounts).map(([status, count]) => `${statusLabel(status)} ${count}`).join(' · ')}. Unique weeks — {Object.entries(item.uniqueWeeksByStatus).map(([status, count]) => `${statusLabel(status)} ${count}`).join(' · ')}. Hours {item.totalHours}. {item.logbookSummaryComplete ? 'Summary includes all records returned.' : `Summary is capped at ${item.logbookSummaryLimit} records; load all pages below to inspect more.`}</p><p><strong>Latest entry:</strong> {item.latestEntry ? `${item.latestEntry.topic || 'Entry'}, week ${item.latestEntry.week ?? '—'}, ${statusLabel(item.latestEntry.status)}, ${dateLabel(item.latestEntry.submittedAt)}` : 'No dated entries loaded.'}</p>{detailLoading[item.id] && !detail && <p className="form-hint">Loading detail…</p>}{detail && <><div><strong>Logbook entries loaded for drill-down ({detail.logbooksLoaded})</strong>{detail.logbooks.length ? detail.logbooks.map((entry) => <div className="detail-block" key={entry.id}><strong>Week {entry.week ?? '—'} · {entry.hours} hours · {statusLabel(entry.status)}</strong><p>{entry.topic || 'Untitled entry'} · {dateLabel(entry.submittedAt)}</p></div>) : <p className="muted small">No logbook entries found.</p>}</div><div><strong>Skills loaded ({detail.skillsLoaded})</strong>{detail.skills.length ? detail.skills.map((skill) => <div className="detail-block" key={skill.id}><strong>{skill.name} · {skill.practicePercent}% practice · {skill.endorsementCount} endorsements</strong>{skill.endorsements.length ? skill.endorsements.map((endorsement, index) => <p key={`${skill.id}-${endorsement.supervisorUid}-${index}`}>{endorsement.supervisorUid}{endorsement.note ? `: ${endorsement.note}` : ''} · {dateLabel(endorsement.createdAt)}</p>) : <p className="muted small">No endorsement on this placement.</p>}{skill.endorsementsMayBeTruncated && <p className="form-alert">At least 11 endorsement records exist for this skill; only 10 are shown in this view.</p>}</div>) : <p className="muted small">No skills found.</p>}</div><div className="cluster">{detail.hasMoreLogbooks && <Button size="small" variant="secondary" disabled={detailLoading[item.id]} onClick={() => void loadPlacementDetails(item.id, true)}>{detailLoading[item.id] ? 'Loading…' : 'Load more logbook and skill records'}</Button>}{detail.hasMoreSkills && !detail.hasMoreLogbooks && <Button size="small" variant="secondary" disabled={detailLoading[item.id]} onClick={() => void loadPlacementDetails(item.id, true)}>{detailLoading[item.id] ? 'Loading…' : 'Load more skills'}</Button>}</div>{(detail.hasMoreLogbooks || detail.hasMoreSkills) && <p className="form-hint">Additional pages are available. Each action loads the next bounded page for both logbooks and skills.</p>}</>}</div></details></td></tr>;
+    })}</tbody></table></div> : <EmptyState title={loading ? 'Loading placement records' : hasMore ? 'No matches on this page' : 'No matching students'}>{hasMore ? 'This bounded scan found no matching rows yet. Load the next server page to continue your filtered report.' : 'No institution-scoped placements match the selected filters.'}</EmptyState>}{hasMore && <div className="cluster" style={{ marginTop: 12 }}><Button variant="secondary" disabled={moreLoading || loading} onClick={() => workspace?.nextCursor && void loadWorkspacePage(workspace.nextCursor, true)}>{moreLoading ? 'Loading…' : 'Load more matching placements'}</Button><span className="muted small">Server paging continues within your institution; loaded records are not complete totals until all matching pages are exhausted.</span></div>}</Card></section>
 
     <section className="section grid grid--wide"><Card><p className="eyebrow">Field monitoring</p><h2 style={{ fontSize: '1.3rem' }}>Plan or record a visit</h2>{placements.length ? <form className="form-stack" style={{ marginTop: 14 }} onSubmit={saveVisit}><label>Student placement<select required value={visitPlacementId} onChange={(event) => setVisitPlacementId(event.target.value)}><option value="">Choose placement</option>{placements.map((item) => <option key={item.id} value={item.id}>{item.studentName || item.studentUid} · {item.internshipTitle}</option>)}</select></label><label>Visit date and time<input required type="datetime-local" value={visitAt} onChange={(event) => setVisitAt(event.target.value)} /></label><label>Purpose / agenda<input required maxLength={500} value={purpose} onChange={(event) => setPurpose(event.target.value)} /></label><label>Visit status<select value={visitStatus} onChange={(event) => setVisitStatus(event.target.value)}><option value="planned">Planned</option><option value="completed">Completed</option></select></label><label>Visit notes<textarea rows={4} maxLength={3000} value={visitNotes} onChange={(event) => setVisitNotes(event.target.value)} /></label><p className="form-hint">Completed visits require notes. This records coordinator monitoring only; it does not approve host logbook entries.</p><Button type="submit" variant="primary" disabled={pending}>{pending ? 'Saving…' : 'Save institution visit'}</Button></form> : <p className="muted small" style={{ marginTop: 10 }}>Visit planning is available after a student placement appears in your institution scope.</p>}</Card>
-      <Card><p className="eyebrow">Visit history</p><h2 style={{ fontSize: '1.3rem' }}>Institution visits</h2>{workspace?.visits.length ? <div className="stack" style={{ marginTop: 14 }}>{workspace.visits.slice().sort((a, b) => String(b.visitAt ?? '').localeCompare(String(a.visitAt ?? ''))).map((visit) => { const placement = placements.find((item) => item.id === visit.placementId); return <div className="detail-block" key={visit.id}><div className="cluster cluster--between"><strong>{placement?.studentName || 'Student'}</strong><Tag tone={visit.status === 'completed' ? 'success' : 'warning'}>{statusLabel(visit.status)}</Tag></div><p className="muted small">{dateLabel(visit.visitAt)} · {placement?.internshipTitle ?? 'Placement'}</p><p>{visit.purpose}</p>{visit.notes && <p className="muted small">{visit.notes}</p>}</div>; })}</div> : <EmptyState title="No visit records yet">Planned and completed visits for your institution will appear here.</EmptyState>}</Card></section>
-    <Card className="notice-card section"><p className="strong">Logbook authority</p><p className="muted small">Coordinators can monitor institution progress and record visits. Only the assigned host supervisor can sign or return an entry; students can edit their own drafts and download their own records.</p><Link className="button button--secondary button--small" style={{ marginTop: 10 }} to="/logbook">Open scoped logbook monitor</Link></Card>
+      <Card><p className="eyebrow">Field monitoring</p><h2 style={{ fontSize: '1.3rem' }}>Institution visit history</h2><p className="muted small">{visibleVisits.length} visits associated with the currently loaded filtered placements; {visitPage?.hasMore ? 'additional institution visits are available on more pages.' : 'no further visits remain in the server query.'}</p>{visibleVisits.length ? <div className="stack" style={{ marginTop: 14 }}>{visibleVisits.slice().sort((a, b) => String(b.visitAt ?? '').localeCompare(String(a.visitAt ?? ''))).map((visit) => <div className="detail-block" key={visit.id}><div className="cluster cluster--between"><strong>{visit.studentName || 'Student'}</strong><Tag tone={visit.status === 'completed' ? 'success' : 'warning'}>{statusLabel(visit.status)}</Tag></div><p className="muted small">{dayLabel(visit.visitAt)} · {visit.course || 'Programme not listed'} · {visit.internshipTitle}</p><p>{visit.purpose}</p>{visit.notes && <p className="muted small">{visit.notes}</p>}</div>)}</div> : <EmptyState title="No loaded visits for these placements">Load more institution visits or adjust your placement filters.</EmptyState>}{visitPage?.hasMore && <Button size="small" variant="secondary" disabled={visitsLoading} style={{ marginTop: 12 }} onClick={() => visitPage.nextCursor && void loadVisitPage(visitPage.nextCursor, true)}>{visitsLoading ? 'Loading…' : 'Load more visit history'}</Button>}</Card></section>
+    <Card className="notice-card section"><p className="strong">Logbook authority</p><p className="muted small">Coordinators can monitor institution progress and record visits. Only the assigned host supervisor may sign or return a logbook entry. These coordinator views are read-only for host review decisions.</p><Link className="button button--secondary button--small" style={{ marginTop: 10 }} to="/logbook">Open scoped logbook monitor</Link></Card>
   </>;
 }

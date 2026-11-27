@@ -3,9 +3,10 @@ import { assertProfileCanLink, chooseFirestoreProfile, isProtectedAdminEmail, is
 import { createAppApiHandler, serializeForHttp } from '../_shared/http.ts';
 import { LegacyProfileScanLimitError, scanLegacyProfilesForEmail as scanLegacyProfilePages } from '../_shared/legacy-profile-scan.ts';
 import { RegistrationValidationError, registrationRoles, ugandaRegions, validateRegistrationMetadata as validateRegistrationMetadataPure } from '../_shared/registrationValidation.ts';
-import { canAccessCoordinatorInstitution, canEditLogbookEntry, canReadNotification, canSaveRequestDerivedListingStatus, canTransitionPlacementRequest, canWithdrawApplication, getRegistrationReviewTransition, isStudentLogbookEntryOwner, validateLogbookEntry, validatePlacementRequest, WorkflowValidationError } from '../_shared/workflowLogic.ts';
+import { canEditLogbookEntry, canReadNotification, canSaveRequestDerivedListingStatus, canTransitionPlacementRequest, canWithdrawApplication, getRegistrationReviewTransition, isStudentLogbookEntryOwner, validateLogbookEntry, validatePlacementRequest, WorkflowValidationError } from '../_shared/workflowLogic.ts';
 import { FieldPath, FieldValue, FirestoreRest, type DocumentReference, type DocumentSnapshot, type Transaction } from '../_shared/firestore.ts';
 import { canAccessSupportConversation, canSendSupportReply, canTransitionContentReport, canTransitionPlacementChangeRequest, canSupervisorAccessStudentAttachment } from '../_shared/adminHostLogic.ts';
+import { canAccessCoordinatorWorkspace, canReadCoordinatorInstitutionRow, matchesCoordinatorPlacement, normalizeCoordinatorPageSize, selectCoordinatorPage } from '../_shared/coordinatorLogic.ts';
 
 const projectId = Deno.env.get('FIREBASE_PROJECT_ID') || 'aditermship';
 const serviceAccountJson = Deno.env.get('FIREBASE_SERVICE_ACCOUNT_JSON') || '';
@@ -1400,64 +1401,225 @@ const getLogbookAttachmentDownload = onCall(async (request) => {
   if (result.error || !result.data) throw new HttpsError('unavailable', 'Private attachment storage is unavailable.'); return { url: result.data.signedUrl, expiresIn: 300 };
 });
 
-const getMyCoordinatorWorkspace = onCall(async (request) => {
+async function requireCoordinatorScope(request: InternalRequest) {
   const auth = requireAuth(request);
+  const actor = request[internalActorContext];
   const profile = await db.collection('users').doc(auth.uid).get();
-  if (!profile.exists || profile.get('status') !== 'active' || profile.get('role') !== 'universityCoordinator') throw new HttpsError('permission-denied', 'An active university coordinator account is required.');
   const institutionId = profile.get('institutionId');
   if (typeof institutionId !== 'string' || !institutionId) throw new HttpsError('failed-precondition', 'Your coordinator account is not linked to an institution.');
   const institution = await db.collection('institutions').doc(institutionId).get();
-  if (!institution.exists || institution.get('status') !== 'verified') throw new HttpsError('permission-denied', 'A verified institution is required for coordinator access.');
-  const [placementSnapshot, visitsSnapshot] = await Promise.all([
-    db.collection('placements').where('institutionId', '==', institutionId).limit(100).get(),
-    db.collection('coordinatorVisits').where('institutionId', '==', institutionId).limit(100).get(),
-  ]);
-  const placements = await Promise.all(placementSnapshot.docs.map(async (placement) => {
-    if (!canAccessCoordinatorInstitution(institutionId, placement.get('institutionId'))) return null;
+  if (!profile.exists || !institution.exists || !canAccessCoordinatorWorkspace({ actorRole: actor?.role, profileRole: profile.get('role'), profileStatus: profile.get('status'), institutionId, institutionStatus: institution.get('status') })) throw new HttpsError('permission-denied', 'An active coordinator linked to a verified institution is required.');
+  return { auth, profile, institution, institutionId };
+}
+
+function coordinatorFiltersFrom(value: unknown) {
+  const input = record(value);
+  const status = text(input.status ?? '', 'status', 20);
+  if (status && !['active', 'completed'].includes(status)) throw new HttpsError('invalid-argument', 'Choose an available placement status.');
+  const course = text(input.course ?? '', 'course', 120);
+  const overdue = text(input.overdue ?? 'any', 'overdue', 8, true);
+  if (!['any', 'yes', 'no', 'unknown'].includes(overdue)) throw new HttpsError('invalid-argument', 'Choose a valid overdue filter.');
+  const date = (raw: unknown, field: string) => {
+    const value = text(raw ?? '', field, 10);
+    if (!value) return '';
+    const timestamp = Date.parse(`${value}T00:00:00.000Z`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(timestamp) || new Date(timestamp).toISOString().slice(0, 10) !== value) throw new HttpsError('invalid-argument', `Enter a valid ${field} date.`);
+    return value;
+  };
+  const from = date(input.from, 'from'); const to = date(input.to, 'to');
+  if (from && to && from > to) throw new HttpsError('invalid-argument', 'The start date must not be after the end date.');
+  return { status, course, overdue: overdue as 'any' | 'yes' | 'no' | 'unknown', from, to };
+}
+
+function optionalCursor(value: unknown, field: string): string {
+  if (value === undefined || value === null || value === '') return '';
+  return requireId(value, field);
+}
+
+function summarizeCoordinatorPlacement(placement: QueryDocumentSnapshot, student: QueryDocumentSnapshot, organization: QueryDocumentSnapshot | null, logbooks: Awaited<ReturnType<ReturnType<typeof db.collection>['get']>>, skills: Awaited<ReturnType<ReturnType<typeof db.collection>['get']>>) {
+  const entryDocs = logbooks.docs.slice(0, 100);
+  const entries = entryDocs.map((entry) => ({ id: entry.id, week: entry.get('week') ?? null, hours: Number(entry.get('hours') ?? 0), status: String(entry.get('status') ?? 'pending'), topic: String(entry.get('topic') ?? ''), submittedAt: serializeForHttp(entry.get('submittedAt') ?? entry.get('createdAt')) ?? null }));
+  const statuses: Record<string, number> = { draft: 0, pending: 0, returned: 0, signed: 0, other: 0 };
+  const weeks: Record<string, Set<string>> = { draft: new Set(), pending: new Set(), returned: new Set(), signed: new Set() };
+  for (const entry of entries) {
+    const status = ['returned', 'changesRequested'].includes(entry.status) ? 'returned' : entry.status;
+    statuses[status in statuses ? status : 'other'] += 1;
+    if (status in weeks && entry.week !== null && entry.week !== undefined) weeks[status].add(String(entry.week));
+  }
+  const datedEntries = entries.map((entry) => ({ ...entry, time: entry.submittedAt ? Date.parse(String(entry.submittedAt)) : 0 })).filter((entry) => entry.time > 0).sort((a, b) => b.time - a.time);
+  const latestEntry = datedEntries[0] ? { id: datedEntries[0].id, topic: datedEntries[0].topic, week: datedEntries[0].week, status: datedEntries[0].status, submittedAt: datedEntries[0].submittedAt } : null;
+  const lastDate = latestEntry?.submittedAt ? Date.parse(String(latestEntry.submittedAt)) : 0;
+  const logbookSummaryComplete = logbooks.size <= 100;
+  const overdue = String(placement.get('status') ?? '') === 'active' && (!lastDate || Date.now() - lastDate > 7 * 86400000);
+  const overdueState = !logbookSummaryComplete ? 'unknown' : overdue ? 'overdue' : 'current';
+  const overdueDays = overdueState === 'overdue' && lastDate ? Math.max(0, Math.floor((Date.now() - lastDate) / 86400000) - 7) : null;
+  const skillDocs = skills.docs.slice(0, 20);
+  return {
+    id: placement.id,
+    studentUid: String(placement.get('studentUid') ?? ''),
+    studentName: student.exists ? asText(student.get('displayName')) : '',
+    course: student.exists ? asText(student.get('course')) : '',
+    studyYear: student.exists ? asText(student.get('studyYear')) : '',
+    status: String(placement.get('status') ?? ''),
+    internshipTitle: String(placement.get('internshipTitle') ?? placement.get('internshipId') ?? ''),
+    organizationId: String(placement.get('organizationId') ?? ''),
+    organizationName: organization?.exists ? asText(organization.get('name')) : '',
+    supervisorUid: String(placement.get('supervisorUid') ?? ''),
+    startDate: serializeForHttp(placement.get('startDate')) ?? null,
+    endDate: serializeForHttp(placement.get('endDate')) ?? null,
+    logbookEntries: entries.length,
+    logbookStatusCounts: statuses,
+    uniqueWeeksByStatus: Object.fromEntries(Object.entries(weeks).map(([key, value]) => [key, value.size])),
+    totalHours: entries.reduce((total, entry) => total + (Number.isFinite(entry.hours) ? entry.hours : 0), 0),
+    latestEntry,
+    lastLogbookAt: latestEntry?.submittedAt ?? null,
+    overdue: overdueState === 'overdue',
+    overdueState,
+    overdueDays,
+    logbookSummaryComplete,
+    logbookSummaryLimit: 100,
+    skills: skillDocs.map((skill) => ({ id: skill.id, name: asText(skill.get('name'), skill.id), practicePercent: Number(skill.get('practicePercent') ?? 0) || 0 })),
+    skillsMayBeTruncated: skills.size > 20,
+    skillsSummaryLimit: 20,
+  };
+}
+
+const getMyCoordinatorWorkspace = onCall(async (request) => {
+  const { institution, institutionId } = await requireCoordinatorScope(request);
+  const input = record(request.data);
+  const filters = coordinatorFiltersFrom(input.filters);
+  const cursorId = optionalCursor(input.cursor, 'cursor');
+  const pageSize = normalizeCoordinatorPageSize(input.pageSize, 20, 25);
+  let query = db.collection('placements').where('institutionId', '==', institutionId).orderBy(FieldPath.documentId()).limit(51);
+  if (cursorId) {
+    const cursor = await db.collection('placements').doc(cursorId).get();
+    if (!cursor.exists || !canReadCoordinatorInstitutionRow(institutionId, cursor.get('institutionId'))) throw new HttpsError('permission-denied', 'The placement page cursor is outside your institution.');
+    query = query.startAfter(cursor);
+  }
+  const snapshot = await query.get();
+  const sourceHasMore = snapshot.docs.length > 50;
+  const scannedDocs = snapshot.docs.slice(0, 50);
+  const candidates = await Promise.all(scannedDocs.map(async (placement) => {
+    if (!canReadCoordinatorInstitutionRow(institutionId, placement.get('institutionId'))) return null;
     const studentUid = String(placement.get('studentUid') ?? '');
-    const [student, logbooks] = await Promise.all([
+    const organizationId = String(placement.get('organizationId') ?? '');
+    const [student, organization, logbooks, skills] = await Promise.all([
       db.collection('users').doc(studentUid).get(),
-      db.collection('logbookEntries').where('placementId', '==', placement.id).limit(100).get(),
+      organizationId ? db.collection('organizations').doc(organizationId).get() : Promise.resolve(null),
+      db.collection('logbookEntries').where('placementId', '==', placement.id).orderBy(FieldPath.documentId()).limit(101).get(),
+      studentUid ? db.collection('users').doc(studentUid).collection('skills').orderBy(FieldPath.documentId()).limit(21).get() : Promise.resolve(null),
     ]);
-    const skills = student.exists ? await db.collection('users').doc(studentUid).collection('skills').limit(100).get() : null;
-    const entryRows = logbooks.docs.map((entry) => ({ id: entry.id, week: entry.get('week') ?? 0, hours: Number(entry.get('hours') ?? 0), status: entry.get('status') ?? 'pending', topic: entry.get('topic') ?? '', submittedAt: serializeForHttp(entry.get('submittedAt') ?? entry.get('createdAt')) ?? null }));
-    const dates = entryRows.map((entry) => entry.submittedAt ? Date.parse(String(entry.submittedAt)) : 0).filter((value) => value > 0);
-    const lastLogbookAt = dates.length ? new Date(Math.max(...dates)).toISOString() : null;
-    const lastDate = lastLogbookAt ? Date.parse(lastLogbookAt) : 0;
-    return {
-      id: placement.id,
-      studentUid,
-      studentName: student.exists ? asText(student.get('displayName')) : '',
-      course: student.exists ? asText(student.get('course')) : '',
-      studyYear: student.exists ? asText(student.get('studyYear')) : '',
-      status: placement.get('status') ?? '',
-      internshipTitle: placement.get('internshipTitle') ?? placement.get('internshipId') ?? '',
-      organizationId: placement.get('organizationId') ?? '',
-      supervisorUid: placement.get('supervisorUid') ?? '',
-      startDate: serializeForHttp(placement.get('startDate')) ?? null,
-      endDate: serializeForHttp(placement.get('endDate')) ?? null,
-      logbookEntries: entryRows.length,
-      signedEntries: entryRows.filter((entry) => entry.status === 'signed').length,
-      pendingEntries: entryRows.filter((entry) => entry.status === 'pending').length,
-      totalHours: entryRows.reduce((total, entry) => total + (Number.isFinite(entry.hours) ? entry.hours : 0), 0),
-      lastLogbookAt,
-      overdue: placement.get('status') === 'active' && (!lastDate || Date.now() - lastDate > 7 * 24 * 60 * 60 * 1000),
-      skills: skills?.docs.map((skill) => ({ id: skill.id, name: skill.get('name') ?? skill.id, practicePercent: skill.get('practicePercent') ?? 0 })) ?? [],
-    };
+    const summary = summarizeCoordinatorPlacement(placement, student, organization, logbooks, skills ?? { docs: [], size: 0 } as never);
+    const endorsements = await Promise.all(summary.skills.map(async (skill) => {
+      const result = await db.collection('users').doc(studentUid).collection('skills').doc(skill.id).collection('endorsements').where('placementId', '==', placement.id).limit(11).get();
+      return { skillId: skill.id, endorsementCount: Math.min(result.size, 10), endorsements: result.docs.slice(0, 10).map((item) => ({ id: item.id, supervisorUid: String(item.get('supervisorUid') ?? ''), note: String(item.get('note') ?? ''), createdAt: serializeForHttp(item.get('createdAt')) ?? null })), mayBeTruncated: result.size > 10 };
+    }));
+    const enriched = { ...summary, skills: summary.skills.map((skill) => ({ ...skill, ...(endorsements.find((row) => row.skillId === skill.id) ?? { endorsementCount: 0, endorsements: [], mayBeTruncated: false }) })) };
+    return matchesCoordinatorPlacement(enriched, filters) ? enriched : null;
   }));
-  const visitRecords = visitsSnapshot.docs.filter((item) => canAccessCoordinatorInstitution(institutionId, item.get('institutionId'))).map((item) => ({ id: item.id, placementId: item.get('placementId') ?? '', studentUid: item.get('studentUid') ?? '', visitAt: serializeForHttp(item.get('visitAt')) ?? null, purpose: item.get('purpose') ?? '', notes: item.get('notes') ?? '', status: item.get('status') ?? 'planned', createdAt: serializeForHttp(item.get('createdAt')) ?? null }));
-  return { institution: serializeForHttp({ id: institution.id, name: institution.get('name') ?? '', town: institution.get('town') ?? '', region: institution.get('region') ?? '', contactEmail: institution.get('contactEmail') ?? '', status: institution.get('status') ?? '' }), placements: placements.filter((item): item is NonNullable<typeof item> => item !== null), visits: visitRecords, limits: { placements: 100, visits: 100, logbookEntriesPerPlacement: 100, skillsPerStudent: 100 } };
+  const matches = candidates.filter((item): item is NonNullable<typeof item> => item !== null);
+  const page = selectCoordinatorPage(matches, pageSize);
+  let nextCursor: string | null = null;
+  if (page.nextCursor) nextCursor = page.nextCursor;
+  else if (sourceHasMore) nextCursor = scannedDocs.at(-1)?.id ?? null;
+  return {
+    institution: serializeForHttp({ id: institution.id, name: institution.get('name') ?? '', town: institution.get('town') ?? '', region: institution.get('region') ?? '', contactEmail: institution.get('contactEmail') ?? '', status: institution.get('status') ?? '' }),
+    placements: page.rows,
+    nextCursor,
+    hasMore: Boolean(nextCursor),
+    scanned: nextCursor ? Math.max(1, scannedDocs.findIndex((doc) => doc.id === nextCursor) + 1) : scannedDocs.length,
+    filters,
+    limits: { placementPageSize: pageSize, placementScanSize: 50, logbookSummaryEntries: 100, skillsSummary: 20, endorsementsPerSkill: 10 },
+  };
+});
+
+const getMyCoordinatorVisits = onCall(async (request) => {
+  const { institutionId } = await requireCoordinatorScope(request);
+  const input = record(request.data);
+  const cursorId = optionalCursor(input.cursor, 'cursor');
+  let query = db.collection('coordinatorVisits').where('institutionId', '==', institutionId).orderBy(FieldPath.documentId()).limit(51);
+  if (cursorId) {
+    const cursor = await db.collection('coordinatorVisits').doc(cursorId).get();
+    if (!cursor.exists || !canReadCoordinatorInstitutionRow(institutionId, cursor.get('institutionId'))) throw new HttpsError('permission-denied', 'The visit page cursor is outside your institution.');
+    query = query.startAfter(cursor);
+  }
+  const snapshot = await query.get();
+  const docs = snapshot.docs.slice(0, 50);
+  const visits = (await Promise.all(docs.map(async (visit) => {
+    if (!canReadCoordinatorInstitutionRow(institutionId, visit.get('institutionId'))) return null;
+    const placementId = String(visit.get('placementId') ?? '');
+    const placement = placementId ? await db.collection('placements').doc(placementId).get() : null;
+    if (!placement?.exists || !canReadCoordinatorInstitutionRow(institutionId, placement.get('institutionId'))) return null;
+    const studentUid = String(visit.get('studentUid') ?? placement.get('studentUid') ?? '');
+    const student = studentUid ? await db.collection('users').doc(studentUid).get() : null;
+    return { id: visit.id, placementId, studentUid, studentName: student?.exists ? asText(student.get('displayName')) : '', course: student?.exists ? asText(student.get('course')) : '', internshipTitle: String(placement.get('internshipTitle') ?? placement.get('internshipId') ?? ''), visitAt: serializeForHttp(visit.get('visitAt')) ?? null, purpose: String(visit.get('purpose') ?? ''), notes: String(visit.get('notes') ?? ''), status: String(visit.get('status') ?? 'planned'), createdAt: serializeForHttp(visit.get('createdAt')) ?? null };
+  }))).filter((item): item is NonNullable<typeof item> => item !== null);
+  return { visits, nextCursor: snapshot.docs.length > 50 ? docs.at(-1)?.id ?? null : null, hasMore: snapshot.docs.length > 50, scanned: docs.length, limit: 50 };
+});
+
+const getMyCoordinatorPlacementDetails = onCall(async (request) => {
+  const { institutionId } = await requireCoordinatorScope(request);
+  const input = record(request.data);
+  const placementId = requireId(input.placementId, 'placementId');
+  const placement = await db.collection('placements').doc(placementId).get();
+  if (!placement.exists || !canReadCoordinatorInstitutionRow(institutionId, placement.get('institutionId'))) throw new HttpsError('permission-denied', 'This placement is outside your institution.');
+  const studentUid = String(placement.get('studentUid') ?? '');
+  const includeLogbooks = input.includeLogbooks !== false;
+  const includeSkills = input.includeSkills !== false;
+  const logbookCursorId = includeLogbooks ? optionalCursor(input.logbookCursor, 'logbookCursor') : '';
+  const skillCursorId = includeSkills ? optionalCursor(input.skillCursor, 'skillCursor') : '';
+  let logbookQuery = db.collection('logbookEntries').where('placementId', '==', placementId).orderBy(FieldPath.documentId()).limit(26);
+  if (logbookCursorId) {
+    const cursor = await db.collection('logbookEntries').doc(logbookCursorId).get();
+    if (!cursor.exists || cursor.get('placementId') !== placementId) throw new HttpsError('permission-denied', 'The logbook page cursor does not belong to this placement.');
+    logbookQuery = logbookQuery.startAfter(cursor);
+  }
+  const skillsRef = db.collection('users').doc(studentUid).collection('skills');
+  let skillQuery = skillsRef.orderBy(FieldPath.documentId()).limit(21);
+  if (skillCursorId) {
+    const cursor = await skillsRef.doc(skillCursorId).get();
+    if (!cursor.exists) throw new HttpsError('permission-denied', 'The skill page cursor does not belong to this student.');
+    skillQuery = skillQuery.startAfter(cursor);
+  }
+  const [logbookSnapshot, skillSnapshot] = await Promise.all([includeLogbooks ? logbookQuery.get() : Promise.resolve(null), includeSkills ? skillQuery.get() : Promise.resolve(null)]);
+  const logbookDocs = logbookSnapshot?.docs ?? []; const skillDocs = skillSnapshot?.docs ?? [];
+  const logbooks = logbookDocs.slice(0, 25).map((entry) => ({ id: entry.id, week: entry.get('week') ?? null, hours: Number(entry.get('hours') ?? 0), status: String(entry.get('status') ?? 'pending'), topic: String(entry.get('topic') ?? ''), submittedAt: serializeForHttp(entry.get('submittedAt') ?? entry.get('createdAt')) ?? null }));
+  const skills = await Promise.all(skillDocs.slice(0, 20).map(async (skill) => {
+    const endorsementSnapshot = await skill.ref.collection('endorsements').where('placementId', '==', placementId).limit(11).get();
+    return { id: skill.id, name: asText(skill.get('name'), skill.id), practicePercent: Number(skill.get('practicePercent') ?? 0) || 0, endorsementCount: Math.min(endorsementSnapshot.size, 10), endorsements: endorsementSnapshot.docs.slice(0, 10).map((endorsement) => ({ id: endorsement.id, supervisorUid: String(endorsement.get('supervisorUid') ?? ''), note: String(endorsement.get('note') ?? ''), createdAt: serializeForHttp(endorsement.get('createdAt')) ?? null })), endorsementsMayBeTruncated: endorsementSnapshot.size > 10 };
+  }));
+  return {
+    logbooks, nextLogbookCursor: logbookSnapshot && logbookSnapshot.docs.length > 25 ? logbooks.at(-1)?.id ?? null : null, hasMoreLogbooks: Boolean(logbookSnapshot && logbookSnapshot.docs.length > 25),
+    skills, nextSkillCursor: skillSnapshot && skillSnapshot.docs.length > 20 ? skills.at(-1)?.id ?? null : null, hasMoreSkills: Boolean(skillSnapshot && skillSnapshot.docs.length > 20),
+    limits: { logbooksPerPage: 25, skillsPerPage: 20, endorsementsPerSkill: 10 },
+  };
+});
+
+const getMyCoordinatorSkillEndorsements = onCall(async (request) => {
+  const { institutionId } = await requireCoordinatorScope(request);
+  const input = record(request.data);
+  const placementId = requireId(input.placementId, 'placementId');
+  const skillId = requireId(input.skillId, 'skillId');
+  const placement = await db.collection('placements').doc(placementId).get();
+  if (!placement.exists || !canReadCoordinatorInstitutionRow(institutionId, placement.get('institutionId'))) throw new HttpsError('permission-denied', 'This placement is outside your institution.');
+  const studentUid = String(placement.get('studentUid') ?? '');
+  const skill = await db.collection('users').doc(studentUid).collection('skills').doc(skillId).get();
+  if (!skill.exists) throw new HttpsError('not-found', 'The skill is not linked to this institution-scoped student.');
+  const cursorId = optionalCursor(input.cursor, 'cursor');
+  const endorsementsRef = skill.ref.collection('endorsements');
+  let query = endorsementsRef.where('placementId', '==', placementId).orderBy(FieldPath.documentId()).limit(26);
+  if (cursorId) {
+    const cursor = await endorsementsRef.doc(cursorId).get();
+    if (!cursor.exists || cursor.get('placementId') !== placementId) throw new HttpsError('permission-denied', 'The endorsement page cursor does not belong to this placement.');
+    query = query.startAfter(cursor);
+  }
+  const snapshot = await query.get();
+  const rows = snapshot.docs.slice(0, 25).map((item) => ({ id: item.id, supervisorUid: String(item.get('supervisorUid') ?? ''), note: String(item.get('note') ?? ''), createdAt: serializeForHttp(item.get('createdAt')) ?? null }));
+  return { endorsements: rows, nextCursor: snapshot.docs.length > 25 ? rows.at(-1)?.id ?? null : null, hasMore: snapshot.docs.length > 25, limit: 25 };
 });
 
 const saveCoordinatorVisit = onCall(async (request) => {
-  const auth = requireAuth(request);
-  const profileRef = db.collection('users').doc(auth.uid);
-  const profile = await profileRef.get();
-  if (!profile.exists || profile.get('status') !== 'active' || profile.get('role') !== 'universityCoordinator') throw new HttpsError('permission-denied', 'An active university coordinator account is required.');
-  const institutionId = profile.get('institutionId');
-  if (typeof institutionId !== 'string' || !institutionId) throw new HttpsError('failed-precondition', 'Your coordinator account is not linked to an institution.');
-  const institution = await db.collection('institutions').doc(institutionId).get();
-  if (!institution.exists || institution.get('status') !== 'verified') throw new HttpsError('permission-denied', 'A verified institution is required for coordinator access.');
+  const { auth, institutionId } = await requireCoordinatorScope(request);
   const input = record(request.data);
   const placementId = requireId(input.placementId, 'placementId');
   const visitAt = text(input.visitAt, 'visitAt', 40, true);
@@ -1471,7 +1633,7 @@ const saveCoordinatorVisit = onCall(async (request) => {
   const auditRef = db.collection('auditLogs').doc();
   await db.runTransaction(async (transaction) => {
     const placement = await transaction.get(db.collection('placements').doc(placementId));
-    if (!placement.exists || !canAccessCoordinatorInstitution(institutionId, placement.get('institutionId'))) throw new HttpsError('permission-denied', 'This placement is outside your institution.');
+    if (!placement.exists || !canReadCoordinatorInstitutionRow(institutionId, placement.get('institutionId'))) throw new HttpsError('permission-denied', 'This placement is outside your institution.');
     const studentUid = String(placement.get('studentUid') ?? '');
     transaction.create(visitRef, { institutionId, placementId, studentUid, coordinatorUid: auth.uid, visitAt: new Date(visitAt), purpose, notes, status, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
     transaction.create(auditRef, { actorUid: auth.uid, actorType: 'user', action: `coordinatorVisit.${status}`, targetType: 'coordinatorVisit', targetId: visitRef.id, changedFields: ['visitAt', 'purpose', 'notes', 'status'], createdAt: FieldValue.serverTimestamp() });
@@ -1896,6 +2058,9 @@ const apiCallableHandlers: Record<string, CallableHandler<any>> = {
   completeLogbookAttachmentUpload,
   getLogbookAttachmentDownload,
   getMyCoordinatorWorkspace,
+  getMyCoordinatorVisits,
+  getMyCoordinatorPlacementDetails,
+  getMyCoordinatorSkillEndorsements,
   saveCoordinatorVisit,
   createLogbookEntry,
   saveLogbookDraft,
