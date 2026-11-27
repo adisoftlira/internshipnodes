@@ -1,100 +1,106 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { Card, EmptyState, MetricCard, PageHeading, Tag } from '../components/ui';
+import { Button, Card, EmptyState, MetricCard, PageHeading, Tag, useToast } from '../components/ui';
 import { useAuth } from '../lib/AuthContext';
 import { callApi } from '../lib/api';
 
-type Placement = {
-  id: string;
-  status: string;
-  internshipTitle: string;
-};
+type Placement = { id: string; studentUid: string; studentName: string; studentCourse: string; supervisorUid: string; status: string; internshipTitle: string; startDate: string; endDate: string };
+type LogbookEntry = { id: string; placementId: string; studentUid: string; week: number; topic: string; hours: number; status: string; createdAt: string | null };
+type HostRequest = { id: string; titleOrField: string; internsRequired: number; requiredProgramsSkills: string; town: string; region: string; durationWeeks: number; expectedStartDate: string; applicationDeadline: string; compensation: string; supervisorName: string; supervisorEmail: string; supervisorPhone: string; additionalRequirements: string; status: string; reviewNote?: string };
+type HostSkill = { studentUid: string; placementId: string; placementTitle: string; skillId: string; name: string; practicePercent: number; endorsedForPlacement: boolean };
+type Workspace = { role: string; placements: Placement[]; entries: LogbookEntry[]; affiliation: { id: string; name?: string; status?: string; town?: string; region?: string; contactEmail?: string } | null };
+type RequestDraft = { titleOrField: string; internsRequired: string; requiredProgramsSkills: string; town: string; region: string; durationWeeks: string; expectedStartDate: string; applicationDeadline: string; compensation: string; supervisorName: string; supervisorEmail: string; supervisorPhone: string; additionalRequirements: string };
 
-type LogbookEntry = {
-  id: string;
-  placementId: string;
-  week: number;
-  topic: string;
-  hours: number;
-  status: string;
-  createdAt: string | null;
-};
+const emptyWorkspace: Workspace = { role: '', placements: [], entries: [], affiliation: null };
+const blankRequest: RequestDraft = { titleOrField: '', internsRequired: '1', requiredProgramsSkills: '', town: '', region: 'Central', durationWeeks: '12', expectedStartDate: '', applicationDeadline: '', compensation: '', supervisorName: '', supervisorEmail: '', supervisorPhone: '', additionalRequirements: '' };
 
-type Workspace = {
-  role: string;
-  placements: Placement[];
-  entries: LogbookEntry[];
-};
-
-const emptyWorkspace: Workspace = { role: '', placements: [], entries: [] };
-
-function formatDate(value: string | null) {
+function formatDate(value: string | null | undefined) {
   if (!value) return '—';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat('en-UG', { dateStyle: 'medium' }).format(date);
 }
-
-function sortableDate(value: string | null) {
-  const timestamp = value ? Date.parse(value) : 0;
-  return Number.isNaN(timestamp) ? 0 : timestamp;
-}
-
-function formatStatus(value: string) {
-  return value.replace(/([A-Z])/g, ' $1').replace(/^./, (letter) => letter.toUpperCase());
-}
-
-function statusTone(value: string): 'neutral' | 'success' | 'warning' | 'accent' {
-  if (value === 'active' || value === 'completed') return 'success';
-  if (value === 'pending') return 'warning';
-  if (value === 'returned') return 'accent';
-  return 'neutral';
-}
+function sortableDate(value: string | null) { const timestamp = value ? Date.parse(value) : 0; return Number.isNaN(timestamp) ? 0 : timestamp; }
+function formatStatus(value: string) { return value.replace(/([A-Z])/g, ' $1').replace(/^./, (letter) => letter.toUpperCase()); }
+function statusTone(value: string): 'neutral' | 'success' | 'warning' | 'accent' { if (value === 'active' || value === 'completed' || value === 'verified' || value === 'published') return 'success'; if (value === 'pending' || value === 'underReview') return 'warning'; if (value === 'returned' || value === 'changesRequested' || value === 'rejected') return 'accent'; return 'neutral'; }
 
 export function OrganizationDashboardPage() {
   const { user, profile, loading: authLoading } = useAuth();
-  const scopeKey = user && profile?.role === 'hostSupervisor' && profile.status === 'active' && profile.organizationId
-    ? `${user.id}:${profile.uid}:${profile.organizationId}`
-    : '';
+  const toast = useToast();
+  const scopeKey = user && profile?.role === 'hostSupervisor' && profile.status === 'active' && profile.organizationId ? `${user.id}:${profile.uid}:${profile.organizationId}` : '';
   const [workspace, setWorkspace] = useState<Workspace>(emptyWorkspace);
+  const [requests, setRequests] = useState<HostRequest[]>([]);
+  const [skills, setSkills] = useState<HostSkill[]>([]);
   const [workspaceScope, setWorkspaceScope] = useState('');
+  const [draft, setDraft] = useState<RequestDraft>(blankRequest);
+  const [editingRequestId, setEditingRequestId] = useState('');
+  const [endorsementNotes, setEndorsementNotes] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
+  const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [errorScope, setErrorScope] = useState('');
+  const [formError, setFormError] = useState('');
   const [retry, setRetry] = useState(0);
 
-  useEffect(() => {
-    if (!scopeKey) {
-      setWorkspace(emptyWorkspace);
-      setWorkspaceScope('');
-      setLoading(false);
-      setError('');
-      setErrorScope('');
-      return;
-    }
-    let current = true;
-    setWorkspace(emptyWorkspace);
-    setWorkspaceScope('');
+  const load = useCallback(async () => {
+    if (!scopeKey) return;
     setLoading(true);
     setError('');
-    setErrorScope('');
-    callApi<Workspace>('getMyLogbookWorkspace')
-      .then((result) => {
-        if (current) {
-          setWorkspace(result);
-          setWorkspaceScope(scopeKey);
-        }
-      })
-      .catch(() => {
-        if (current) {
-          setError('We could not load this workspace. Confirm that your account is linked to a verified host organisation, then try again.');
-          setErrorScope(scopeKey);
-        }
-      })
-      .finally(() => {
-        if (current) setLoading(false);
-      });
-    return () => { current = false; };
-  }, [scopeKey, retry]);
+    try {
+      const result = await callApi<Workspace>('getMyLogbookWorkspace');
+      setWorkspace(result);
+      if (result.affiliation?.status === 'verified') {
+        const [requestResult, skillResult] = await Promise.all([
+          callApi<{ records: HostRequest[] }>('getMyPlacementRequests'),
+          callApi<{ records: HostSkill[] }>('getMySkillWorkspace'),
+        ]);
+        setRequests(requestResult.records);
+        setSkills(skillResult.records);
+      } else {
+        setRequests([]);
+        setSkills([]);
+      }
+      setWorkspaceScope(scopeKey);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The host workspace could not be loaded.');
+      setErrorScope(scopeKey);
+    } finally { setLoading(false); }
+  }, [scopeKey]);
+
+  useEffect(() => {
+    if (!scopeKey) { setWorkspace(emptyWorkspace); setRequests([]); setSkills([]); setWorkspaceScope(''); setLoading(false); setError(''); setErrorScope(''); return; }
+    setWorkspace(emptyWorkspace); setRequests([]); setSkills([]); setWorkspaceScope(''); setLoading(true); setError(''); setErrorScope('');
+    void load();
+  }, [scopeKey, retry, load]);
+
+  function beginResubmit(request: HostRequest) {
+    setEditingRequestId(request.id);
+    setDraft({ titleOrField: request.titleOrField, internsRequired: String(request.internsRequired), requiredProgramsSkills: request.requiredProgramsSkills, town: request.town, region: request.region, durationWeeks: String(request.durationWeeks), expectedStartDate: request.expectedStartDate, applicationDeadline: request.applicationDeadline, compensation: request.compensation, supervisorName: request.supervisorName, supervisorEmail: request.supervisorEmail, supervisorPhone: request.supervisorPhone, additionalRequirements: request.additionalRequirements });
+    document.getElementById('host-placement-request-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  async function submitRequest(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFormError(''); setPending(true);
+    try {
+      await callApi('submitPlacementRequest', { ...(editingRequestId ? { requestId: editingRequestId } : {}), ...draft, internsRequired: Number(draft.internsRequired), durationWeeks: Number(draft.durationWeeks) });
+      setDraft({ ...blankRequest, supervisorName: profile?.displayName ?? '', supervisorEmail: profile?.contactEmail ?? profile?.email ?? '', supervisorPhone: profile?.phone ?? '', town: profile?.town ?? '', region: profile?.region ?? 'Central' });
+      setEditingRequestId(''); toast(editingRequestId ? 'Placement request resubmitted for review.' : 'Placement request submitted for administrator review.');
+      await load();
+    } catch (cause) { setFormError(cause instanceof Error ? cause.message : 'The placement request could not be submitted.'); }
+    finally { setPending(false); }
+  }
+
+  async function endorseSkill(skill: HostSkill) {
+    const key = `${skill.placementId}:${skill.skillId}`;
+    const note = (endorsementNotes[key] ?? '').trim();
+    if (!note) { setFormError('Add an endorsement note before confirming a student skill.'); return; }
+    setPending(true); setFormError('');
+    try {
+      await callApi('createSkillEndorsement', { placementId: skill.placementId, studentUid: skill.studentUid, skillId: skill.skillId, note });
+      setEndorsementNotes((current) => ({ ...current, [key]: '' })); toast('Skill endorsement recorded.'); await load();
+    } catch (cause) { setFormError(cause instanceof Error ? cause.message : 'The endorsement could not be saved.'); }
+    finally { setPending(false); }
+  }
 
   const hasWorkspaceForScope = Boolean(scopeKey) && workspaceScope === scopeKey;
   const currentWorkspace = hasWorkspaceForScope ? workspace : emptyWorkspace;
@@ -102,75 +108,53 @@ export function OrganizationDashboardPage() {
   const currentLoading = Boolean(scopeKey) && !currentError && (loading || !hasWorkspaceForScope);
 
   if (authLoading) return <Card role="status"><p>Loading your account…</p></Card>;
-  if (!user) return <Card className="notice-card"><PageHeading eyebrow="Host organisation" title="Sign in to open your workspace" description="Host-supervisor access is provided to individual accounts linked by an administrator to a verified organisation." /><Link className="button button--primary" to="/login">Sign in</Link></Card>;
+  if (!user) return <Card className="notice-card"><PageHeading eyebrow="Host organisation" title="Sign in to open your workspace" description="Host-supervisor access is provided to individual accounts linked by an administrator to an organisation." /><Link className="button button--primary" to="/login">Sign in</Link></Card>;
   if (!profile || profile.status !== 'active') return <Card role="status"><p>Your host workspace is unavailable until your account is active.</p></Card>;
-  if (profile.role !== 'hostSupervisor') return <Card className="notice-card"><PageHeading eyebrow="Host organisation" title="Host-supervisor access required" description="This workspace is available to active host-supervisor accounts linked to a verified organisation." /><Link className="button button--secondary" to="/dashboard">Open your dashboard</Link></Card>;
-  if (!profile.organizationId) return <Card className="notice-card"><PageHeading eyebrow="Host organisation" title="Organisation link required" description="A platform administrator must link your account to a verified host organisation before this workspace is available." /></Card>;
+  if (profile.role !== 'hostSupervisor') return <Card className="notice-card"><PageHeading eyebrow="Host organisation" title="Host-supervisor access required" description="This workspace is available to active host-supervisor accounts linked to an organisation." /><Link className="button button--secondary" to="/dashboard">Open your dashboard</Link></Card>;
+  if (!profile.organizationId) return <Card className="notice-card"><PageHeading eyebrow="Host organisation" title="Organisation link required" description="A platform administrator must link your account to an organisation before this workspace is available." /></Card>;
 
-  const pendingEntries = currentWorkspace.entries
-    .filter((entry) => entry.status === 'pending')
-    .slice()
-    .sort((left, right) => sortableDate(right.createdAt) - sortableDate(left.createdAt));
+  const pendingEntries = currentWorkspace.entries.filter((entry) => entry.status === 'pending').slice().sort((left, right) => sortableDate(right.createdAt) - sortableDate(left.createdAt));
   const entryCounts = new Map<string, number>();
   for (const entry of currentWorkspace.entries) entryCounts.set(entry.placementId, (entryCounts.get(entry.placementId) ?? 0) + 1);
+  const verified = currentWorkspace.affiliation?.status === 'verified';
 
   return <>
-    <PageHeading
-      eyebrow="Host organisation · internship placements"
-      title="Organization dashboard"
-      description="Follow the placements assigned to your supervisor account, monitor weekly learning updates, and open submitted logbooks for review."
-      action={<Link className="button button--primary" to="/logbook">Review logbooks</Link>}
-    />
-    <Card className="notice-card">
-      <p className="strong">Your assigned placement workspace</p>
-      <p className="muted small">This view includes placements assigned to you at your verified host organisation. Student account details and placements assigned to other supervisors are not included.</p>
-    </Card>
-    {currentLoading && <p className="form-hint section" role="status" aria-live="polite">Loading assigned placements and logbook activity…</p>}
-    {currentError && <p className="form-alert section" role="alert">{currentError} <button className="button button--secondary button--small" type="button" onClick={() => setRetry((value) => value + 1)}>Try again</button></p>}
+    <PageHeading eyebrow="Host organisation · internship placements" title="Organization dashboard" description="Manage placement requests, follow your assigned interns, endorse practical skills, and review submitted logbooks." action={<Link className="button button--primary" to="/logbook">Review logbooks</Link>} />
+    {currentLoading && <p className="form-hint section" role="status" aria-live="polite">Loading your organisation and assigned placements…</p>}
+    {currentError && <p className="form-alert section" role="alert">{currentError} <Button size="small" onClick={() => setRetry((value) => value + 1)}>Try again</Button></p>}
+    <Card className="notice-card"><div className="cluster cluster--between"><div><p className="strong">{currentWorkspace.affiliation?.name ?? profile.organizationName ?? 'Your organisation'}</p><p className="muted small">{currentWorkspace.affiliation?.town ?? profile.town ?? '—'} · {currentWorkspace.affiliation?.region ?? profile.region ?? '—'} · {currentWorkspace.affiliation?.contactEmail ?? profile.contactEmail ?? profile.email}</p><p className="muted small">You can access only your organisation and placements assigned to your supervisor account. Public listings are published by administrators after request review.</p></div><div className="cluster"><Tag tone={statusTone(currentWorkspace.affiliation?.status ?? 'pending')}>{formatStatus(currentWorkspace.affiliation?.status ?? 'verification status unavailable')}</Tag>{verified && <Link className="button button--secondary button--small" to="/profile">Edit organisation profile</Link>}<Link className="button button--secondary button--small" to="/notifications">Notifications</Link></div></div>{!verified && <p className="form-hint" style={{ marginTop: 10 }}>An administrator must verify your organisation before placement requests, supervision, or shared-organisation profile edits are available. Contact the platform team if you need a pending or rejected organisation record corrected.</p>}</Card>
+    {formError && <p className="form-alert section" role="alert">{formError}</p>}
 
-    <section className="section" aria-label="Placement and logbook summary">
-      <div className="grid">
-        <MetricCard label="Assigned placements" value={currentWorkspace.placements.length} note="Placements assigned to your account" />
-        <MetricCard label="In progress" value={currentWorkspace.placements.filter((placement) => placement.status === 'active').length} note="Currently underway" />
-        <MetricCard label="Completed" value={currentWorkspace.placements.filter((placement) => placement.status === 'completed').length} note="Marked complete" />
-        <MetricCard label="Awaiting review" value={pendingEntries.length} note="Weekly logbook entries" />
-      </div>
+    <section className="section grid" aria-label="Host placement summary">
+      <MetricCard label="Assigned placements" value={currentWorkspace.placements.length} note="Only placements assigned to your account" />
+      <MetricCard label="In progress" value={currentWorkspace.placements.filter((placement) => placement.status === 'active').length} note="Currently underway" />
+      <MetricCard label="Completed" value={currentWorkspace.placements.filter((placement) => placement.status === 'completed').length} note="Marked complete" />
+      <MetricCard label="Awaiting review" value={pendingEntries.length} note="Weekly logbook entries" />
     </section>
 
-    <section className="section">
-      <div className="section-heading">
-        <div><h2>Placement progress</h2><p className="muted small">Only placements assigned to your supervisor account are shown.</p></div>
-      </div>
-      <Card>
-        {currentWorkspace.placements.length ? <div className="table-wrap"><table>
-          <thead><tr><th>Internship placement</th><th>Logbook entries</th><th>Status</th></tr></thead>
-          <tbody>{currentWorkspace.placements.map((placement) => <tr key={placement.id}>
-            <td>{placement.internshipTitle || 'Field placement'}</td>
-            <td>{entryCounts.get(placement.id) ?? 0}</td>
-            <td><Tag tone={statusTone(placement.status)}>{formatStatus(placement.status || 'unknown')}</Tag></td>
-          </tr>)}</tbody>
-        </table></div> : <EmptyState title={currentLoading ? 'Loading placements' : currentError ? 'Placement records unavailable' : 'No assigned placements yet'}>{currentLoading ? 'Your placement records will appear here.' : currentError ? 'Try loading the workspace again to check for assigned placements.' : 'Placements appear here after the programme team assigns them to your supervisor account.'}</EmptyState>}
-      </Card>
+    <section className="section"><div className="section-heading"><div><h2>Assigned interns and placement progress</h2><p className="muted small">Only placements assigned to your supervisor account are shown.</p></div></div><Card>{currentWorkspace.placements.length ? <div className="table-wrap"><table><thead><tr><th>Student and programme</th><th>Placement</th><th>Logbook entries</th><th>Status</th></tr></thead><tbody>{currentWorkspace.placements.map((placement) => <tr key={placement.id}><td><strong>{placement.studentName || 'Student'}</strong><br /><span className="muted small">{placement.studentCourse || 'Programme not listed'}</span></td><td>{placement.internshipTitle || 'Field placement'}<br /><span className="muted small">{formatDate(placement.startDate)} – {formatDate(placement.endDate)}</span></td><td>{entryCounts.get(placement.id) ?? 0}</td><td><Tag tone={statusTone(placement.status)}>{formatStatus(placement.status || 'unknown')}</Tag></td></tr>)}</tbody></table></div> : <EmptyState title={currentLoading ? 'Loading placements' : currentError ? 'Placement records unavailable' : 'No assigned placements yet'}>{currentLoading ? 'Your placement records will appear here.' : currentError ? 'Try loading the workspace again to check for assigned placements.' : verified ? 'Placements appear here after an administrator assigns a student to your supervisor account.' : 'Placements will be available after your organisation is verified.'}</EmptyState>}</Card></section>
+
+    <section className="section"><div className="section-heading"><div><h2>Logbooks awaiting review</h2><p className="muted small">Review, comment, and sign only entries for placements assigned to you.</p></div><Link className="button button--secondary button--small" to="/logbook">Open logbook</Link></div><Card>{pendingEntries.length ? <div className="table-wrap"><table><thead><tr><th>Week and learning focus</th><th>Student</th><th>Placement</th><th>Submitted</th></tr></thead><tbody>{pendingEntries.slice(0, 10).map((entry) => { const placement = currentWorkspace.placements.find((item) => item.id === entry.placementId); return <tr key={entry.id}><td>Week {entry.week} · {entry.topic} <span className="muted small">({entry.hours} hours)</span></td><td>{placement?.studentName || 'Student'}</td><td>{placement?.internshipTitle || 'Field placement'}</td><td>{formatDate(entry.createdAt)}</td></tr>; })}</tbody></table></div> : <EmptyState title={currentLoading ? 'Loading logbooks' : 'No entries awaiting review'}>New student logbook entries for your assigned placements will appear here.</EmptyState>}</Card></section>
+
+    <section className="section grid grid--wide" aria-label="Placement requests and skills">
+      <Card id="host-placement-request-form"><p className="eyebrow">Administrator-reviewed placement workflow</p><h2 style={{ fontSize: '1.3rem' }}>{editingRequestId ? 'Resubmit placement request' : 'Request interns'}</h2><p className="muted small" style={{ marginTop: 8 }}>Requests are private until reviewed. Only administrators can approve and publish a public listing.</p>{verified ? <form className="form-stack" style={{ marginTop: 14 }} onSubmit={submitRequest}>
+        <label>Placement title or field<input required maxLength={140} value={draft.titleOrField} onChange={(event) => setDraft({ ...draft, titleOrField: event.target.value })} /></label>
+        <div className="form-row"><label>Number of interns<input required type="number" min="1" max="500" step="1" value={draft.internsRequired} onChange={(event) => setDraft({ ...draft, internsRequired: event.target.value })} /></label><label>Duration (weeks)<input required type="number" min="1" max="104" step="1" value={draft.durationWeeks} onChange={(event) => setDraft({ ...draft, durationWeeks: event.target.value })} /></label></div>
+        <label>Required course, programme, or skills<textarea required maxLength={2000} rows={3} value={draft.requiredProgramsSkills} onChange={(event) => setDraft({ ...draft, requiredProgramsSkills: event.target.value })} /></label>
+        <div className="form-row"><label>Town / district<input required maxLength={120} value={draft.town} onChange={(event) => setDraft({ ...draft, town: event.target.value })} /></label><label>Region<select value={draft.region} onChange={(event) => setDraft({ ...draft, region: event.target.value })}>{['Central', 'Eastern', 'Northern', 'Western'].map((region) => <option key={region}>{region}</option>)}</select></label></div>
+        <div className="form-row"><label>Expected start date<input required type="date" value={draft.expectedStartDate} onChange={(event) => setDraft({ ...draft, expectedStartDate: event.target.value })} /></label><label>Application deadline<input required type="date" value={draft.applicationDeadline} onChange={(event) => setDraft({ ...draft, applicationDeadline: event.target.value })} /></label></div>
+        <label>Compensation, stipend, or transport details<input maxLength={500} value={draft.compensation} onChange={(event) => setDraft({ ...draft, compensation: event.target.value })} placeholder="For example, monthly stipend or transport support" /></label>
+        <div className="form-row"><label>Supervisor name<input required maxLength={120} value={draft.supervisorName} onChange={(event) => setDraft({ ...draft, supervisorName: event.target.value })} /></label><label>Supervisor email<input required type="email" maxLength={254} value={draft.supervisorEmail} onChange={(event) => setDraft({ ...draft, supervisorEmail: event.target.value })} /></label></div>
+        <label>Supervisor phone<input maxLength={40} value={draft.supervisorPhone} onChange={(event) => setDraft({ ...draft, supervisorPhone: event.target.value })} /></label>
+        <label>Additional requirements or instructions<textarea maxLength={2000} rows={3} value={draft.additionalRequirements} onChange={(event) => setDraft({ ...draft, additionalRequirements: event.target.value })} /></label>
+        <div className="cluster">{editingRequestId && <Button type="button" variant="secondary" onClick={() => { setEditingRequestId(''); setDraft(blankRequest); }}>Cancel resubmission</Button>}<Button type="submit" variant="primary" disabled={pending}>{pending ? 'Submitting…' : editingRequestId ? 'Resubmit for review' : 'Submit placement request'}</Button></div>
+      </form> : <p className="form-hint" style={{ marginTop: 12 }}>Placement requests are available after organisation verification.</p>}</Card>
+
+      <Card><p className="eyebrow">Request history</p><h2 style={{ fontSize: '1.3rem' }}>Placement requests</h2>{requests.length ? <div className="stack" style={{ marginTop: 14 }}>{requests.slice().sort((a, b) => b.id.localeCompare(a.id)).map((item) => <div className="detail-block" key={item.id}><div className="cluster cluster--between"><strong>{item.titleOrField}</strong><Tag tone={statusTone(item.status)}>{formatStatus(item.status)}</Tag></div><p className="muted small">{item.internsRequired} interns · {item.durationWeeks} weeks · {item.town}, {item.region}</p><p className="muted small">Start {item.expectedStartDate} · deadline {item.applicationDeadline}</p>{item.reviewNote && <p className="form-alert" style={{ marginTop: 8 }}>{item.reviewNote}</p>}{item.status === 'changesRequested' && <Button size="small" variant="secondary" style={{ marginTop: 8 }} onClick={() => beginResubmit(item)}>Edit and resubmit</Button>}</div>)}</div> : <EmptyState title={verified ? 'No requests submitted' : 'Verification required'}>{verified ? 'Submitted requests will appear here with administrator review decisions.' : 'Your organisation must be verified before requests can be submitted.'}</EmptyState>}</Card>
     </section>
 
-    <section className="section">
-      <div className="section-heading">
-        <div><h2>Logbooks awaiting review</h2><p className="muted small">Review and sign off only entries for placements assigned to you.</p></div>
-        <Link className="button button--secondary button--small" to="/logbook">Open logbook</Link>
-      </div>
-      <Card>
-        {pendingEntries.length ? <div className="table-wrap"><table>
-          <thead><tr><th>Week and learning focus</th><th>Placement</th><th>Submitted</th></tr></thead>
-          <tbody>{pendingEntries.slice(0, 6).map((entry) => {
-            const placement = currentWorkspace.placements.find((item) => item.id === entry.placementId);
-            return <tr key={entry.id}>
-              <td>Week {entry.week} · {entry.topic} <span className="muted small">({entry.hours} hours)</span></td>
-              <td>{placement?.internshipTitle || 'Field placement'}</td>
-              <td>{formatDate(entry.createdAt)}</td>
-            </tr>;
-          })}</tbody>
-        </table></div> : <EmptyState title={currentLoading ? 'Loading logbooks' : currentError ? 'Logbook records unavailable' : 'No entries awaiting review'}>{currentLoading ? 'Submitted weekly updates will appear here.' : currentError ? 'Try loading the workspace again to check for submitted entries.' : 'New student logbook entries for your assigned placements will appear here.'}</EmptyState>}
-      </Card>
-    </section>
+    <section className="section"><div className="section-heading"><div><h2>Skill endorsements</h2><p className="muted small">Confirm practical skills only for interns and placements assigned to you.</p></div><Link className="button button--secondary button--small" to="/skills">Open skills workspace</Link></div><Card>{skills.filter((skill) => !skill.endorsedForPlacement).length ? <div className="table-wrap"><table><thead><tr><th>Student</th><th>Placement</th><th>Skill and practice estimate</th><th>Endorsement</th></tr></thead><tbody>{skills.filter((skill) => !skill.endorsedForPlacement).map((skill) => { const placement = currentWorkspace.placements.find((item) => item.id === skill.placementId); const key = `${skill.placementId}:${skill.skillId}`; return <tr key={key}><td>{placement?.studentName || 'Student'}</td><td>{skill.placementTitle}</td><td>{skill.name} · {skill.practicePercent}%</td><td><label>Supervisor note<textarea rows={2} maxLength={1000} value={endorsementNotes[key] ?? ''} onChange={(event) => setEndorsementNotes({ ...endorsementNotes, [key]: event.target.value })} /></label><Button size="small" variant="secondary" style={{ marginTop: 8 }} disabled={pending} onClick={() => void endorseSkill(skill)}>Endorse skill</Button></td></tr>; })}</tbody></table></div> : <EmptyState title={verified ? 'No skills awaiting endorsement' : 'Verification required'}>Student skills for your assigned placements will appear here after your organisation is verified.</EmptyState>}</Card></section>
+
+    <Card className="notice-card section"><p className="strong">Need help with your host account?</p><p className="muted small">Contact the InternshipNodes team about verification, supervisor assignment, or placement requests.</p><div className="cluster" style={{ marginTop: 10 }}><Link className="button button--secondary button--small" to="/#contact">Contact the team</Link><Link className="button button--secondary button--small" to="/notifications">Open notifications</Link></div></Card>
   </>;
 }

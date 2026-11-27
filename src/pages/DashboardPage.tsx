@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Card, EmptyState, MetricCard, PageHeading, ProgressBar, Tag } from '../components/ui';
+import { Button, Card, EmptyState, MetricCard, PageHeading, ProgressBar, Tag, useToast } from '../components/ui';
 import { roleViews } from '../data/content';
 import { useLocalStorage } from '../lib/storage';
 import { useAuth } from '../lib/AuthContext';
@@ -25,7 +25,9 @@ export function DashboardPage() {
   const [placements, setPlacements] = useState<LiveRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [pendingWithdrawId, setPendingWithdrawId] = useState('');
   const { user, profile } = useAuth();
+  const toast = useToast();
   const selectedView = roleViews.find((option) => option.id === view) ?? roleViews[0];
   const stats = previewStats[selectedView.id];
 
@@ -43,6 +45,21 @@ export function DashboardPage() {
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [user, profile]);
+
+  async function withdrawApplication(application: LiveRow) {
+    if (application.status !== 'applied' || !window.confirm(`Withdraw your application for “${application.internshipTitle || 'this opportunity'}”? This is only allowed before review begins.`)) return;
+    setPendingWithdrawId(application.id);
+    setError('');
+    try {
+      await callApi('withdrawApplication', { applicationId: application.id });
+      setApplications((current) => current.map((item) => item.id === application.id ? { ...item, status: 'withdrawn' } : item));
+      toast('Application withdrawn.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The application could not be withdrawn.');
+    } finally {
+      setPendingWithdrawId('');
+    }
+  }
 
   if (!supabaseConfigured) return <>
     <PageHeading eyebrow="Uganda · field attachment" title="Dashboard" description="Example dashboards for students, supervisors, coordinators, and administrators." action={<label><span>Choose a role to view</span><select aria-label="Choose an example dashboard role" value={selectedView.id} onChange={(event) => setView(event.target.value as ViewId)}>{roleViews.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>} />
@@ -77,7 +94,7 @@ export function DashboardPage() {
     {profile.role === 'universityCoordinator' && !profile.institutionId && <p className="form-alert" role="status">No institution is linked to this coordinator profile yet. Contact a platform administrator.</p>}
     {loading && <p className="form-hint" role="status" aria-live="polite">Loading your records…</p>}{error && <p className="form-alert" role="alert">Your records could not be loaded: {error}</p>}
     <section className="section"><div className="grid">{metrics.map((metric) => <MetricCard key={metric.label} label={metric.label} value={metric.value} note={metric.note} />)}</div></section>
-    {profile.role === 'student' && <section className="section"><div className="section-heading"><div><h2>Your applications</h2><p className="muted small">Only applications belonging to your account are shown.</p></div><Link className="button button--secondary button--small" to="/internships">Browse internships</Link></div><Card>{applications.length ? <div className="table-wrap"><table><thead><tr><th>Opportunity</th><th>Host</th><th>Submitted</th><th>Status</th></tr></thead><tbody>{applications.map((item) => <tr key={item.id}><td>{item.internshipTitle || item.id}</td><td>{item.host || '—'}</td><td>{formatDate(item.createdAt)}</td><td><Tag>{(item.status ?? 'unknown').replace(/([A-Z])/g, ' $1')}</Tag></td></tr>)}</tbody></table></div> : <EmptyState title="No applications yet">Browse published internships when you are ready to apply.</EmptyState>}</Card></section>}
+    {profile.role === 'student' && <section className="section"><div className="section-heading"><div><h2>Your applications</h2><p className="muted small">Only applications belonging to your account are shown. You may withdraw only before review begins.</p></div><Link className="button button--secondary button--small" to="/internships">Browse internships</Link></div><Card>{applications.length ? <div className="table-wrap"><table><thead><tr><th>Opportunity</th><th>Host</th><th>Submitted</th><th>Status</th><th>Action</th></tr></thead><tbody>{applications.map((item) => <tr key={item.id}><td>{item.internshipTitle || item.id}</td><td>{item.host || '—'}</td><td>{formatDate(item.createdAt)}</td><td><Tag>{(item.status ?? 'unknown').replace(/([A-Z])/g, ' $1')}</Tag></td><td>{item.status === 'applied' ? <Button size="small" variant="danger" disabled={pendingWithdrawId === item.id} onClick={() => void withdrawApplication(item)}>{pendingWithdrawId === item.id ? 'Withdrawing…' : 'Withdraw'}</Button> : '—'}</td></tr>)}</tbody></table></div> : <EmptyState title="No applications yet">Browse published internships when you are ready to apply.</EmptyState>}</Card></section>}
     <section className="section"><div className="section-heading"><div><h2>{profile.role === 'student' ? 'Your placements' : 'Placement oversight'}</h2><p className="muted small">You’ll only see placements relevant to your account.</p></div></div><Card>{placements.length ? <div className="table-wrap"><table><thead><tr><th>Placement</th><th>Status</th></tr></thead><tbody>{placements.map((item) => <tr key={item.id}><td>{item.internshipTitle || item.id}</td><td><Tag>{(item.status ?? 'unknown').replace(/([A-Z])/g, ' $1')}</Tag></td></tr>)}</tbody></table></div> : <EmptyState title="No placement records yet">Placement records appear after an application is accepted or assigned by the programme team.</EmptyState>}</Card></section>
   </>;
 }

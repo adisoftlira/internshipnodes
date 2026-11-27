@@ -5,6 +5,7 @@ import { useAuth } from '../lib/AuthContext';
 const navigation = [
   { to: '/internships', label: 'Internships' },
   { to: '/dashboard', label: 'Dashboard' },
+  { to: '/notifications', label: 'Notifications' },
   { to: '/logbook', label: 'Logbook' },
   { to: '/skills', label: 'Skills' },
   { to: '/cv', label: 'CV guidance' },
@@ -50,6 +51,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <nav className="primary-nav" aria-label="Main navigation">
             {navigation.map((item) => <NavLink key={item.to} to={item.to} className={({ isActive }) => isActive ? 'nav-link nav-link--active' : 'nav-link'}>{item.label}</NavLink>)}
             {profile?.role === 'hostSupervisor' && profile.status === 'active' && <NavLink to="/organization" className={({ isActive }) => isActive ? 'nav-link nav-link--active' : 'nav-link'}>Host workspace</NavLink>}
+            {profile?.role === 'universityCoordinator' && profile.status === 'active' && <NavLink to="/coordinator" className={({ isActive }) => isActive ? 'nav-link nav-link--active' : 'nav-link'}>Coordinator workspace</NavLink>}
           </nav>
           <div className="header-actions">
             <button className="icon-button" onClick={toggleTheme} type="button" aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} title="Switch theme"><span aria-hidden="true">◐</span></button>

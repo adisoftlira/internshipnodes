@@ -20,15 +20,16 @@ type AdminAccount = {
 type AdminData = {
   users: Row[]; internships: Row[]; applications: Row[]; placements: Row[];
   logbookEntries: Row[]; events: Row[]; resources: Row[]; faqs: Row[];
-  templates: Row[]; enquiries: Row[]; auditLogs: Row[]; organizations: Row[]; institutions: Row[]; skills: Row[];
+  templates: Row[]; enquiries: Row[]; auditLogs: Row[]; organizations: Row[]; institutions: Row[]; placementRequests: Row[]; skills: Row[];
+  metrics: Record<string, { total: number; byStatus: Record<string, number>; byRole: Record<string, number> }>;
 };
-type Section = 'overview' | 'internships' | 'operations' | 'users' | 'partners' | 'skills' | 'content' | 'enquiries' | 'audit';
+type Section = 'overview' | 'placementRequests' | 'internships' | 'operations' | 'users' | 'partners' | 'skills' | 'content' | 'enquiries' | 'audit';
 type ContentCollection = 'events' | 'resources' | 'faqs' | 'templates';
 type NetworkKind = 'organization' | 'institution';
-const emptyData: AdminData = { users: [], internships: [], applications: [], placements: [], logbookEntries: [], events: [], resources: [], faqs: [], templates: [], enquiries: [], auditLogs: [], organizations: [], institutions: [], skills: [] };
+const emptyData: AdminData = { users: [], internships: [], applications: [], placements: [], logbookEntries: [], events: [], resources: [], faqs: [], templates: [], enquiries: [], auditLogs: [], organizations: [], institutions: [], placementRequests: [], skills: [], metrics: {} };
 const roleLabels: Record<AccountRole, string> = { student: 'Student', hostSupervisor: 'Host supervisor', universityCoordinator: 'University coordinator', platformAdmin: 'Platform admin' };
 const sections: { id: Section; label: string }[] = [
-  { id: 'overview', label: 'Overview' }, { id: 'internships', label: 'Internships' },
+  { id: 'overview', label: 'Overview' }, { id: 'placementRequests', label: 'Host requests' }, { id: 'internships', label: 'Internships' },
   { id: 'operations', label: 'Applications & progress' }, { id: 'users', label: 'Users' }, { id: 'partners', label: 'Partners & affiliations' }, { id: 'skills', label: 'Skills & endorsements' },
   { id: 'content', label: 'Public content' }, { id: 'enquiries', label: 'Enquiries' }, { id: 'audit', label: 'Audit log' },
 ];
@@ -220,17 +221,23 @@ export function AdminPage() {
   );
 
   function renderOverview() {
-    const pendingApps = data.applications.filter((item) => ['applied', 'underReview', 'shortlisted'].includes(asString(item.status))).length;
-    const pendingLogs = data.logbookEntries.filter((item) => item.status === 'pending').length;
-    const newEnquiries = data.enquiries.filter((item) => item.status === 'new').length;
-    const draftListings = data.internships.filter((item) => item.status === 'draft').length;
+    const appStatuses = data.metrics.applications?.byStatus ?? {};
+    const pendingApps = ['applied', 'underReview', 'shortlisted'].reduce((total, status) => total + (appStatuses[status] ?? 0), 0);
+    const pendingLogs = data.metrics.logbookEntries?.byStatus?.pending ?? 0;
+    const newEnquiries = data.metrics.enquiries?.byStatus?.new ?? 0;
+    const draftListings = data.metrics.internships?.byStatus?.draft ?? 0;
+    const requestQueue = data.metrics.placementRequests?.byStatus?.pending ?? 0;
     const pendingRegistrations = data.users.filter((item) => item.status === 'pending' && ['hostSupervisor', 'universityCoordinator'].includes(asString(item.role))).sort((a, b) => dateTimestamp(b.createdAt) - dateTimestamp(a.createdAt));
     return <>
       <div className="admin-metrics">
-        <MetricCard label="Registered accounts" value={data.users.length} note="Latest 100 profiles" />
-        <MetricCard label="Published internships" value={data.internships.filter((item) => item.status === 'published').length} note={`${draftListings} drafts awaiting publication`} />
+        <MetricCard label="Registered accounts" value={data.metrics.users?.total ?? 0} note="Exact database total" />
+        <MetricCard label="Published internships" value={data.metrics.internships?.byStatus?.published ?? 0} note={`${draftListings} drafts awaiting publication`} />
         <MetricCard label="Applications to review" value={pendingApps} note="Applied, under review, or shortlisted" />
+        <MetricCard label="Host placement requests" value={requestQueue} note="Awaiting administrator review" />
+        <MetricCard label="Verified hosts" value={data.metrics.organizations?.byStatus?.verified ?? 0} note="Verified organisation records" />
+        <MetricCard label="Pending logbooks" value={pendingLogs} note="Entries awaiting supervisor review" />
         <MetricCard label="Registration reviews" value={pendingRegistrations.length} note="Host and university accounts pending" />
+        <MetricCard label="Verified institutions" value={data.metrics.institutions?.byStatus?.verified ?? 0} note="Verified institution records" />
         <MetricCard label="Open enquiries" value={newEnquiries} note="Submitted contact and partnership requests" />
       </div>
       <section className="section"><Card className="stack"><div className="cluster cluster--between"><div><h2>Registration review queue</h2><p className="muted small">Verify the applicant and affiliation before activating privileged account access.</p></div><Tag tone={pendingRegistrations.length ? 'warning' : 'success'}>{pendingRegistrations.length} pending</Tag></div>{pendingRegistrations.length ? <div className="table-wrap"><table><thead><tr><th>Applicant</th><th>Requested access</th><th>Affiliation</th><th>Submitted</th><th>Decision</th></tr></thead><tbody>{pendingRegistrations.map((item) => { const role = asString(item.role); const affiliation = role === 'hostSupervisor' ? asString(item.organizationName, asString(item.organizationId, '—')) : asString(item.institutionName, asString(item.institutionId, '—')); return <tr key={item.id}><td><strong>{currentUserLabel(item)}</strong><br /><span className="muted small">{asString(item.email)} · {asString(item.phone)}</span></td><td>{roleLabels[role as AccountRole] ?? role}</td><td>{affiliation}<br /><span className="muted small">{asString(item.town)} · {asString(item.region)} · {asString(item.contactEmail)}</span></td><td>{dateLabel(item.createdAt)}</td><td><div className="cluster"><Button size="small" variant="primary" onClick={() => { if (window.confirm(`Approve ${currentUserLabel(item)}? This verifies the linked affiliation and activates the account.`)) void runCallable('reviewRegistration', { uid: item.id, decision: 'approved' }, 'Registration approved.'); }}>Approve</Button><Button size="small" variant="danger" onClick={() => { if (window.confirm(`Reject ${currentUserLabel(item)}? The account and linked affiliation will remain inaccessible.`)) void runCallable('reviewRegistration', { uid: item.id, decision: 'rejected' }, 'Registration rejected.'); }}>Reject</Button></div></td></tr>; })}</tbody></table></div> : <EmptyState title="No pending registrations">New host and university registrations will appear here after email confirmation.</EmptyState>}<p className="form-hint">Student profiles activate after email confirmation. Staff and coordinator registrations remain pending until an administrator approves them.</p></Card></section>
@@ -238,10 +245,11 @@ export function AdminPage() {
         <Card className="stack">
           <div className="cluster cluster--between"><h2>Awaiting attention</h2><Tag tone="warning">Review queue</Tag></div>
           <div className="queue-row"><span>Applications</span><strong>{pendingApps}</strong></div>
+          <div className="queue-row"><span>Host placement requests</span><strong>{requestQueue}</strong></div>
           <div className="queue-row"><span>Logbook entries</span><strong>{pendingLogs}</strong></div>
           <div className="queue-row"><span>New enquiries</span><strong>{newEnquiries}</strong></div>
           <div className="queue-row"><span>Draft internship listings</span><strong>{draftListings}</strong></div>
-          <p className="form-hint">Counts are based on the latest 100 records returned for each collection. Use the relevant section to review records.</p>
+          <p className="form-hint">Headline counts are calculated across the database. Tables show the latest 100 records and may need narrower searches as the platform grows.</p>
         </Card>
         <Card className="stack">
           <div className="cluster cluster--between"><h2>Recent admin activity</h2><Button size="small" variant="quiet" onClick={() => setSection('audit')}>Open audit log</Button></div>
@@ -249,6 +257,24 @@ export function AdminPage() {
         </Card>
       </section>
     </>;
+  }
+
+  function renderPlacementRequests() {
+    const term = search.trim().toLocaleLowerCase();
+    const records = data.placementRequests.filter((item) => !term || `${asString(item.organizationName)} ${asString(item.titleOrField)} ${asString(item.town)} ${asString(item.region)} ${asString(item.status)}`.toLocaleLowerCase().includes(term));
+    return <section className="stack"><div><h2>Host placement requests</h2><p className="muted small">Review requests, ask for clarification, approve to create a draft listing, then publish through the controlled workflow.</p></div>
+      <label className="admin-search" htmlFor="placement-request-search">Search placement requests<input id="placement-request-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Organisation, field, location, or status" /></label>
+      <Card>{records.length ? <div className="table-wrap"><table><thead><tr><th>Request</th><th>Requirements and schedule</th><th>Host supervisor</th><th>Status</th><th>Review / action</th></tr></thead><tbody>{records.map((item) => {
+        const status = asString(item.status, 'pending');
+        const noteKey = `request-${item.id}`;
+        const canReview = status === 'pending' || status === 'underReview';
+        return <tr key={item.id}><td><strong>{asString(item.titleOrField)}</strong><br /><span className="muted small">{asString(item.organizationName)} · {asString(item.town)}, {asString(item.region)} · {String(item.internsRequired ?? 0)} intern(s)</span><br /><span className="muted small">{asString(item.compensation, 'No stipend or transport details supplied')}</span></td>
+          <td>{asString(item.requiredProgramsSkills)}<br /><span className="muted small">{String(item.durationWeeks ?? '—')} weeks · starts {asString(item.expectedStartDate)} · deadline {asString(item.applicationDeadline)}</span><br /><span className="muted small">{asString(item.additionalRequirements)}</span></td>
+          <td>{asString(item.supervisorName)}<br /><a href={`mailto:${asString(item.supervisorEmail)}`}>{asString(item.supervisorEmail)}</a><br /><span className="muted small">{asString(item.supervisorPhone)}</span></td>
+          <td><Tag tone={status === 'published' ? 'success' : status === 'rejected' ? 'accent' : status === 'changesRequested' ? 'warning' : 'neutral'}>{displayStatus(status)}</Tag>{typeof item.reviewNote === 'string' && item.reviewNote && <p className="muted small">{item.reviewNote}</p>}</td>
+          <td><div className="form-stack">{canReview && <><label>Review note<textarea rows={2} maxLength={1500} value={reviewNotes[noteKey] ?? ''} onChange={(event) => setReviewNotes({ ...reviewNotes, [noteKey]: event.target.value })} /></label><div className="cluster">{status === 'pending' && <Button size="small" variant="secondary" onClick={() => void runCallable('reviewPlacementRequest', { requestId: item.id, status: 'underReview', note: reviewNotes[noteKey] ?? '' }, 'Request moved into review.')}>Start review</Button>}<Button size="small" variant="secondary" onClick={() => { if (window.confirm('Return this request to the host with your clarification note?')) void runCallable('reviewPlacementRequest', { requestId: item.id, status: 'changesRequested', note: reviewNotes[noteKey] ?? '' }, 'Clarification requested.'); }}>Request changes</Button><Button size="small" variant="danger" onClick={() => { if (window.confirm('Reject this host placement request?')) void runCallable('reviewPlacementRequest', { requestId: item.id, status: 'rejected', note: reviewNotes[noteKey] ?? '' }, 'Placement request rejected.'); }}>Reject</Button><Button size="small" variant="primary" onClick={() => { if (window.confirm('Approve this request and create a draft listing for administrator review?')) void runCallable('reviewPlacementRequest', { requestId: item.id, status: 'approved', note: reviewNotes[noteKey] ?? '' }, 'Request approved; a draft listing is ready for review.'); }}>Approve</Button></div></>}{status === 'approved' && <><span className="muted small">Draft listing: {asString(item.listingId, 'linked')}</span><Button size="small" variant="primary" onClick={() => { if (window.confirm('Publish this approved listing for student applications?')) void runCallable('publishPlacementRequest', { requestId: item.id }, 'Placement request published.'); }}>Publish listing</Button></>}{status === 'published' && <Link className="button button--secondary button--small" to="/internships">View public listings</Link>}</div></td></tr>;
+      })}</tbody></table></div> : <EmptyState title="No placement requests">Verified hosts’ requests will appear here for review before a public listing can be created.</EmptyState>}</Card>
+    </section>;
   }
 
   function renderInternships() {
@@ -328,7 +354,7 @@ export function AdminPage() {
     return <section className="stack"><div><h2>Administrative audit log</h2><p className="muted small">History entries cannot be edited or deleted. They show who made each change and when, without including private document contents.</p></div><Card>{sorted.length ? <div className="table-wrap"><table><thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Fields</th></tr></thead><tbody>{sorted.map((item) => <tr key={item.id}><td>{dateLabel(item.createdAt)}</td><td>{asString(item.actorUid, 'Operator bootstrap')}<br /><span className="muted small">{asString(item.actorType)}</span></td><td>{asString(item.action)}</td><td>{asString(item.targetType)} / {asString(item.targetId)}</td><td>{Array.isArray(item.changedFields) ? item.changedFields.join(', ') : '—'}</td></tr>)}</tbody></table></div> : <EmptyState title="Audit log is empty">Important admin changes will be recorded here.</EmptyState>}</Card></section>;
   }
 
-  const sectionContent: Record<Section, () => React.ReactNode> = { overview: renderOverview, internships: renderInternships, operations: renderOperations, users: renderUsers, partners: renderPartners, skills: renderSkills, content: renderContent, enquiries: renderEnquiries, audit: renderAudit };
+  const sectionContent: Record<Section, () => React.ReactNode> = { overview: renderOverview, placementRequests: renderPlacementRequests, internships: renderInternships, operations: renderOperations, users: renderUsers, partners: renderPartners, skills: renderSkills, content: renderContent, enquiries: renderEnquiries, audit: renderAudit };
   return <>
     <PageHeading eyebrow="Platform administration · Uganda" title="Admin dashboard" description={`Signed in as ${verifiedAdmin?.email || user?.email || 'authorized administrator'}. Manage publishing and platform workflows from one protected workspace.`} action={<Button size="small" variant="secondary" onClick={() => void reload()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh data'}</Button>} />
     <div className="admin-security-banner"><span className="admin-security-dot" aria-hidden="true" /><p><strong>Admin controls</strong><span>Only authorized administrators can change accounts and listings.</span></p></div>
@@ -337,6 +363,6 @@ export function AdminPage() {
     {loadError && <Card role="alert" className="form-alert"><strong>Could not load admin records.</strong><p>{loadError}</p><Button size="small" style={{ marginTop: 8 }} onClick={() => void reload()}>Try again</Button></Card>}
     {actionErrorText && <Card role="alert" className="form-alert admin-action-error"><strong>Action not completed</strong><p>{actionErrorText}</p><Button size="small" variant="quiet" onClick={() => setActionErrorText('')}>Dismiss</Button></Card>}
     {sectionContent[section]()}
-    <p className="form-hint section">For scalability, list views currently load at most 100 records from each collection. Searching applies to the loaded set.</p>
+    <p className="form-hint section">Headline statistics use database-wide counts. List views load the latest 100 records per collection; search applies to that loaded set.</p>
   </>;
 }

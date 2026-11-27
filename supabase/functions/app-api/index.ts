@@ -3,7 +3,8 @@ import { assertProfileCanLink, chooseFirestoreProfile, isProtectedAdminEmail, is
 import { createAppApiHandler, serializeForHttp } from '../_shared/http.ts';
 import { LegacyProfileScanLimitError, scanLegacyProfilesForEmail as scanLegacyProfilePages } from '../_shared/legacy-profile-scan.ts';
 import { RegistrationValidationError, registrationRoles, ugandaRegions, validateRegistrationMetadata as validateRegistrationMetadataPure } from '../_shared/registrationValidation.ts';
-import { FieldPath, FieldValue, FirestoreRest, type DocumentReference, type DocumentSnapshot } from '../_shared/firestore.ts';
+import { canAccessCoordinatorInstitution, canEditLogbookEntry, canReadNotification, canSaveRequestDerivedListingStatus, canTransitionPlacementRequest, canWithdrawApplication, isStudentLogbookEntryOwner, validateLogbookEntry, validatePlacementRequest, WorkflowValidationError } from '../_shared/workflowLogic.ts';
+import { FieldPath, FieldValue, FirestoreRest, type DocumentReference, type DocumentSnapshot, type Transaction } from '../_shared/firestore.ts';
 
 const projectId = Deno.env.get('FIREBASE_PROJECT_ID') || 'aditermship';
 const serviceAccountJson = Deno.env.get('FIREBASE_SERVICE_ACCOUNT_JSON') || '';
@@ -269,6 +270,22 @@ async function audit(actorUid: string, action: string, targetType: string, targe
   });
 }
 
+type NotificationPayload = { type: string; title: string; message: string; href: string };
+function notifyUser(transaction: Transaction, uid: string, payload: NotificationPayload) {
+  transaction.create(db.collection('notifications').doc(), {
+    recipientUid: uid, ...payload, readAt: null, createdAt: FieldValue.serverTimestamp(),
+  });
+}
+function notifyRole(transaction: Transaction, role: Role, payload: NotificationPayload) {
+  transaction.create(db.collection('notifications').doc(), {
+    recipientRole: role, ...payload, readBy: [], createdAt: FieldValue.serverTimestamp(),
+  });
+}
+function validationError(cause: unknown): never {
+  if (cause instanceof WorkflowValidationError) throw new HttpsError('invalid-argument', cause.message);
+  throw cause;
+}
+
 function requireId(value: unknown, field = 'id') {
   const id = text(value, field, 128, true);
   if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new HttpsError('invalid-argument', `${field} has an invalid format.`);
@@ -315,15 +332,16 @@ const updateMyProfile = onCall(async (request) => {
   if (!current.exists) throw new HttpsError('not-found', 'Your application profile does not exist.');
   const role = current.get('role') as Role;
   const profile = validateProfileUpdate(role, input);
-  const affiliationId = role === 'hostSupervisor' ? current.get('organizationId') : role === 'universityCoordinator' ? current.get('institutionId') : '';
   const affiliationCollection = role === 'hostSupervisor' ? 'organizations' : 'institutions';
   const auditRef = db.collection('auditLogs').doc();
+  const affiliationAuditRef = db.collection('auditLogs').doc();
   await db.runTransaction(async (transaction) => {
     const fresh = await transaction.get(currentRef);
     if (!fresh.exists || fresh.get('role') !== role || fresh.get('status') !== 'active') throw new HttpsError('failed-precondition', 'Your profile changed or is no longer active. Reload and try again.');
     let affiliationRef: DocumentReference | undefined;
     let affiliationFields: Record<string, unknown> | undefined;
     if (role !== 'student') {
+      const affiliationId = role === 'hostSupervisor' ? fresh.get('organizationId') : fresh.get('institutionId');
       if (typeof affiliationId !== 'string' || !affiliationId) throw new HttpsError('failed-precondition', 'A verified affiliation is required before updating organisation or institution details.');
       affiliationRef = db.collection(affiliationCollection).doc(affiliationId);
       const affiliation = await transaction.get(affiliationRef);
@@ -335,6 +353,7 @@ const updateMyProfile = onCall(async (request) => {
     transaction.update(currentRef, { ...profile, updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid });
     if (affiliationRef && affiliationFields) transaction.update(affiliationRef, { ...affiliationFields, updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid });
     transaction.create(auditRef, { actorUid: auth.uid, actorType: 'user', action: 'profile.updated', targetType: 'user', targetId: auth.uid, changedFields: Object.keys(profile), createdAt: FieldValue.serverTimestamp() });
+    if (affiliationRef && affiliationFields) transaction.create(affiliationAuditRef, { actorUid: auth.uid, actorType: 'user', action: `${role === 'hostSupervisor' ? 'organization' : 'institution'}.profile_updated`, targetType: role === 'hostSupervisor' ? 'organization' : 'institution', targetId: affiliationRef.id, changedFields: Object.keys(affiliationFields), createdAt: FieldValue.serverTimestamp() });
   });
   return { ok: true };
 });
@@ -646,6 +665,9 @@ const saveInternship = onCall(async (request) => {
   await db.runTransaction(async (transaction) => {
     const prior = input.id ? await transaction.get(ref) : null;
     if (input.id && !prior?.exists) throw new HttpsError('not-found', 'The internship listing no longer exists.');
+    if (prior?.exists && typeof prior.get('sourcePlacementRequestId') === 'string' && !canSaveRequestDerivedListingStatus(prior.get('status'), status)) {
+      throw new HttpsError('failed-precondition', 'Request-derived listing status changes must use the approved request publication workflow.');
+    }
     const organization = organizationId ? await transaction.get(db.collection('organizations').doc(organizationId)) : null;
     if (organizationId && !organization?.exists) throw new HttpsError('failed-precondition', 'The linked host organisation does not exist.');
     if (status === 'published' && organization?.get('status') !== 'verified') throw new HttpsError('failed-precondition', 'Only a verified host organisation can be published.');
@@ -668,6 +690,7 @@ const saveInternship = onCall(async (request) => {
     };
     transaction.set(ref, payload, { merge: true });
     transaction.create(auditRef, { actorUid: auth.uid, actorType: 'user', action: prior?.exists ? 'internship.updated' : 'internship.created', targetType: 'internship', targetId: id, changedFields: Object.keys(payload), createdAt: FieldValue.serverTimestamp() });
+    if (status === 'published' && prior?.get('status') !== 'published') notifyRole(transaction, 'student', { type: 'listingPublished', title: 'New placement opportunity', message: `A new placement in ${town} is open for applications.`, href: `/internships/${id}` });
   });
   return { id };
 });
@@ -679,6 +702,7 @@ const deleteInternship = onCall(async (request) => {
   const ref = db.collection('internships').doc(id);
   const existing = await ref.get();
   if (!existing.exists) throw new HttpsError('not-found', 'The internship listing no longer exists.');
+  if (typeof existing.get('sourcePlacementRequestId') === 'string') throw new HttpsError('failed-precondition', 'Request-derived listings cannot be deleted through this action; preserve the request and audit trail.');
   const applications = await db.collection('applications').where('internshipId', '==', id).limit(1).get();
   if (!applications.empty) throw new HttpsError('failed-precondition', 'This listing has applications. Archive it instead of deleting it.');
   await ref.delete();
@@ -880,6 +904,10 @@ const saveNetworkRecord = onCall(async (request) => {
   await db.runTransaction(async (transaction) => {
     const prior = input.id ? await transaction.get(ref) : null;
     if (input.id && !prior?.exists) throw new HttpsError('not-found', 'The organization or institution no longer exists.');
+    const affiliationField = kind === 'organization' ? 'organizationId' : 'institutionId';
+    const linkedUsers = prior?.exists && prior.get('status') !== status
+      ? await transaction.get(db.collection('users').where(affiliationField, '==', id).limit(100))
+      : null;
     const payload = {
       name, town, region, contactEmail, status,
       updatedAt: FieldValue.serverTimestamp(),
@@ -889,6 +917,10 @@ const saveNetworkRecord = onCall(async (request) => {
     };
     transaction.set(ref, payload, { merge: true });
     transaction.create(auditRef, { actorUid: auth.uid, actorType: 'user', action: `${kind}.${status}`, targetType: kind, targetId: id, changedFields: Object.keys(payload), createdAt: FieldValue.serverTimestamp() });
+    if (linkedUsers) for (const linkedUser of linkedUsers.docs) {
+      if (linkedUser.get('status') !== 'active') continue;
+      notifyUser(transaction, linkedUser.id, { type: 'verification', title: status === 'verified' ? 'Affiliation verified' : status === 'rejected' ? 'Affiliation status updated' : 'Affiliation review reopened', message: `${name} is now marked ${status}.`, href: kind === 'organization' ? '/organization' : '/coordinator' });
+    }
   });
   return { id };
 });
@@ -921,6 +953,7 @@ const reviewRegistration = onCall(async (request) => {
       transaction.update(affiliationRef, { status: 'rejected', updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid });
     }
     transaction.create(auditRef, { actorUid: auth.uid, actorType: 'user', action: `registration.${decision}`, targetType: 'user', targetId: uid, changedFields: ['status', field], createdAt: FieldValue.serverTimestamp() });
+    notifyUser(transaction, uid, { type: 'verification', title: decision === 'approved' ? 'Organisation or institution verified' : 'Registration review update', message: decision === 'approved' ? 'Your account is active and your linked affiliation has been verified.' : 'Your registration was not approved. Contact the platform team if you need to provide further information.', href: '/dashboard' });
   });
   return { ok: true, status: decision === 'approved' ? 'active' : 'rejected' };
 });
@@ -968,10 +1001,11 @@ const reviewApplication = onCall(async (request) => {
     let organizationId = '';
     let availableSlots = 0;
     const internshipRef = db.collection('internships').doc(String(appSnapshot.get('internshipId')));
+    studentSnapshot = await transaction.get(db.collection('users').doc(String(appSnapshot.get('studentUid'))));
+    if (!studentSnapshot.exists || studentSnapshot.get('status') !== 'active' || studentSnapshot.get('role') !== 'student') throw new HttpsError('failed-precondition', 'The student profile is no longer available for application review.');
     if (status === 'accepted') {
-      const studentRef = db.collection('users').doc(String(appSnapshot.get('studentUid')));
-      [internshipSnapshot, studentSnapshot] = await Promise.all([transaction.get(internshipRef), transaction.get(studentRef)]);
-      if (!internshipSnapshot.exists || !studentSnapshot.exists || studentSnapshot.get('status') !== 'active' || studentSnapshot.get('role') !== 'student') {
+      internshipSnapshot = await transaction.get(internshipRef);
+      if (!internshipSnapshot.exists) {
         throw new HttpsError('failed-precondition', 'The listing or student profile is no longer available for placement.');
       }
       if (internshipSnapshot.get('status') !== 'published') throw new HttpsError('failed-precondition', 'Reopen the internship listing before accepting an application.');
@@ -985,6 +1019,7 @@ const reviewApplication = onCall(async (request) => {
     }
     transaction.update(appRef, { status, reviewNote: note, reviewedBy: auth.uid, reviewedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
     transaction.create(applicationAuditRef, { actorUid: auth.uid, actorType: 'user', action: `application.${status}`, targetType: 'application', targetId: applicationId, changedFields: ['status', 'reviewNote'], createdAt: FieldValue.serverTimestamp() });
+    notifyUser(transaction, String(appSnapshot.get('studentUid')), { type: 'applicationStatus', title: `Application ${status.replace(/([A-Z])/g, ' $1').toLowerCase()}`, message: note || `Your application for “${asText(appSnapshot.get('internshipTitle'))}” was updated.`, href: '/dashboard' });
     if (status === 'accepted' && internshipSnapshot && studentSnapshot) {
       transaction.update(internshipRef, { slots: availableSlots - 1, updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid });
       transaction.create(slotAuditRef, { actorUid: auth.uid, actorType: 'user', action: 'internship.slot_reserved', targetType: 'internship', targetId: internshipSnapshot.id, changedFields: ['slots'], createdAt: FieldValue.serverTimestamp() });
@@ -1001,6 +1036,9 @@ const reviewApplication = onCall(async (request) => {
         createdBy: auth.uid,
       });
       transaction.create(placementAuditRef, { actorUid: auth.uid, actorType: 'user', action: 'placement.created', targetType: 'placement', targetId: placementRef.id, changedFields: ['studentUid', 'internshipId', 'status'], createdAt: FieldValue.serverTimestamp() });
+      notifyUser(transaction, String(appSnapshot.get('studentUid')), { type: 'placementAssigned', title: 'Placement assigned', message: `You have been assigned to “${asText(appSnapshot.get('internshipTitle'))}”.`, href: '/dashboard' });
+      const supervisorUid = internshipSnapshot.get('supervisorUid');
+      if (typeof supervisorUid === 'string' && supervisorUid) notifyUser(transaction, supervisorUid, { type: 'placementAssigned', title: 'New intern assigned', message: `A student has been assigned to “${asText(appSnapshot.get('internshipTitle'))}”.`, href: '/organization' });
     }
   });
   return { ok: true, placementId: status === 'accepted' ? placementRef.id : null };
@@ -1025,6 +1063,9 @@ const assignPlacementSupervisor = onCall(async (request) => {
     if (typeof placement.get('organizationId') !== 'string' || !placement.get('organizationId') || placement.get('organizationId') !== organizationId) throw new HttpsError('failed-precondition', 'The supervisor organisation must exactly match the verified host organisation linked to this placement.');
     transaction.update(placementRef, { supervisorUid, organizationId, updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid });
     transaction.create(auditRef, { actorUid: auth.uid, actorType: 'user', action: 'placement.supervisor_assigned', targetType: 'placement', targetId: placementId, changedFields: ['supervisorUid', 'organizationId'], createdAt: FieldValue.serverTimestamp() });
+    const studentUid = String(placement.get('studentUid') ?? '');
+    if (studentUid) notifyUser(transaction, studentUid, { type: 'placementAssigned', title: 'Host supervisor assigned', message: 'A host supervisor has been assigned to your placement.', href: '/dashboard' });
+    notifyUser(transaction, supervisorUid, { type: 'placementAssigned', title: 'Placement assigned for supervision', message: 'You have been assigned to supervise a student placement.', href: '/organization' });
   });
   return { ok: true };
 });
@@ -1043,6 +1084,164 @@ const setPlacementStatus = onCall(async (request) => {
     if (placement.get('status') !== 'active') throw new HttpsError('failed-precondition', 'Only an active placement may be completed.');
     transaction.update(placementRef, { status: 'completed', completedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid });
     transaction.create(auditRef, { actorUid: auth.uid, actorType: 'user', action: 'placement.completed', targetType: 'placement', targetId: placementId, changedFields: ['status', 'completedAt'], createdAt: FieldValue.serverTimestamp() });
+    const studentUid = String(placement.get('studentUid') ?? '');
+    if (studentUid) notifyUser(transaction, studentUid, { type: 'placementCompleted', title: 'Placement marked complete', message: 'Your placement has been marked complete. You can still access and download your logbook.', href: '/logbook' });
+    const supervisorUid = String(placement.get('supervisorUid') ?? '');
+    if (supervisorUid) notifyUser(transaction, supervisorUid, { type: 'placementCompleted', title: 'Placement marked complete', message: 'A placement you supervise has been marked complete.', href: '/organization' });
+  });
+  return { ok: true };
+});
+
+const submitPlacementRequest = onCall(async (request) => {
+  const auth = requireAuth(request);
+  const profileRef = db.collection('users').doc(auth.uid);
+  const profile = await profileRef.get();
+  if (!profile.exists || profile.get('status') !== 'active' || profile.get('role') !== 'hostSupervisor') throw new HttpsError('permission-denied', 'An active host supervisor account is required.');
+  const organizationId = profile.get('organizationId');
+  if (typeof organizationId !== 'string' || !organizationId) throw new HttpsError('failed-precondition', 'Your account must be linked to a verified organisation.');
+  const input = record(request.data);
+  let fields;
+  try { fields = validatePlacementRequest(input); } catch (cause) { validationError(cause); }
+  const organizationRef = db.collection('organizations').doc(organizationId);
+  const requestId = input.requestId ? requireId(input.requestId, 'requestId') : db.collection('placementRequests').doc().id;
+  const requestRef = db.collection('placementRequests').doc(requestId);
+  const auditRef = db.collection('auditLogs').doc();
+  await db.runTransaction(async (transaction) => {
+    const [organization, prior] = await Promise.all([transaction.get(organizationRef), transaction.get(requestRef)]);
+    if (!organization.exists || organization.get('status') !== 'verified') throw new HttpsError('failed-precondition', 'A verified host organisation is required to submit placement requests.');
+    if (prior.exists && (prior.get('organizationId') !== organizationId || prior.get('requestedBy') !== auth.uid || prior.get('status') !== 'changesRequested')) throw new HttpsError('permission-denied', 'Only the requesting supervisor may resubmit a request that was returned for changes.');
+    const payload = { ...fields, organizationId, organizationName: asText(organization.get('name')), requestedBy: auth.uid, status: 'pending', updatedAt: FieldValue.serverTimestamp(), ...(prior.exists ? { resubmittedAt: FieldValue.serverTimestamp() } : { createdAt: FieldValue.serverTimestamp() }) };
+    if (prior.exists) transaction.update(requestRef, payload); else transaction.create(requestRef, payload);
+    transaction.create(auditRef, { actorUid: auth.uid, actorType: 'user', action: prior.exists ? 'placementRequest.resubmitted' : 'placementRequest.submitted', targetType: 'placementRequest', targetId: requestId, changedFields: Object.keys(payload), createdAt: FieldValue.serverTimestamp() });
+    notifyRole(transaction, 'platformAdmin', { type: 'placementRequest', title: prior.exists ? 'Placement request resubmitted' : 'New host placement request', message: `${asText(organization.get('name'))} submitted “${fields.titleOrField}”.`, href: '/admin?section=placementRequests' });
+  });
+  return { id: requestId };
+});
+
+const getMyPlacementRequests = onCall(async (request) => {
+  const auth = requireAuth(request);
+  const profile = await db.collection('users').doc(auth.uid).get();
+  if (!profile.exists || profile.get('status') !== 'active' || profile.get('role') !== 'hostSupervisor') throw new HttpsError('permission-denied', 'An active host supervisor account is required.');
+  const organizationId = profile.get('organizationId');
+  const organization = typeof organizationId === 'string' ? await db.collection('organizations').doc(organizationId).get() : null;
+  if (!organization?.exists || organization.get('status') !== 'verified') throw new HttpsError('permission-denied', 'A verified host organisation is required.');
+  const snapshot = await db.collection('placementRequests').where('organizationId', '==', organizationId).limit(100).get();
+  return { records: snapshot.docs.map((item) => ({ id: item.id, ...(serializeForHttp(item.data()) as Record<string, unknown>) })) };
+});
+
+const reviewPlacementRequest = onCall(async (request) => {
+  const auth = await requireAdmin(request);
+  const input = record(request.data);
+  const id = requireId(input.requestId, 'requestId');
+  const status = text(input.status, 'status', 24, true);
+  if (!['underReview', 'changesRequested', 'approved', 'rejected'].includes(status)) throw new HttpsError('invalid-argument', 'Choose a valid placement-request review decision.');
+  const note = text(input.note ?? '', 'note', 1500, status === 'changesRequested' || status === 'rejected');
+  const requestRef = db.collection('placementRequests').doc(id);
+  const auditRef = db.collection('auditLogs').doc();
+  const listingRef = db.collection('internships').doc();
+  await db.runTransaction(async (transaction) => {
+    const placementRequest = await transaction.get(requestRef);
+    if (!placementRequest.exists) throw new HttpsError('not-found', 'The placement request no longer exists.');
+    if (!canTransitionPlacementRequest(placementRequest.get('status'), status)) throw new HttpsError('failed-precondition', 'This placement request cannot move to the selected status.');
+    let listingId = placementRequest.get('listingId');
+    if (status === 'approved' && typeof listingId !== 'string') {
+      const organizationId = String(placementRequest.get('organizationId') ?? '');
+      const organization = await transaction.get(db.collection('organizations').doc(organizationId));
+      if (!organization.exists || organization.get('status') !== 'verified') throw new HttpsError('failed-precondition', 'The host organisation must remain verified before approval.');
+      listingId = listingRef.id;
+      const compensation = asText(placementRequest.get('compensation'));
+      transaction.create(listingRef, {
+        title: placementRequest.get('titleOrField'), host: organization.get('name'), organizationId,
+        role: placementRequest.get('titleOrField'), town: placementRequest.get('town'), region: placementRequest.get('region'),
+        slots: placementRequest.get('internsRequired'), support: /transport/i.test(compensation) ? 'Transport' : /stipend|paid/i.test(compensation) ? 'Paid' : 'Unpaid',
+        description: placementRequest.get('additionalRequirements') ?? '', requirements: placementRequest.get('requiredProgramsSkills'),
+        status: 'draft', sourcePlacementRequestId: id, expectedStartDate: placementRequest.get('expectedStartDate'),
+        applicationDeadline: placementRequest.get('applicationDeadline'), durationWeeks: placementRequest.get('durationWeeks'),
+        createdAt: FieldValue.serverTimestamp(), createdBy: auth.uid, updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid,
+      });
+    }
+    transaction.update(requestRef, { status, reviewNote: note, reviewedBy: auth.uid, reviewedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), ...(status === 'approved' ? { listingId } : {}) });
+    transaction.create(auditRef, { actorUid: auth.uid, actorType: 'user', action: `placementRequest.${status}`, targetType: 'placementRequest', targetId: id, changedFields: ['status', 'reviewNote', ...(status === 'approved' ? ['listingId'] : [])], createdAt: FieldValue.serverTimestamp() });
+    const requester = String(placementRequest.get('requestedBy') ?? '');
+    if (requester) notifyUser(transaction, requester, { type: 'placementRequest', title: `Placement request ${status.replace(/([A-Z])/g, ' $1').toLowerCase()}`, message: note || `Your request “${asText(placementRequest.get('titleOrField'))}” was updated.`, href: '/organization' });
+  });
+  return { ok: true };
+});
+
+const publishPlacementRequest = onCall(async (request) => {
+  const auth = await requireAdmin(request);
+  const input = record(request.data);
+  const id = requireId(input.requestId, 'requestId');
+  const requestRef = db.collection('placementRequests').doc(id);
+  const auditRef = db.collection('auditLogs').doc();
+  await db.runTransaction(async (transaction) => {
+    const placementRequest = await transaction.get(requestRef);
+    if (!placementRequest.exists || placementRequest.get('status') !== 'approved') throw new HttpsError('failed-precondition', 'Only an approved request can be published.');
+    const listingId = placementRequest.get('listingId');
+    if (typeof listingId !== 'string') throw new HttpsError('failed-precondition', 'The approved request has no linked draft listing.');
+    const listingRef = db.collection('internships').doc(listingId);
+    const [listing, organization] = await Promise.all([transaction.get(listingRef), transaction.get(db.collection('organizations').doc(String(placementRequest.get('organizationId'))))]);
+    if (!listing.exists || listing.get('status') !== 'draft' || listing.get('sourcePlacementRequestId') !== id || listing.get('organizationId') !== placementRequest.get('organizationId')) throw new HttpsError('failed-precondition', 'The linked request-derived listing must be a matching draft before publication.');
+    if (!organization.exists || organization.get('status') !== 'verified') throw new HttpsError('failed-precondition', 'The host organisation must remain verified before publication.');
+    transaction.update(listingRef, { status: 'published', publishedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid });
+    transaction.update(requestRef, { status: 'published', publishedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
+    transaction.create(auditRef, { actorUid: auth.uid, actorType: 'user', action: 'placementRequest.published', targetType: 'placementRequest', targetId: id, changedFields: ['status', 'listingId'], createdAt: FieldValue.serverTimestamp() });
+    const requester = String(placementRequest.get('requestedBy') ?? '');
+    if (requester) notifyUser(transaction, requester, { type: 'listingPublished', title: 'Placement published', message: `The placement “${asText(placementRequest.get('titleOrField'))}” is now open to student applications.`, href: `/internships/${listingId}` });
+    notifyRole(transaction, 'student', { type: 'listingPublished', title: 'New placement opportunity', message: `A new placement in ${asText(placementRequest.get('town'))} is open for applications.`, href: `/internships/${listingId}` });
+  });
+  return { ok: true };
+});
+
+const withdrawApplication = onCall(async (request) => {
+  const auth = requireAuth(request);
+  const input = record(request.data);
+  const applicationId = requireId(input.applicationId, 'applicationId');
+  const applicationRef = db.collection('applications').doc(applicationId);
+  const auditRef = db.collection('auditLogs').doc();
+  await db.runTransaction(async (transaction) => {
+    const application = await transaction.get(applicationRef);
+    if (!application.exists || application.get('studentUid') !== auth.uid) throw new HttpsError('permission-denied', 'This application is not available to your account.');
+    if (!canWithdrawApplication(application.get('status'))) throw new HttpsError('failed-precondition', 'Only an application still awaiting review can be withdrawn.');
+    transaction.update(applicationRef, { status: 'withdrawn', withdrawnAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
+    transaction.create(auditRef, { actorUid: auth.uid, actorType: 'user', action: 'application.withdrawn', targetType: 'application', targetId: applicationId, changedFields: ['status', 'withdrawnAt'], createdAt: FieldValue.serverTimestamp() });
+    notifyRole(transaction, 'platformAdmin', { type: 'application', title: 'Student withdrew an application', message: `Application ${applicationId} was withdrawn before review.`, href: '/admin?section=applications' });
+  });
+  return { ok: true };
+});
+
+const getMyNotifications = onCall(async (request) => {
+  const auth = requireAuth(request);
+  const profile = await db.collection('users').doc(auth.uid).get();
+  if (!profile.exists || profile.get('status') !== 'active') throw new HttpsError('permission-denied', 'An active profile is required.');
+  const role = String(profile.get('role'));
+  const [personal, roleWide] = await Promise.all([
+    db.collection('notifications').where('recipientUid', '==', auth.uid).limit(100).get(),
+    db.collection('notifications').where('recipientRole', '==', role).limit(100).get(),
+  ]);
+  const byId = new Map([...personal.docs, ...roleWide.docs].map((item) => [item.id, item]));
+  const records = [...byId.values()].filter((item) => canReadNotification({ recipientUid: item.get('recipientUid'), recipientRole: item.get('recipientRole') }, { uid: auth.uid, role })).map((item) => ({
+    id: item.id, type: item.get('type') ?? 'update', title: item.get('title') ?? 'Update', message: item.get('message') ?? '', href: item.get('href') ?? '/dashboard',
+    read: item.get('recipientUid') === auth.uid ? Boolean(item.get('readAt')) : Array.isArray(item.get('readBy')) && (item.get('readBy') as unknown[]).includes(auth.uid),
+    createdAt: serializeForHttp(item.get('createdAt')) ?? null,
+  }));
+  records.sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')));
+  return { records };
+});
+
+const markNotificationRead = onCall(async (request) => {
+  const auth = requireAuth(request);
+  const profile = await db.collection('users').doc(auth.uid).get();
+  if (!profile.exists || profile.get('status') !== 'active') throw new HttpsError('permission-denied', 'An active profile is required.');
+  const ref = db.collection('notifications').doc(requireId(record(request.data).notificationId, 'notificationId'));
+  await db.runTransaction(async (transaction) => {
+    const notification = await transaction.get(ref);
+    if (!notification.exists || !canReadNotification({ recipientUid: notification.get('recipientUid'), recipientRole: notification.get('recipientRole') }, { uid: auth.uid, role: String(profile.get('role')) })) throw new HttpsError('permission-denied', 'This notification is not available to your account.');
+    if (notification.get('recipientUid') === auth.uid) transaction.update(ref, { readAt: FieldValue.serverTimestamp() });
+    else {
+      const readBy = Array.isArray(notification.get('readBy')) ? notification.get('readBy') as string[] : [];
+      if (!readBy.includes(auth.uid)) transaction.update(ref, { readBy: [...readBy, auth.uid] });
+    }
   });
   return { ok: true };
 });
@@ -1057,7 +1256,8 @@ const getMyLogbookWorkspace = onCall(async (request) => {
   else if (role === 'hostSupervisor') {
     const organizationId = profile.get('organizationId');
     const organization = typeof organizationId === 'string' ? await db.collection('organizations').doc(organizationId).get() : null;
-    if (!organization?.exists || organization.get('status') !== 'verified') throw new HttpsError('permission-denied', 'A verified host organisation is required for supervisor access.');
+    if (!organization?.exists) throw new HttpsError('permission-denied', 'Your host organisation link could not be found.');
+    if (organization.get('status') !== 'verified') return { role, placements: [], entries: [], affiliation: serializeForHttp({ id: organization.id, ...organization.data() }) };
     placementQuery = db.collection('placements').where('supervisorUid', '==', auth.uid);
   }
   else if (role === 'universityCoordinator' && profile.get('institutionId')) {
@@ -1068,24 +1268,143 @@ const getMyLogbookWorkspace = onCall(async (request) => {
   else throw new HttpsError('permission-denied', 'This account cannot access the logbook workspace.');
   const placementSnapshot = await placementQuery.limit(100).get();
   const organizationId = profile.get('organizationId');
+  let affiliation: DocumentSnapshot | null = null;
+  if (role === 'hostSupervisor' && typeof organizationId === 'string') affiliation = await db.collection('organizations').doc(organizationId).get();
+  if (role === 'universityCoordinator' && typeof profile.get('institutionId') === 'string') affiliation = await db.collection('institutions').doc(String(profile.get('institutionId'))).get();
   const placements = placementSnapshot.docs
     .filter((item) => role !== 'hostSupervisor' || item.get('organizationId') === organizationId)
-    .map((item) => ({ id: item.id, studentUid: item.get('studentUid') ?? '', supervisorUid: item.get('supervisorUid') ?? '', status: item.get('status') ?? '', internshipTitle: item.get('internshipTitle') ?? item.get('internshipId') ?? '' }));
-  const entrySnapshots = await Promise.all(placements.map((placement) => db.collection('logbookEntries').where('placementId', '==', placement.id).limit(100).get()));
-  const entries = entrySnapshots.flatMap((snapshot) => snapshot.docs.map((item) => ({
+    .map((item) => ({ id: item.id, studentUid: item.get('studentUid') ?? '', supervisorUid: item.get('supervisorUid') ?? '', institutionId: item.get('institutionId') ?? '', organizationId: item.get('organizationId') ?? '', status: item.get('status') ?? '', internshipTitle: item.get('internshipTitle') ?? item.get('internshipId') ?? '', startDate: serializeForHttp(item.get('startDate')) ?? null, endDate: serializeForHttp(item.get('endDate')) ?? null }));
+  const scopedPlacements = await Promise.all(placements.map(async (placement) => {
+    const [student, organization, institution, supervisor] = await Promise.all([
+      db.collection('users').doc(String(placement.studentUid)).get(),
+      typeof placement.organizationId === 'string' && placement.organizationId ? db.collection('organizations').doc(placement.organizationId).get() : Promise.resolve(null),
+      typeof placement.institutionId === 'string' && placement.institutionId ? db.collection('institutions').doc(placement.institutionId).get() : Promise.resolve(null),
+      typeof placement.supervisorUid === 'string' && placement.supervisorUid ? db.collection('users').doc(placement.supervisorUid).get() : Promise.resolve(null),
+    ]);
+    return {
+      ...placement,
+      studentName: student.exists ? asText(student.get('displayName')) : '',
+      studentEmail: student.exists && role === 'student' ? asText(student.get('email')) : '',
+      studentCourse: student.exists ? asText(student.get('course')) : '',
+      studentStudyYear: student.exists ? asText(student.get('studyYear')) : '',
+      hostName: organization?.exists ? asText(organization.get('name')) : '',
+      hostTown: organization?.exists ? asText(organization.get('town')) : '',
+      hostRegion: organization?.exists ? asText(organization.get('region')) : '',
+      hostContactEmail: organization?.exists ? asText(organization.get('contactEmail')) : '',
+      institutionName: institution?.exists ? asText(institution.get('name')) : '',
+      institutionTown: institution?.exists ? asText(institution.get('town')) : '',
+      institutionRegion: institution?.exists ? asText(institution.get('region')) : '',
+      supervisorName: supervisor?.exists ? asText(supervisor.get('displayName')) : '',
+      supervisorEmail: supervisor?.exists ? asText(supervisor.get('contactEmail')) : '',
+    };
+  }));
+  const entrySnapshots = await Promise.all(scopedPlacements.map((placement) => db.collection('logbookEntries').where('placementId', '==', placement.id).limit(100).get()));
+  const entries = entrySnapshots.flatMap((snapshot) => snapshot.docs
+    .filter((item) => role !== 'student' || isStudentLogbookEntryOwner(item.get('studentUid'), auth.uid))
+    .map((item) => ({
     id: item.id,
     placementId: item.get('placementId') ?? '',
     studentUid: item.get('studentUid') ?? '',
     week: item.get('week') ?? 0,
     topic: item.get('topic') ?? '',
+    theory: item.get('theory') ?? '',
     tasks: item.get('tasks') ?? '',
     result: item.get('result') ?? '',
+    challenges: item.get('challenges') ?? '',
+    lessons: item.get('lessons') ?? '',
+    notes: item.get('notes') ?? '',
+    dateStart: item.get('dateStart') ?? '',
+    dateEnd: item.get('dateEnd') ?? '',
     hours: item.get('hours') ?? 0,
     status: item.get('status') ?? 'pending',
     reviewNote: item.get('reviewNote') ?? '',
+    reviewedBy: item.get('reviewedBy') ?? '',
+    reviewerName: asText(item.get('reviewerName')),
+    reviewedAt: serializeForHttp(item.get('reviewedAt')) ?? null,
+    reviewHistory: serializeForHttp(Array.isArray(item.get('reviewHistory')) ? item.get('reviewHistory') : []),
     createdAt: serializeForHttp(item.get('createdAt')) ?? null,
   })));
-  return { role, placements, entries };
+  return { role, placements: scopedPlacements, entries, affiliation: affiliation?.exists ? serializeForHttp({ id: affiliation.id, ...affiliation.data() }) : null };
+});
+
+const getMyCoordinatorWorkspace = onCall(async (request) => {
+  const auth = requireAuth(request);
+  const profile = await db.collection('users').doc(auth.uid).get();
+  if (!profile.exists || profile.get('status') !== 'active' || profile.get('role') !== 'universityCoordinator') throw new HttpsError('permission-denied', 'An active university coordinator account is required.');
+  const institutionId = profile.get('institutionId');
+  if (typeof institutionId !== 'string' || !institutionId) throw new HttpsError('failed-precondition', 'Your coordinator account is not linked to an institution.');
+  const institution = await db.collection('institutions').doc(institutionId).get();
+  if (!institution.exists || institution.get('status') !== 'verified') throw new HttpsError('permission-denied', 'A verified institution is required for coordinator access.');
+  const [placementSnapshot, visitsSnapshot] = await Promise.all([
+    db.collection('placements').where('institutionId', '==', institutionId).limit(100).get(),
+    db.collection('coordinatorVisits').where('institutionId', '==', institutionId).limit(100).get(),
+  ]);
+  const placements = await Promise.all(placementSnapshot.docs.map(async (placement) => {
+    if (!canAccessCoordinatorInstitution(institutionId, placement.get('institutionId'))) return null;
+    const studentUid = String(placement.get('studentUid') ?? '');
+    const [student, logbooks] = await Promise.all([
+      db.collection('users').doc(studentUid).get(),
+      db.collection('logbookEntries').where('placementId', '==', placement.id).limit(100).get(),
+    ]);
+    const skills = student.exists ? await db.collection('users').doc(studentUid).collection('skills').limit(100).get() : null;
+    const entryRows = logbooks.docs.map((entry) => ({ id: entry.id, week: entry.get('week') ?? 0, hours: Number(entry.get('hours') ?? 0), status: entry.get('status') ?? 'pending', topic: entry.get('topic') ?? '', submittedAt: serializeForHttp(entry.get('submittedAt') ?? entry.get('createdAt')) ?? null }));
+    const dates = entryRows.map((entry) => entry.submittedAt ? Date.parse(String(entry.submittedAt)) : 0).filter((value) => value > 0);
+    const lastLogbookAt = dates.length ? new Date(Math.max(...dates)).toISOString() : null;
+    const lastDate = lastLogbookAt ? Date.parse(lastLogbookAt) : 0;
+    return {
+      id: placement.id,
+      studentUid,
+      studentName: student.exists ? asText(student.get('displayName')) : '',
+      course: student.exists ? asText(student.get('course')) : '',
+      studyYear: student.exists ? asText(student.get('studyYear')) : '',
+      status: placement.get('status') ?? '',
+      internshipTitle: placement.get('internshipTitle') ?? placement.get('internshipId') ?? '',
+      organizationId: placement.get('organizationId') ?? '',
+      supervisorUid: placement.get('supervisorUid') ?? '',
+      startDate: serializeForHttp(placement.get('startDate')) ?? null,
+      endDate: serializeForHttp(placement.get('endDate')) ?? null,
+      logbookEntries: entryRows.length,
+      signedEntries: entryRows.filter((entry) => entry.status === 'signed').length,
+      pendingEntries: entryRows.filter((entry) => entry.status === 'pending').length,
+      totalHours: entryRows.reduce((total, entry) => total + (Number.isFinite(entry.hours) ? entry.hours : 0), 0),
+      lastLogbookAt,
+      overdue: placement.get('status') === 'active' && (!lastDate || Date.now() - lastDate > 7 * 24 * 60 * 60 * 1000),
+      skills: skills?.docs.map((skill) => ({ id: skill.id, name: skill.get('name') ?? skill.id, practicePercent: skill.get('practicePercent') ?? 0 })) ?? [],
+    };
+  }));
+  const visitRecords = visitsSnapshot.docs.filter((item) => canAccessCoordinatorInstitution(institutionId, item.get('institutionId'))).map((item) => ({ id: item.id, placementId: item.get('placementId') ?? '', studentUid: item.get('studentUid') ?? '', visitAt: serializeForHttp(item.get('visitAt')) ?? null, purpose: item.get('purpose') ?? '', notes: item.get('notes') ?? '', status: item.get('status') ?? 'planned', createdAt: serializeForHttp(item.get('createdAt')) ?? null }));
+  return { institution: serializeForHttp({ id: institution.id, name: institution.get('name') ?? '', town: institution.get('town') ?? '', region: institution.get('region') ?? '', contactEmail: institution.get('contactEmail') ?? '', status: institution.get('status') ?? '' }), placements: placements.filter((item): item is NonNullable<typeof item> => item !== null), visits: visitRecords, limits: { placements: 100, visits: 100, logbookEntriesPerPlacement: 100, skillsPerStudent: 100 } };
+});
+
+const saveCoordinatorVisit = onCall(async (request) => {
+  const auth = requireAuth(request);
+  const profileRef = db.collection('users').doc(auth.uid);
+  const profile = await profileRef.get();
+  if (!profile.exists || profile.get('status') !== 'active' || profile.get('role') !== 'universityCoordinator') throw new HttpsError('permission-denied', 'An active university coordinator account is required.');
+  const institutionId = profile.get('institutionId');
+  if (typeof institutionId !== 'string' || !institutionId) throw new HttpsError('failed-precondition', 'Your coordinator account is not linked to an institution.');
+  const institution = await db.collection('institutions').doc(institutionId).get();
+  if (!institution.exists || institution.get('status') !== 'verified') throw new HttpsError('permission-denied', 'A verified institution is required for coordinator access.');
+  const input = record(request.data);
+  const placementId = requireId(input.placementId, 'placementId');
+  const visitAt = text(input.visitAt, 'visitAt', 40, true);
+  if (Number.isNaN(Date.parse(visitAt))) throw new HttpsError('invalid-argument', 'Enter a valid visit date and time.');
+  const purpose = text(input.purpose, 'purpose', 500, true);
+  const notes = text(input.notes ?? '', 'notes', 3000);
+  const status = text(input.status ?? 'planned', 'status', 20, true);
+  if (!['planned', 'completed'].includes(status)) throw new HttpsError('invalid-argument', 'Choose a planned or completed visit.');
+  if (status === 'completed' && !notes) throw new HttpsError('invalid-argument', 'Add visit notes before marking a visit completed.');
+  const visitRef = db.collection('coordinatorVisits').doc();
+  const auditRef = db.collection('auditLogs').doc();
+  await db.runTransaction(async (transaction) => {
+    const placement = await transaction.get(db.collection('placements').doc(placementId));
+    if (!placement.exists || !canAccessCoordinatorInstitution(institutionId, placement.get('institutionId'))) throw new HttpsError('permission-denied', 'This placement is outside your institution.');
+    const studentUid = String(placement.get('studentUid') ?? '');
+    transaction.create(visitRef, { institutionId, placementId, studentUid, coordinatorUid: auth.uid, visitAt: new Date(visitAt), purpose, notes, status, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
+    transaction.create(auditRef, { actorUid: auth.uid, actorType: 'user', action: `coordinatorVisit.${status}`, targetType: 'coordinatorVisit', targetId: visitRef.id, changedFields: ['visitAt', 'purpose', 'notes', 'status'], createdAt: FieldValue.serverTimestamp() });
+    notifyUser(transaction, studentUid, { type: 'coordinatorVisit', title: status === 'planned' ? 'Institution visit scheduled' : 'Institution visit recorded', message: purpose, href: '/dashboard' });
+  });
+  return { id: visitRef.id };
 });
 
 const createLogbookEntry = onCall(async (request) => {
@@ -1094,27 +1413,70 @@ const createLogbookEntry = onCall(async (request) => {
   if (!profile.exists || profile.get('status') !== 'active' || profile.get('role') !== 'student') throw new HttpsError('permission-denied', 'An active student account is required.');
   const input = record(request.data);
   const placementId = requireId(input.placementId, 'placementId');
-  const week = Number(input.week);
-  const hours = Number(input.hours);
-  if (!Number.isInteger(week) || week < 1 || week > 52) throw new HttpsError('invalid-argument', 'Week must be a whole number from 1 to 52.');
-  if (!Number.isFinite(hours) || hours < 1 || hours > 168) throw new HttpsError('invalid-argument', 'Hours must be from 1 to 168 for a week.');
-  const payload = {
-    week,
-    hours,
-    topic: text(input.topic, 'topic', 120, true),
-    tasks: text(input.tasks, 'tasks', 1000, true),
-    result: text(input.result, 'result', 1000, true),
-  };
+  let payload;
+  try { payload = validateLogbookEntry(input, true); } catch (cause) { validationError(cause); }
   const placementRef = db.collection('placements').doc(placementId);
   const entryRef = db.collection('logbookEntries').doc();
   const auditRef = db.collection('auditLogs').doc();
   await db.runTransaction(async (transaction) => {
     const placement = await transaction.get(placementRef);
     if (!placement.exists || placement.get('studentUid') !== auth.uid || placement.get('status') !== 'active') throw new HttpsError('permission-denied', 'Choose one of your active placements.');
-    transaction.create(entryRef, { ...payload, placementId, studentUid: auth.uid, status: 'pending', createdAt: FieldValue.serverTimestamp() });
+    transaction.create(entryRef, { ...payload, placementId, studentUid: auth.uid, status: 'pending', createdAt: FieldValue.serverTimestamp(), submittedAt: FieldValue.serverTimestamp(), reviewHistory: [] });
     transaction.create(auditRef, { actorUid: auth.uid, actorType: 'user', action: 'logbook.submitted', targetType: 'logbookEntry', targetId: entryRef.id, changedFields: ['week', 'hours', 'status'], createdAt: FieldValue.serverTimestamp() });
+    const supervisorUid = placement.get('supervisorUid');
+    if (typeof supervisorUid === 'string' && supervisorUid) notifyUser(transaction, supervisorUid, { type: 'logbookSubmitted', title: 'Logbook entry for review', message: `A student submitted week ${payload.week} for your assigned placement.`, href: '/logbook' });
   });
   return { id: entryRef.id };
+});
+
+const saveLogbookDraft = onCall(async (request) => {
+  const auth = requireAuth(request);
+  const profile = await db.collection('users').doc(auth.uid).get();
+  if (!profile.exists || profile.get('status') !== 'active' || profile.get('role') !== 'student') throw new HttpsError('permission-denied', 'An active student account is required.');
+  const input = record(request.data);
+  const placementId = requireId(input.placementId, 'placementId');
+  let fields;
+  try { fields = validateLogbookEntry(input, false); } catch (cause) { validationError(cause); }
+  const entryId = input.entryId ? requireId(input.entryId, 'entryId') : db.collection('logbookEntries').doc().id;
+  const entryRef = db.collection('logbookEntries').doc(entryId);
+  const placementRef = db.collection('placements').doc(placementId);
+  const auditRef = db.collection('auditLogs').doc();
+  await db.runTransaction(async (transaction) => {
+    const [placement, existing] = await Promise.all([transaction.get(placementRef), transaction.get(entryRef)]);
+    if (!placement.exists || placement.get('studentUid') !== auth.uid || placement.get('status') !== 'active') throw new HttpsError('permission-denied', 'Choose one of your active placements.');
+    if (existing.exists && (existing.get('studentUid') !== auth.uid || !canEditLogbookEntry(existing.get('status')))) throw new HttpsError('permission-denied', 'Only your draft or returned entry can be edited.');
+    const payload = { ...fields, placementId, studentUid: auth.uid, status: 'draft', updatedAt: FieldValue.serverTimestamp(), ...(existing.exists ? {} : { createdAt: FieldValue.serverTimestamp(), reviewHistory: [] }) };
+    if (existing.exists) transaction.update(entryRef, payload); else transaction.create(entryRef, payload);
+    transaction.create(auditRef, { actorUid: auth.uid, actorType: 'user', action: existing.exists ? 'logbook.draft_updated' : 'logbook.draft_saved', targetType: 'logbookEntry', targetId: entryId, changedFields: Object.keys(payload), createdAt: FieldValue.serverTimestamp() });
+  });
+  return { id: entryId };
+});
+
+const submitLogbookEntry = onCall(async (request) => {
+  const auth = requireAuth(request);
+  const profile = await db.collection('users').doc(auth.uid).get();
+  if (!profile.exists || profile.get('status') !== 'active' || profile.get('role') !== 'student') throw new HttpsError('permission-denied', 'An active student account is required.');
+  const input = record(request.data);
+  const placementId = requireId(input.placementId, 'placementId');
+  let fields;
+  try { fields = validateLogbookEntry(input, true); } catch (cause) { validationError(cause); }
+  const entryId = input.entryId ? requireId(input.entryId, 'entryId') : db.collection('logbookEntries').doc().id;
+  const entryRef = db.collection('logbookEntries').doc(entryId);
+  const placementRef = db.collection('placements').doc(placementId);
+  const auditRef = db.collection('auditLogs').doc();
+  await db.runTransaction(async (transaction) => {
+    const [placement, existing] = await Promise.all([transaction.get(placementRef), transaction.get(entryRef)]);
+    if (!placement.exists || placement.get('studentUid') !== auth.uid || placement.get('status') !== 'active') throw new HttpsError('permission-denied', 'Choose one of your active placements.');
+    if (existing.exists && (existing.get('studentUid') !== auth.uid || existing.get('placementId') !== placementId || !canEditLogbookEntry(existing.get('status')))) throw new HttpsError('permission-denied', 'Only your draft or returned entry can be submitted.');
+    const priorHistory = existing.exists && Array.isArray(existing.get('reviewHistory')) ? existing.get('reviewHistory') : [];
+    const payload = { ...fields, placementId, studentUid: auth.uid, status: 'pending', submittedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), ...(existing.exists ? { reviewNote: FieldValue.delete(), reviewedBy: FieldValue.delete(), reviewedAt: FieldValue.delete(), reviewerName: FieldValue.delete(), lastReviewedBy: FieldValue.delete(), lastReviewedAt: FieldValue.delete() } : { createdAt: FieldValue.serverTimestamp() }), reviewHistory: priorHistory };
+    if (existing.exists) transaction.update(entryRef, payload); else transaction.create(entryRef, payload);
+    transaction.create(auditRef, { actorUid: auth.uid, actorType: 'user', action: 'logbook.submitted', targetType: 'logbookEntry', targetId: entryId, changedFields: Object.keys(payload), createdAt: FieldValue.serverTimestamp() });
+    const supervisorUid = placement.get('supervisorUid');
+    if (typeof supervisorUid === 'string' && supervisorUid) notifyUser(transaction, supervisorUid, { type: 'logbookSubmitted', title: 'Logbook entry for review', message: `A student submitted week ${fields.week} for your assigned placement.`, href: '/logbook' });
+    else notifyRole(transaction, 'platformAdmin', { type: 'logbookSubmitted', title: 'Logbook needs supervisor assignment', message: `Entry ${entryId} was submitted without an assigned supervisor.`, href: '/admin?section=placements' });
+  });
+  return { id: entryId };
 });
 
 const getMySkillWorkspace = onCall(async (request) => {
@@ -1233,8 +1595,12 @@ const reviewLogbookEntry = onCall(async (request) => {
     }
     if (!isAdmin && !isAssignedSupervisor) throw new HttpsError('permission-denied', 'Only the assigned supervisor may sign this entry; administrators may return it for correction.');
     if (isAdmin && decision === 'signed') throw new HttpsError('permission-denied', 'An administrator cannot sign on behalf of the assigned supervisor.');
-    transaction.update(entryRef, { status: decision, reviewNote: note, reviewedBy: caller.uid, reviewedAt: FieldValue.serverTimestamp() });
-    transaction.create(auditRef, { actorUid: caller.uid, actorType: 'user', action: `logbook.${decision}`, targetType: 'logbookEntry', targetId: entryId, changedFields: ['status', 'reviewNote'], createdAt: FieldValue.serverTimestamp() });
+    const reviewHistory = Array.isArray(entry.get('reviewHistory')) ? entry.get('reviewHistory') as Record<string, unknown>[] : [];
+    const reviewerName = asText(profile.get('displayName'));
+    transaction.update(entryRef, { status: decision, reviewNote: note, reviewedBy: caller.uid, reviewerName, reviewedAt: FieldValue.serverTimestamp(), reviewHistory: [...reviewHistory, { decision, note, reviewerUid: caller.uid, reviewerName, reviewedAt: new Date() }] });
+    transaction.create(auditRef, { actorUid: caller.uid, actorType: 'user', action: `logbook.${decision}`, targetType: 'logbookEntry', targetId: entryId, changedFields: ['status', 'reviewNote', 'reviewedBy', 'reviewerName', 'reviewedAt', 'reviewHistory'], createdAt: FieldValue.serverTimestamp() });
+    const studentUid = String(entry.get('studentUid') ?? '');
+    if (studentUid) notifyUser(transaction, studentUid, { type: 'logbookReview', title: decision === 'signed' ? 'Logbook entry signed' : 'Logbook changes requested', message: note, href: '/logbook' });
   });
   return { ok: true };
 });
@@ -1280,6 +1646,11 @@ const apiCallableHandlers: Record<string, CallableHandler<any>> = {
   reviewRegistration,
   setAccountStatus,
   reviewApplication,
+  withdrawApplication,
+  submitPlacementRequest,
+  getMyPlacementRequests,
+  reviewPlacementRequest,
+  publishPlacementRequest,
   assignPlacementSupervisor,
   setPlacementStatus,
   getMyDashboard,
@@ -1288,7 +1659,11 @@ const apiCallableHandlers: Record<string, CallableHandler<any>> = {
   completeProfileUpload,
   createProfileDownload,
   getMyLogbookWorkspace,
+  getMyCoordinatorWorkspace,
+  saveCoordinatorVisit,
   createLogbookEntry,
+  saveLogbookDraft,
+  submitLogbookEntry,
   getMySkills,
   saveMySkill,
   addStarterSkills,
@@ -1296,27 +1671,52 @@ const apiCallableHandlers: Record<string, CallableHandler<any>> = {
   getAdminSkillWorkspace,
   createSkillEndorsement,
   reviewLogbookEntry,
+  getMyNotifications,
+  markNotificationRead,
   resolveEnquiry,
   getAdminAccounts,
 };
 
 const adminDashboardCollections = [
   'users', 'internships', 'applications', 'placements', 'logbookEntries', 'events', 'resources',
-  'faqs', 'templates', 'enquiries', 'auditLogs', 'organizations', 'institutions',
+  'faqs', 'templates', 'enquiries', 'auditLogs', 'organizations', 'institutions', 'placementRequests',
 ] as const;
 
+async function scanAdminCollectionCounts(name: (typeof adminDashboardCollections)[number]) {
+  let cursor: DocumentSnapshot | undefined;
+  let total = 0;
+  const byStatus: Record<string, number> = {};
+  const byRole: Record<string, number> = {};
+  for (let page = 0; page < 10000; page += 1) {
+    let query = db.collection(name).limit(500);
+    if (cursor) query = query.startAfter(cursor);
+    const snapshot = await query.get();
+    total += snapshot.size;
+    for (const item of snapshot.docs) {
+      const status = item.get('status');
+      if (typeof status === 'string') byStatus[status] = (byStatus[status] ?? 0) + 1;
+      const role = item.get('role');
+      if (typeof role === 'string') byRole[role] = (byRole[role] ?? 0) + 1;
+    }
+    if (snapshot.size < 500) return { total, byStatus, byRole };
+    cursor = snapshot.docs[snapshot.docs.length - 1];
+  }
+  throw new HttpsError('resource-exhausted', `Exact totals for ${name} are not available right now. Try again later.`);
+}
+
 async function loadAdminDashboard(actor: VerifiedActor) {
-  const [collectionResults, skillsResult, accountsResult] = await Promise.all([
+  const [collectionResults, skillsResult, accountsResult, metricPairs] = await Promise.all([
     Promise.all(adminDashboardCollections.map(async (name) => {
       const snapshot = await db.collection(name).orderBy('createdAt', 'desc').limit(100).get();
       return [name, snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))] as const;
     })),
     getAdminSkillWorkspace.run(createInternalRequest(actor, undefined)),
     getAdminAccounts.run(createInternalRequest(actor, undefined)),
+    Promise.all(adminDashboardCollections.map(async (name) => [name, await scanAdminCollectionCounts(name)] as const)),
   ]);
   const records = Object.fromEntries(collectionResults.map(([name, rows]) => [name, serializeForHttp(rows)]));
   return {
-    data: { ...records, skills: serializeForHttp(skillsResult.records) },
+    data: { ...records, skills: serializeForHttp(skillsResult.records), metrics: Object.fromEntries(metricPairs) },
     accounts: serializeForHttp(accountsResult.accounts),
   };
 }
