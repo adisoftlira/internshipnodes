@@ -1,17 +1,9 @@
 import { useState } from 'react';
 import { Button, Card, PageHeading, Tag } from '../components/ui';
+import { SitePageBody } from '../components/SitePageBody';
 import { reportChapters } from '../data/content';
+import { sitePageDefaults, useSitePage } from '../lib/siteContent';
 import { useLocalStorage } from '../lib/storage';
-
-const chapterGuidance = [
-  'Use this opening section to confirm the report is your work and acknowledge the people and institutions that supported your attachment.',
-  'Summarise the placement, objectives, major activities, key learning, and recommendations in a concise overview. Write this after the main chapters.',
-  'Introduce the field attachment, its objectives, scope, duration, and the methods you used to learn and record your work.',
-  'Describe the host organisation, its mandate, structure, services, and the department or team where you were attached.',
-  'Organise your duties and experiences by task or week. Explain how classroom knowledge was applied and include specific examples.',
-  'Reflect on difficulties and how you responded. Connect skills gained to evidence from your work rather than listing them without examples.',
-  'Summarise what you learned and make practical recommendations for the host, your institution, and future interns.',
-];
 
 function countWords(text: string) {
   const trimmed = text.trim();
@@ -19,9 +11,13 @@ function countWords(text: string) {
 }
 
 export function ReportPage() {
+  const { page } = useSitePage('report');
   const [activeChapter, setActiveChapter] = useState(0);
   const [drafts, setDrafts] = useLocalStorage<Record<string, string>>('report-chapter-drafts', {});
-  const chapter = reportChapters[activeChapter];
+  const chapters = (page.chapters ?? reportChapters.join('\n')).split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+  const instructions = (page.chapterGuidance ?? sitePageDefaults.report.chapterGuidance ?? '').split(/\r?\n/);
+  const activeIndex = Math.min(activeChapter, Math.max(0, chapters.length - 1));
+  const chapter = chapters[activeIndex] ?? 'Report chapter';
   const draft = drafts[chapter] ?? '';
 
   const updateDraft = (value: string) => {
@@ -30,11 +26,8 @@ export function ReportPage() {
 
   return (
     <>
-      <PageHeading
-        eyebrow="Report writing"
-        title="Build your attachment report"
-        description="Work through the report one chapter at a time. Drafts autosave in this browser, with no account required."
-      />
+      <PageHeading eyebrow={page.eyebrow} title={page.title} description={page.description} />
+      <Card className="section"><SitePageBody content={page.body ?? ''} /></Card>
 
       <Card className="stack" style={{ marginBottom: 18 }}>
         <div className="cluster cluster--between">
@@ -42,29 +35,29 @@ export function ReportPage() {
             <p className="eyebrow">Suggested structure</p>
             <h2>Report outline</h2>
           </div>
-          <Tag tone="warning">7 sections</Tag>
+          <Tag tone="warning">{chapters.length} sections</Tag>
         </div>
         <ol className="list">
-          {reportChapters.map((item, index) => (
-            <li key={item} className="cluster" style={{ alignItems: 'flex-start' }}>
+          {chapters.map((item, index) => (
+            <li key={`${item}-${index}`} className="cluster" style={{ alignItems: 'flex-start' }}>
               <Tag>{String(index + 1).padStart(2, '0')}</Tag>
               <span>{item}</span>
             </li>
           ))}
-          <li><span className="strong">After Chapter 5:</span> References and appendices, such as work samples or relevant forms.</li>
+          <li><span className="strong">Additional material:</span> References and appendices, such as work samples or relevant forms.</li>
         </ol>
       </Card>
 
       <section aria-label="Draft a report chapter" className="stack">
         <div className="cluster" role="tablist" aria-label="Report chapters">
-          {reportChapters.map((item, index) => (
+          {chapters.map((item, index) => (
             <Button
-              key={item}
+              key={`${item}-${index}`}
               id={`report-tab-${index}`}
               role="tab"
-              aria-selected={activeChapter === index}
+              aria-selected={activeIndex === index}
               aria-controls="report-chapter-panel"
-              variant={activeChapter === index ? 'primary' : 'secondary'}
+              variant={activeIndex === index ? 'primary' : 'secondary'}
               size="small"
               onClick={() => setActiveChapter(index)}
             >
@@ -73,7 +66,7 @@ export function ReportPage() {
           ))}
         </div>
 
-        <Card id="report-chapter-panel" role="tabpanel" aria-labelledby={`report-tab-${activeChapter}`} className="stack">
+        <Card id="report-chapter-panel" role="tabpanel" aria-labelledby={`report-tab-${activeIndex}`} className="stack">
           <div className="cluster cluster--between">
             <div>
               <p className="eyebrow">Draft workspace</p>
@@ -81,7 +74,7 @@ export function ReportPage() {
             </div>
             <Tag tone="success">Autosaves locally</Tag>
           </div>
-          <p className="muted">{chapterGuidance[activeChapter]}</p>
+          <p className="muted">{instructions[activeIndex] ?? page.description}</p>
           <label htmlFor="chapter-draft">Your working notes</label>
           <textarea
             id="chapter-draft"

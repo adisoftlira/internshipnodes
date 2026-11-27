@@ -2,8 +2,9 @@ import { Link } from 'react-router-dom';
 import { Card, MetricCard, Tag } from '../components/ui';
 import { placements, regions } from '../data/content';
 import { usePublishedRecords } from '../lib/usePublishedRecords';
+import { useSitePage } from '../lib/siteContent';
 
-type Listing = { id: string; title?: string; role: string; host: string; town: string; region: string; slots: number };
+ type Listing = { id: string; title?: string; role: string; host: string; town: string; region: string; slots: number };
 const prototypeListings: Listing[] = placements.map((item) => ({ ...item, id: String(item.id), title: item.role }));
 
 const quickLinks = [
@@ -16,15 +17,17 @@ const quickLinks = [
 
 export function HomePage() {
   const { records: published, loading, isPrototype } = usePublishedRecords<Listing>('internships', prototypeListings);
+  const { page } = useSitePage('home');
   const availableSlots = published.reduce((total, placement) => total + Number(placement.slots || 0), 0);
 
   return (
     <>
+      {page.announcement && <aside className="notice-card" aria-label="Announcement" style={{ marginBottom: 18 }}>{page.announcement}</aside>}
       <section className="hero" aria-labelledby="home-title">
         <div className="hero-copy">
-          <p className="eyebrow">Practical experience, within reach</p>
-          <h1 id="home-title">Attachment that builds careers across Uganda.</h1>
-          <p className="muted">Explore field attachment opportunities, find useful student resources, and make each week of practical experience count—from Kampala to Gulu, Jinja to Mbarara.</p>
+          <p className="eyebrow">{page.eyebrow}</p>
+          <h1 id="home-title">{page.title}</h1>
+          <p className="muted">{page.description}</p>
           <div className="hero-actions"><Link className="button button--primary" to="/internships">Explore internships</Link><Link className="button button--secondary" to="/signup">Join as a student or organization</Link><Link className="button button--quiet" to="/resources">Browse resources</Link></div>
           {isPrototype && <p className="form-hint" style={{ marginTop: 16 }}>These listings are examples, not current opportunities. Check back for live listings.</p>}
         </div>

@@ -4,6 +4,8 @@ import { faqs as exampleFaqs, partnerInstitutions, resourceTemplates } from '../
 import { supabaseConfigured } from '../lib/supabase';
 import { callApi } from '../lib/api';
 import { usePublishedRecords } from '../lib/usePublishedRecords';
+import { SitePageBody } from '../components/SitePageBody';
+import { useSitePage } from '../lib/siteContent';
 
 type ContactForm = { name: string; email: string; topic: string; message: string };
 type PartnershipForm = { institution: string; town: string; contactName: string; email: string; interest: string };
@@ -16,6 +18,7 @@ const prototypeTemplates: Template[] = resourceTemplates.map((item, index) => ({
 
 export function ResourcesPage() {
   const toast = useToast();
+  const contactPage = useSitePage('contact').page;
   const { records: publishedFaqs, loading: faqsLoading, error: faqsError, isPrototype: faqPrototype } = usePublishedRecords<Faq>('faqs', prototypeFaqs);
   const { records: publishedTemplates, loading: templatesLoading, error: templatesError, isPrototype: templatePrototype } = usePublishedRecords<Template>('templates', prototypeTemplates);
   const [contact, setContact] = useState<ContactForm>(emptyContact);
@@ -66,7 +69,8 @@ export function ResourcesPage() {
     <section className="section" aria-labelledby="partners-heading"><div className="section-heading"><div><p className="eyebrow">Illustrative directory</p><h2 id="partners-heading">Partner institutions</h2><p className="muted small">These institutions are examples, not a verified list of programme partners.</p></div><Tag tone="warning">Examples</Tag></div>
       <div className="grid grid--three">{partnerInstitutions.map((institution) => <Card key={institution.name} className="stack stack--tight"><h3>{institution.name}</h3><p className="muted small">{institution.town}</p><Tag>{institution.region}</Tag></Card>)}</div>
     </section>
-    <section className="section" aria-labelledby="connect-heading"><div className="section-heading"><div><p className="eyebrow">Contact the platform team</p><h2 id="connect-heading">Connect with the programme</h2><p className="muted small">Only authorized programme administrators can see your submitted message.</p></div></div>
+    <section className="section" id="connect-heading" aria-labelledby="connect-title"><div className="section-heading"><div><p className="eyebrow">{contactPage.eyebrow}</p><h2 id="connect-title">{contactPage.title}</h2><p className="muted small">{contactPage.description} Only authorized programme administrators can see your submitted message.</p></div></div>
+      {contactPage.body && <Card><SitePageBody content={contactPage.body} /></Card>}
       {!submitReady && <p className="form-alert" role="status">This feature is temporarily unavailable. Please try again later.</p>}
       {submissionError && <p className="form-alert section" role="alert">{submissionError}</p>}
       <div className="grid grid--two">

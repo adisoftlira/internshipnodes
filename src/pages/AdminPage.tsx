@@ -5,6 +5,7 @@ import { useAuth, type AccountRole } from '../lib/AuthContext';
 import { callApi as callAdminApi } from '../lib/api';
 import { isProtectedAdminIdentity } from '../lib/protectedAdmins';
 import { AdminWorkflowQueues } from './AdminWorkflowQueues';
+import { AdminSitePagesPanel } from './AdminSitePagesPanel';
 
 type Row = Record<string, unknown> & { id: string };
 type AdminAccount = {
@@ -24,7 +25,7 @@ type AdminData = {
   templates: Row[]; enquiries: Row[]; auditLogs: Row[]; organizations: Row[]; institutions: Row[]; placementRequests: Row[]; skills: Row[];
   metrics: Record<string, { total: number; byStatus: Record<string, number>; byRole: Record<string, number>; byRoleStatus?: Record<string, number>; students?: number; placedStudents?: number; seekingStudents?: number; availableSlots?: number }>;
 };
-type Section = 'overview' | 'reports' | 'hostWorkflows' | 'placementRequests' | 'internships' | 'operations' | 'users' | 'partners' | 'skills' | 'content' | 'enquiries' | 'audit';
+type Section = 'overview' | 'reports' | 'hostWorkflows' | 'placementRequests' | 'internships' | 'operations' | 'users' | 'partners' | 'skills' | 'content' | 'sitePages' | 'enquiries' | 'audit';
 type ContentCollection = 'events' | 'resources' | 'faqs' | 'templates';
 type NetworkKind = 'organization' | 'institution';
 const emptyData: AdminData = { users: [], internships: [], applications: [], placements: [], logbookEntries: [], events: [], resources: [], faqs: [], templates: [], enquiries: [], auditLogs: [], organizations: [], institutions: [], placementRequests: [], skills: [], metrics: {} };
@@ -32,7 +33,7 @@ const roleLabels: Record<AccountRole, string> = { student: 'Student', hostSuperv
 const sections: { id: Section; label: string }[] = [
   { id: 'overview', label: 'Overview' }, { id: 'reports', label: 'Reports & search' }, { id: 'hostWorkflows', label: 'Reports, support & changes' }, { id: 'placementRequests', label: 'Host requests' }, { id: 'internships', label: 'Internships' },
   { id: 'operations', label: 'Applications & progress' }, { id: 'users', label: 'Users' }, { id: 'partners', label: 'Partners & affiliations' }, { id: 'skills', label: 'Skills & endorsements' },
-  { id: 'content', label: 'Public content' }, { id: 'enquiries', label: 'Enquiries' }, { id: 'audit', label: 'Audit log' },
+  { id: 'content', label: 'Public content' }, { id: 'sitePages', label: 'Site pages' }, { id: 'enquiries', label: 'Enquiries' }, { id: 'audit', label: 'Audit log' },
 ];
 const listingDefaults = { title: '', host: '', organizationId: '', role: '', town: '', region: 'Central', support: 'Unpaid', slots: '1', description: '', requirements: '', status: 'draft' };
 const contentDefaults: Record<ContentCollection, Record<string, string>> = {
@@ -412,7 +413,7 @@ export function AdminPage() {
     return <section className="stack"><div><h2>Administrative audit log</h2><p className="muted small">History entries cannot be edited or deleted. They show who made each change and when, without including private document contents.</p></div><Card>{sorted.length ? <div className="table-wrap"><table><thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Fields</th></tr></thead><tbody>{sorted.map((item) => <tr key={item.id}><td>{dateLabel(item.createdAt)}</td><td>{asString(item.actorUid, 'Operator bootstrap')}<br /><span className="muted small">{asString(item.actorType)}</span></td><td>{asString(item.action)}</td><td>{asString(item.targetType)} / {asString(item.targetId)}</td><td>{Array.isArray(item.changedFields) ? item.changedFields.join(', ') : '—'}</td></tr>)}</tbody></table></div> : <EmptyState title="Audit log is empty">Important admin changes will be recorded here.</EmptyState>}</Card></section>;
   }
 
-  const sectionContent: Record<Section, () => React.ReactNode> = { overview: renderOverview, reports: renderReports, hostWorkflows: () => <AdminWorkflowQueues />,  placementRequests: renderPlacementRequests, internships: renderInternships, operations: renderOperations, users: renderUsers, partners: renderPartners, skills: renderSkills, content: renderContent, enquiries: renderEnquiries, audit: renderAudit };
+  const sectionContent: Record<Section, () => React.ReactNode> = { overview: renderOverview, reports: renderReports, hostWorkflows: () => <AdminWorkflowQueues />, placementRequests: renderPlacementRequests, internships: renderInternships, operations: renderOperations, users: renderUsers, partners: renderPartners, skills: renderSkills, content: renderContent, sitePages: () => <AdminSitePagesPanel />, enquiries: renderEnquiries, audit: renderAudit };
   return <>
     <PageHeading eyebrow="Platform administration · Uganda" title="Admin dashboard" description={`Signed in as ${verifiedAdmin?.email || user?.email || 'authorized administrator'}. Manage publishing and platform workflows from one protected workspace.`} action={<Button size="small" variant="secondary" onClick={() => void reload()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh data'}</Button>} />
     <div className="admin-security-banner"><span className="admin-security-dot" aria-hidden="true" /><p><strong>Admin controls</strong><span>Only authorized administrators can change accounts and listings.</span></p></div>

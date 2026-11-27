@@ -1,5 +1,7 @@
 import { Button, Card, PageHeading, ProgressBar, Tag, useToast } from '../components/ui';
+import { SitePageBody } from '../components/SitePageBody';
 import { coachingOptions, cvChecklist, formatUGX } from '../data/content';
+import { useSitePage } from '../lib/siteContent';
 import { useLocalStorage } from '../lib/storage';
 
 const cvOrder = [
@@ -13,20 +15,23 @@ const cvOrder = [
 
 export function CvPage() {
   const toast = useToast();
+  const { page } = useSitePage('cv');
   const [checked, setChecked] = useLocalStorage<boolean[]>('cv-checklist', () => cvChecklist.map(() => false));
-  const completed = checked.filter(Boolean).length;
+  const checklistItems = (page.checklist ?? cvChecklist.join('\n')).split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+  const completed = checklistItems.reduce((total, _, index) => total + (checked[index] ? 1 : 0), 0);
 
   const toggleChecklistItem = (index: number) => {
-    setChecked((current) => cvChecklist.map((_, itemIndex) => itemIndex === index ? !current[itemIndex] : Boolean(current[itemIndex])));
+    setChecked((current) => checklistItems.map((_, itemIndex) => itemIndex === index ? !current[itemIndex] : Boolean(current[itemIndex])));
   };
 
   return (
     <>
       <PageHeading
-        eyebrow="CV guidance"
-        title="Make your CV internship-ready"
-        description="A practical checklist for applications in Uganda, plus a clear order for presenting your experience. Your checklist is saved only in this browser."
+        eyebrow={page.eyebrow}
+        title={page.title}
+        description={page.description}
       />
+      <Card className="section"><SitePageBody content={page.body ?? ''} /></Card>
 
       <div className="grid grid--wide">
         <Card className="card--accent stack">
@@ -35,9 +40,9 @@ export function CvPage() {
             <h2>Application checklist</h2>
             <p className="muted small" style={{ marginTop: 7 }}>Tick off each item as you prepare. This progress stays on this device.</p>
           </div>
-          <ProgressBar value={completed} max={cvChecklist.length} label="CV preparation" />
+          <ProgressBar value={completed} max={checklistItems.length} label="CV preparation" />
           <ul className="list">
-            {cvChecklist.map((item, index) => (
+            {checklistItems.map((item, index) => (
               <li key={item}>
                 <label style={{ display: 'flex', alignItems: 'flex-start', gap: 11, cursor: 'pointer' }}>
                   <input

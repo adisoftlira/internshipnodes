@@ -22,6 +22,7 @@ import { PrivacyPage, TermsPage } from './pages/PolicyPages';
 import { ProfilePage } from './pages/ProfilePage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { CoordinatorDashboardPage } from './pages/CoordinatorDashboardPage';
+import { AboutPage, ContactPage } from './pages/AboutContactPages';
 
 export default function App() {
   return (
@@ -31,6 +32,8 @@ export default function App() {
           <AppShell>
             <Routes>
               <Route path="/" element={<HomePage />} />
+              <Route path="/about" element={<AboutPage />} />
+              <Route path="/contact" element={<ContactPage />} />
               <Route path="/internships" element={<InternshipsPage />} />
               <Route path="/login" element={<LoginPage />} />
               <Route path="/signup" element={<SignupPage />} />

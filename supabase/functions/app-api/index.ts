@@ -7,6 +7,7 @@ import { canDownloadLogbookAttachment, canEditLogbookEntry, canReadNotification,
 import { FieldPath, FieldValue, FirestoreRest, type DocumentReference, type DocumentSnapshot, type Transaction } from '../_shared/firestore.ts';
 import { canAccessSupportConversation, canSendSupportReply, canTransitionContentReport, canTransitionPlacementChangeRequest, canSupervisorAccessStudentAttachment } from '../_shared/adminHostLogic.ts';
 import { canAccessCoordinatorWorkspace, canReadCoordinatorInstitutionRow, matchesCoordinatorPlacement, normalizeCoordinatorPageSize, selectCoordinatorPage } from '../_shared/coordinatorLogic.ts';
+import { isSitePageKey, SitePageValidationError, sitePageKeys, validateSitePagePayload } from '../_shared/siteContentLogic.ts';
 
 const projectId = Deno.env.get('FIREBASE_PROJECT_ID') || 'aditermship';
 const serviceAccountJson = Deno.env.get('FIREBASE_SERVICE_ACCOUNT_JSON') || '';
@@ -576,6 +577,73 @@ const getPublicContent = onCall(async (request) => {
       return { id: item.id, ...(serializeForHttp(safeData) as Record<string, unknown>) };
     }),
   };
+});
+
+function sitePagePublicFields(key: string) {
+  if (key === 'home') return ['eyebrow', 'title', 'description', 'announcement'];
+  if (key === 'cv') return ['eyebrow', 'title', 'description', 'body', 'checklist'];
+  if (key === 'report') return ['eyebrow', 'title', 'description', 'body', 'chapters', 'chapterGuidance'];
+  return ['eyebrow', 'title', 'description', 'body'];
+}
+
+const getPublicSitePage = onCall(async (request) => {
+  const key = record(request.data).key;
+  if (!isSitePageKey(key)) throw new HttpsError('invalid-argument', 'Choose a supported public page.');
+  const snapshot = await db.collection('sitePages').doc(key).get();
+  if (!snapshot.exists || snapshot.get('status') !== 'published') return { page: null };
+  const data = snapshot.data() ?? {};
+  const fields = sitePagePublicFields(key);
+  const page = Object.fromEntries(fields.filter((field) => typeof data[field] === 'string').map((field) => [field, data[field]]));
+  return { page: serializeForHttp(page) };
+});
+
+const getAdminSitePages = onCall(async (request) => {
+  await requireAdmin(request);
+  const pages = await Promise.all(sitePageKeys.map(async (key) => {
+    const snapshot = await db.collection('sitePages').doc(key).get();
+    if (!snapshot.exists) return { key, page: null };
+    const data = snapshot.data() ?? {};
+    const fields = sitePagePublicFields(key);
+    const page = Object.fromEntries([...fields, 'status', 'updatedAt'].filter((field) => field in data).map((field) => [field, data[field]]));
+    return { key, page: serializeForHttp(page) };
+  }));
+  return { pages };
+});
+
+const saveSitePage = onCall(async (request) => {
+  const admin = await requireAdmin(request);
+  const input = record(request.data);
+  if (!isSitePageKey(input.key)) throw new HttpsError('invalid-argument', 'Choose a supported public page.');
+  let page: ReturnType<typeof validateSitePagePayload>;
+  try { page = validateSitePagePayload(input.key, record(input.data)); }
+  catch (cause) {
+    if (cause instanceof SitePageValidationError) throw new HttpsError(cause.code, cause.message);
+    throw cause;
+  }
+  const key = input.key;
+  const ref = db.collection('sitePages').doc(key);
+  const auditRef = db.collection('auditLogs').doc();
+  await db.runTransaction(async (transaction) => {
+    const prior = await transaction.get(ref);
+    const now = FieldValue.serverTimestamp();
+    transaction.set(ref, {
+      ...page,
+      updatedAt: now,
+      updatedBy: admin.uid,
+      ...(prior.exists ? {} : { createdAt: now, createdBy: admin.uid }),
+      ...(page.status === 'published' ? { publishedAt: now } : {}),
+    });
+    transaction.create(auditRef, {
+      actorUid: admin.uid,
+      actorType: 'user',
+      action: prior.exists ? 'sitePage.updated' : 'sitePage.created',
+      targetType: 'sitePage',
+      targetId: key,
+      changedFields: Object.keys(page),
+      createdAt: now,
+    });
+  });
+  return { key, page };
 });
 
 const getMyDashboard = onCall(async (request) => {
@@ -2037,6 +2105,9 @@ const submitEnquiry = onCall(async (request) => {
 const apiCallableHandlers: Record<string, CallableHandler<any>> = {
   getPublicInternshipListings,
   getPublicContent,
+  getPublicSitePage,
+  getAdminSitePages,
+  saveSitePage,
   submitEnquiry,
   submitApplication,
   saveInternship,
@@ -2251,7 +2322,7 @@ async function queryAdminRecords(input: unknown) {
   const nextCursor = hasMore ? (output.length === pageSizeValue ? String(output.at(-1)?.id ?? lastScanned) : lastScanned) : null;
   return { records: serializeForHttp(output), nextCursor, scanned, bounded: scanned === scanLimit, pageSize: pageSizeValue, filters: { collection, q: term, status, region, from, to } };
 }
-const publicActions = new Set(['getPublicInternshipListings', 'getPublicContent', 'submitEnquiry', 'submitContentReport']);
+const publicActions = new Set(['getPublicInternshipListings', 'getPublicContent', 'getPublicSitePage', 'submitEnquiry', 'submitContentReport']);
 const handleRequest = createAppApiHandler<VerifiedActor>({
   allowedOrigins,
   publicActions,
