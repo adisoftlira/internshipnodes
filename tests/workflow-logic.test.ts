@@ -3,6 +3,7 @@ import {
   canAccessCoordinatorInstitution,
   canEditLogbookEntry,
   canReadNotification,
+  getRegistrationReviewTransition,
   canSaveRequestDerivedListingStatus,
   canTransitionPlacementRequest,
   canWithdrawApplication,
@@ -94,4 +95,18 @@ Deno.test('coordinator institution scope does not include unrelated or missing a
   assertEquals(canAccessCoordinatorInstitution('institution-1', 'institution-2'), false);
   assertEquals(canAccessCoordinatorInstitution('', 'institution-1'), false);
   assertEquals(canAccessCoordinatorInstitution('institution-1', undefined), false);
+});
+Deno.test('registration approval accepts a pending affiliation or an already verified one', () => {
+  assertEquals(getRegistrationReviewTransition('pending', 'pending', 'approved'), 'apply');
+  assertEquals(getRegistrationReviewTransition('pending', 'verified', 'approved'), 'apply');
+});
+Deno.test('registration approval is idempotent after both account and affiliation are active', () => {
+  assertEquals(getRegistrationReviewTransition('active', 'verified', 'approved'), 'already-approved');
+  assertEquals(getRegistrationReviewTransition('active', 'pending', 'approved'), 'profile-not-pending');
+});
+Deno.test('registration approval still blocks rejected or missing affiliations and non-pending profiles', () => {
+  assertEquals(getRegistrationReviewTransition('pending', 'rejected', 'approved'), 'affiliation-not-pending');
+  assertEquals(getRegistrationReviewTransition('pending', undefined, 'approved'), 'affiliation-not-pending');
+  assertEquals(getRegistrationReviewTransition('rejected', 'pending', 'approved'), 'profile-not-pending');
+  assertEquals(getRegistrationReviewTransition('pending', 'verified', 'rejected'), 'affiliation-not-pending');
 });

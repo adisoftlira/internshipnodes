@@ -145,3 +145,16 @@ export function canReadNotification(notification: { recipientUid?: unknown; reci
 export function canAccessCoordinatorInstitution(coordinatorInstitutionId: unknown, recordInstitutionId: unknown): boolean {
   return typeof coordinatorInstitutionId === 'string' && coordinatorInstitutionId.length > 0 && coordinatorInstitutionId === recordInstitutionId;
 }
+export type RegistrationReviewDecision = 'approved' | 'rejected';
+export type RegistrationReviewTransition = 'apply' | 'already-approved' | 'profile-not-pending' | 'affiliation-not-pending';
+export function getRegistrationReviewTransition(
+  profileStatus: unknown,
+  affiliationStatus: unknown,
+  decision: RegistrationReviewDecision,
+): RegistrationReviewTransition {
+  if (decision === 'approved' && profileStatus === 'active' && affiliationStatus === 'verified') return 'already-approved';
+  if (profileStatus !== 'pending') return 'profile-not-pending';
+  if (decision === 'approved' && (affiliationStatus === 'pending' || affiliationStatus === 'verified')) return 'apply';
+  if (decision === 'rejected' && affiliationStatus === 'pending') return 'apply';
+  return 'affiliation-not-pending';
+}

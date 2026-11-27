@@ -3,7 +3,7 @@ import { assertProfileCanLink, chooseFirestoreProfile, isProtectedAdminEmail, is
 import { createAppApiHandler, serializeForHttp } from '../_shared/http.ts';
 import { LegacyProfileScanLimitError, scanLegacyProfilesForEmail as scanLegacyProfilePages } from '../_shared/legacy-profile-scan.ts';
 import { RegistrationValidationError, registrationRoles, ugandaRegions, validateRegistrationMetadata as validateRegistrationMetadataPure } from '../_shared/registrationValidation.ts';
-import { canAccessCoordinatorInstitution, canEditLogbookEntry, canReadNotification, canSaveRequestDerivedListingStatus, canTransitionPlacementRequest, canWithdrawApplication, isStudentLogbookEntryOwner, validateLogbookEntry, validatePlacementRequest, WorkflowValidationError } from '../_shared/workflowLogic.ts';
+import { canAccessCoordinatorInstitution, canEditLogbookEntry, canReadNotification, canSaveRequestDerivedListingStatus, canTransitionPlacementRequest, canWithdrawApplication, getRegistrationReviewTransition, isStudentLogbookEntryOwner, validateLogbookEntry, validatePlacementRequest, WorkflowValidationError } from '../_shared/workflowLogic.ts';
 import { FieldPath, FieldValue, FirestoreRest, type DocumentReference, type DocumentSnapshot, type Transaction } from '../_shared/firestore.ts';
 
 const projectId = Deno.env.get('FIREBASE_PROJECT_ID') || 'aditermship';
@@ -937,17 +937,22 @@ const reviewRegistration = onCall(async (request) => {
     const profile = await transaction.get(profileRef);
     if (!profile.exists) throw new HttpsError('not-found', 'The registration profile does not exist.');
     const role = profile.get('role');
-    if (!registrationRoles.has(String(role)) || profile.get('status') !== 'pending') throw new HttpsError('failed-precondition', 'Only pending host supervisor or university coordinator registrations can be reviewed.');
+    if (!registrationRoles.has(String(role))) throw new HttpsError('failed-precondition', 'Only host supervisor or university coordinator registrations can be reviewed.');
     const field = role === 'hostSupervisor' ? 'organizationId' : 'institutionId';
     const collectionName = role === 'hostSupervisor' ? 'organizations' : 'institutions';
     const affiliationId = profile.get(field);
     if (typeof affiliationId !== 'string' || !affiliationId) throw new HttpsError('failed-precondition', 'This registration has no linked affiliation.');
     const affiliationRef = db.collection(collectionName).doc(affiliationId);
     const affiliation = await transaction.get(affiliationRef);
-    if (!affiliation.exists || affiliation.get('status') !== 'pending') throw new HttpsError('failed-precondition', 'The linked affiliation must be pending before this registration is reviewed.');
+    if (!affiliation.exists) throw new HttpsError('failed-precondition', 'The linked affiliation does not exist.');
+    const affiliationStatus = affiliation.get('status');
+    const transition = getRegistrationReviewTransition(profile.get('status'), affiliationStatus, decision as 'approved' | 'rejected');
+    if (transition === 'already-approved') return true;
+    if (transition === 'profile-not-pending') throw new HttpsError('failed-precondition', 'Only pending registrations can be reviewed.');
+    if (transition === 'affiliation-not-pending') throw new HttpsError('failed-precondition', decision === 'approved' ? 'The linked affiliation must be pending or verified before this registration is approved.' : 'The linked affiliation must be pending before this registration is rejected.');
     if (decision === 'approved') {
       transaction.update(profileRef, { status: 'active', reviewedBy: auth.uid, reviewedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid });
-      transaction.update(affiliationRef, { status: 'verified', verifiedBy: auth.uid, verifiedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid });
+      if (affiliationStatus === 'pending') transaction.update(affiliationRef, { status: 'verified', verifiedBy: auth.uid, verifiedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid });
     } else {
       transaction.update(profileRef, { status: 'rejected', reviewedBy: auth.uid, reviewedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid });
       transaction.update(affiliationRef, { status: 'rejected', updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid });
