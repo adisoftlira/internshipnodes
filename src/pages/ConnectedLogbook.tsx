@@ -3,10 +3,11 @@ import { Link } from 'react-router-dom';
 import { Button, Card, EmptyState, PageHeading, Tag, useToast } from '../components/ui';
 import { useAuth } from '../lib/AuthContext';
 import { callApi } from '../lib/api';
+import { supabase } from '../lib/supabase';
 
 type Placement = { id: string; studentUid: string; studentName: string; studentEmail: string; studentCourse: string; studentStudyYear: string; supervisorUid: string; supervisorName: string; supervisorEmail: string; institutionId: string; institutionName: string; institutionTown: string; institutionRegion: string; organizationId: string; hostName: string; hostTown: string; hostRegion: string; hostContactEmail: string; status: string; internshipTitle: string; startDate: string | null; endDate: string | null };
 type ReviewHistory = { decision?: string; note?: string; reviewerUid?: string; reviewerName?: string; reviewedAt?: string | null };
-type Entry = { id: string; placementId: string; studentUid: string; week: number; dateStart: string; dateEnd: string; topic: string; theory: string; tasks: string; result: string; challenges: string; lessons: string; notes: string; hours: number; status: string; reviewNote: string; reviewedBy: string; reviewerName: string; reviewedAt: string | null; reviewHistory: ReviewHistory[]; createdAt: string | null };
+type Entry = { id: string; placementId: string; studentUid: string; week: number; dateStart: string; dateEnd: string; topic: string; theory: string; tasks: string; result: string; challenges: string; lessons: string; notes: string; hours: number; status: string; reviewNote: string; reviewedBy: string; reviewerName: string; reviewedAt: string | null; reviewHistory: ReviewHistory[]; createdAt: string | null; attachmentName?: string; attachmentContentType?: string };
 type Workspace = { role: string; placements: Placement[]; entries: Entry[]; affiliation: { id: string; name?: string; status?: string; town?: string; region?: string } | null };
 type Draft = { entryId?: string; placementId: string; week: string; dateStart: string; dateEnd: string; hours: string; topic: string; theory: string; tasks: string; result: string; challenges: string; lessons: string; notes: string };
 const blankDraft: Draft = { placementId: '', week: '', dateStart: '', dateEnd: '', hours: '', topic: '', theory: '', tasks: '', result: '', challenges: '', lessons: '', notes: '' };
@@ -21,6 +22,8 @@ export function ConnectedLogbook() {
   const [workspace, setWorkspace] = useState<Workspace>({ role: '', placements: [], entries: [], affiliation: null });
   const [draft, setDraft] = useState<Draft>(blankDraft);
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
+  const [attachmentBusy, setAttachmentBusy] = useState(false);
   const [printTarget, setPrintTarget] = useState('all');
   const [loading, setLoading] = useState(false);
   const [pending, setPending] = useState(false);
@@ -69,6 +72,23 @@ export function ConnectedLogbook() {
     setFormError(''); document.getElementById('logbook-entry-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
+  async function uploadAttachment() {
+    if (!draft.entryId) { setFormError('Save the entry as a draft before attaching a file.'); return; }
+    if (!attachmentFile || !supabase) { setFormError('Choose a file and ensure private storage is configured.'); return; }
+    setAttachmentBusy(true); setFormError('');
+    try {
+      const upload = await callApi<{ bucket: string; path: string; token: string }>('createLogbookAttachmentUpload', { entryId: draft.entryId, placementId: draft.placementId, fileName: attachmentFile.name, contentType: attachmentFile.type, size: attachmentFile.size });
+      const result = await supabase.storage.from(upload.bucket).uploadToSignedUrl(upload.path, upload.token, attachmentFile);
+      if (result.error) throw new Error('The attachment could not be uploaded.');
+      await callApi('completeLogbookAttachmentUpload', { entryId: draft.entryId, placementId: draft.placementId, path: upload.path, contentType: attachmentFile.type, size: attachmentFile.size });
+      toast('Private logbook attachment uploaded.'); setAttachmentFile(null); await load();
+    } catch (cause) { setFormError(cause instanceof Error ? cause.message : 'The attachment could not be uploaded.'); }
+    finally { setAttachmentBusy(false); }
+  }
+  async function openAttachment(entry: Entry) {
+    try { const result = await callApi<{ url: string }>('getLogbookAttachmentDownload', { entryId: entry.id }); window.open(result.url, '_blank', 'noopener,noreferrer'); }
+    catch (cause) { setFormError(cause instanceof Error ? cause.message : 'The attachment is not available to your account.'); }
+  }
   async function reviewEntry(entry: Entry, decision: 'signed' | 'returned') {
     const note = (notes[entry.id] ?? '').trim();
     if (!note) { setFormError('Add a review comment before signing or returning an entry.'); return; }
@@ -106,7 +126,7 @@ export function ConnectedLogbook() {
       <div className="stack"><div className="section-heading"><div><h2>{isStudent ? 'Your weekly entries' : 'Entries in your assigned scope'}</h2><p className="muted small">{visibleEntries.length} {visibleEntries.length === 1 ? 'entry' : 'entries'}</p></div></div>
         {visibleEntries.length ? visibleEntries.map((entry) => {
           const placement = placementFor(entry.placementId);
-          return <Card key={entry.id} className="logbook-entry"><div className="cluster cluster--between"><div><p className="eyebrow">Week {entry.week} · {entry.hours} hours · {entry.dateStart || 'date not set'}{entry.dateEnd ? ` to ${entry.dateEnd}` : ''}</p><h3>{entry.topic || 'Weekly learning entry'}</h3><p className="muted small">{placement?.internshipTitle || 'Field placement'} · {placement?.hostName || 'Host not listed'}</p></div><Tag tone={statusTone(entry.status)}>{statusText(entry.status)}</Tag></div>
+          return <Card id={`logbook-entry-${entry.id}`} key={entry.id} className="logbook-entry"><div className="cluster cluster--between"><div><p className="eyebrow">Week {entry.week} · {entry.hours} hours · {entry.dateStart || 'date not set'}{entry.dateEnd ? ` to ${entry.dateEnd}` : ''}</p><h3>{entry.topic || 'Weekly learning entry'}</h3><p className="muted small">{placement?.internshipTitle || 'Field placement'} · {placement?.hostName || 'Host not listed'}</p></div><Tag tone={statusTone(entry.status)}>{statusText(entry.status)}</Tag></div>
             {entry.theory && <div className="detail-block"><strong>Theory or knowledge applied</strong><p>{entry.theory}</p></div>}
             {entry.tasks && <div className="detail-block"><strong>Activities and tasks</strong><p>{entry.tasks}</p></div>}
             {entry.result && <div className="detail-block"><strong>Results</strong><p>{entry.result}</p></div>}
@@ -114,6 +134,7 @@ export function ConnectedLogbook() {
             {entry.lessons && <div className="detail-block"><strong>Lessons learned</strong><p>{entry.lessons}</p></div>}
             {entry.notes && <div className="detail-block"><strong>Supporting notes</strong><p>{entry.notes}</p></div>}
             {entry.reviewNote && <div className="form-alert"><strong>Review comment</strong><p>{entry.reviewNote}</p>{entry.reviewedAt && <p className="muted small">Reviewed by {entry.reviewerName || 'reviewer'} · {dateLabel(entry.reviewedAt)} · in-app review record, not a certified digital signature.</p>}</div>}
+            {entry.attachmentName && (isSupervisor || isStudent) && <div className="detail-block"><strong>Private attachment</strong><p>{entry.attachmentName}</p><Button size="small" variant="secondary" onClick={() => void openAttachment(entry)}>Open attachment</Button></div>}
             {entry.reviewHistory.length > 0 && <div className="detail-block"><strong>Previous review history</strong>{entry.reviewHistory.map((review, index) => <p key={`${entry.id}-review-${index}`} className="muted small">{statusText(review.decision || 'reviewed')} · {review.reviewerName || 'reviewer'} · {dateLabel(review.reviewedAt ?? null)}{review.note ? ` · ${review.note}` : ''}</p>)}</div>}
             {isStudent && ['draft', 'returned', 'changesRequested'].includes(entry.status) && <Button size="small" variant="secondary" style={{ marginTop: 10 }} onClick={() => editEntry(entry)}>Edit {entry.status === 'draft' ? 'draft' : 'returned entry'}</Button>}
             {isSupervisor && entry.status === 'pending' && <div className="form-stack section"><label htmlFor={`review-${entry.id}`}>Review comment<textarea id={`review-${entry.id}`} maxLength={1000} rows={3} value={notes[entry.id] ?? ''} onChange={(event) => setNotes({ ...notes, [entry.id]: event.target.value })} /></label><div className="cluster"><Button variant="primary" disabled={pending} onClick={() => void reviewEntry(entry, 'signed')}>Record sign-off</Button><Button variant="secondary" disabled={pending} onClick={() => void reviewEntry(entry, 'returned')}>Request changes</Button></div></div>}
@@ -134,7 +155,8 @@ export function ConnectedLogbook() {
         <label>Challenges<textarea maxLength={1500} rows={3} value={draft.challenges} onChange={(event) => updateDraft('challenges', event.target.value)} /></label>
         <label>Lessons learned<textarea maxLength={1500} rows={3} value={draft.lessons} onChange={(event) => updateDraft('lessons', event.target.value)} /></label>
         <label>Supporting notes<textarea maxLength={1500} rows={3} value={draft.notes} onChange={(event) => updateDraft('notes', event.target.value)} /></label>
-        <p className="form-hint">Saving keeps this entry private as a draft. Submission requires dates, a learning focus, theory, activities, lessons, and hours. Attachments are not enabled for logbook entries at this time.</p>
+        <label>Supporting attachment <span className="muted">(PDF, Word, JPG or PNG · max 8 MB · private)</span><input type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png" onChange={(event) => setAttachmentFile(event.target.files?.[0] ?? null)} /></label>{draft.entryId && <Button type="button" size="small" variant="secondary" disabled={attachmentBusy || !attachmentFile} onClick={() => void uploadAttachment()}>{attachmentBusy ? 'Uploading…' : 'Upload private attachment'}</Button>}
+        <p className="form-hint">Saving keeps this entry private as a draft. Submission requires dates, a learning focus, theory, activities, lessons, and hours. Attachment downloads are authorized server-side for the student owner, an assigned supervisor at a verified host, or an active administrator.</p>
         <div className="cluster"><Button type="button" variant="secondary" disabled={pending} onClick={() => void saveDraft()}>{pending ? 'Saving…' : 'Save draft'}</Button><Button type="submit" variant="primary" disabled={pending}>{pending ? 'Submitting…' : 'Submit for supervisor review'}</Button>{draft.entryId && <Button type="button" variant="quiet" onClick={() => setDraft({ ...blankDraft, placementId: draft.placementId })}>New entry</Button>}</div>
       </form>}</Card>}
       {isCoordinator && <Card><p className="eyebrow">Institution monitoring</p><h2 style={{ fontSize: '1.3rem' }}>Coordinator access</h2><p className="muted small" style={{ marginTop: 10 }}>This view is read-only for approvals and is scoped to your institution.</p><Link className="button button--secondary button--small" style={{ marginTop: 12 }} to="/coordinator">Open coordinator dashboard</Link></Card>}
@@ -142,7 +164,7 @@ export function ConnectedLogbook() {
 
     <section className="logbook-print-area" aria-hidden="true">
       <h1>InternshipNodes · Digital Logbook</h1><p className="print-subtitle">Field attachment record · Uganda</p>
-      {visibleEntries.map((entry) => { const placement = placementFor(entry.placementId); return <article key={entry.id} className={`logbook-print-entry${entryForPrint(entry) ? '' : ' logbook-print-hidden'}`}>
+      {visibleEntries.map((entry) => { const placement = placementFor(entry.placementId); return <article id={`logbook-entry-${entry.id}`} key={entry.id} className={`logbook-print-entry${entryForPrint(entry) ? '' : ' logbook-print-hidden'}`}>
         <h2>Week {entry.week}: {entry.topic || 'Learning record'}</h2>
         <p><strong>Student:</strong> {placement?.studentName || profile.displayName || '—'} · {isStudent ? (placement?.studentEmail || profile.email || '') : ''}</p>
         <p><strong>Course / programme:</strong> {placement?.studentCourse || profile.course || '—'} · <strong>Study year:</strong> {placement?.studentStudyYear || profile.studyYear || '—'}</p>

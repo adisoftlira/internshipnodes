@@ -31,6 +31,10 @@ export function InternshipsPage() {
   const [region, setRegion] = useState<Region | ''>('');
   const [applying, setApplying] = useState('');
   const [applyError, setApplyError] = useState('');
+  const [reportId, setReportId] = useState('');
+  const [reportReason, setReportReason] = useState('inaccurate');
+  const [reportDetails, setReportDetails] = useState('');
+  const [reportError, setReportError] = useState('');
   const showToast = useToast();
   const { records: listings, loading, error, isPrototype } = usePublishedRecords<Listing>('internships', prototypeListings);
   const { user, profile } = useAuth();
@@ -56,6 +60,14 @@ export function InternshipsPage() {
     } finally {
       setApplying('');
     }
+  }
+
+  async function submitReport(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    try {
+      await callApi('submitContentReport', { targetType: 'internship', targetId: reportId, reason: reportReason, details: reportDetails, email: profile?.email ?? '' });
+      showToast('Report submitted for administrator review.'); setReportId(''); setReportDetails(''); setReportError('');
+    } catch (cause) { setReportError(cause instanceof Error ? cause.message : 'The report could not be submitted.'); }
   }
 
   return (
@@ -104,6 +116,7 @@ export function InternshipsPage() {
                     : profile?.role !== 'student' ? <Button type="button" variant="secondary" size="small" disabled>Student account required</Button>
                       : <Button type="button" variant="primary" size="small" disabled={Boolean(applying)} aria-busy={applying === placement.id} onClick={() => void apply(placement)}>{applying === placement.id ? 'Submitting…' : 'Apply'}</Button>}
               </div>
+              <details className="detail-block"><summary>Report this listing</summary>{reportId === placement.id ? <form className="form-stack" onSubmit={submitReport}><label>Reason<select value={reportReason} onChange={(event) => setReportReason(event.target.value)}><option value="inaccurate">Inaccurate information</option><option value="expired">Expired or unavailable</option><option value="unsafe">Unsafe or inappropriate</option><option value="other">Other concern</option></select></label><label>Details<textarea rows={2} maxLength={2000} value={reportDetails} onChange={(event) => setReportDetails(event.target.value)} /></label>{reportError && <p role="alert" className="form-alert">{reportError}</p>}<div className="cluster"><Button type="submit" size="small">Submit report</Button><Button type="button" size="small" variant="quiet" onClick={() => setReportId('')}>Cancel</Button></div></form> : <Button type="button" size="small" variant="quiet" onClick={() => setReportId(placement.id)}>Report a concern</Button>}</details>
             </Card>
           ))}
         </div>
