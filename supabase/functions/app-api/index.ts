@@ -155,8 +155,22 @@ async function resolveFirestoreProfile(identity: ConfirmedIdentity, userMetadata
     termsAcceptedAt: FieldValue.serverTimestamp(),
     privacyAcceptedAt: FieldValue.serverTimestamp(),
     requestedRole: registration.role,
+    ...(registration.institutionName ? { institutionName: registration.institutionName } : {}),
+    ...(registration.course ? { course: registration.course } : {}),
+    ...(registration.studyYear ? { studyYear: registration.studyYear } : {}),
+    ...(registration.graduationYear ? { graduationYear: registration.graduationYear } : {}),
     ...(registration.position ? { position: registration.position } : {}),
     ...(registration.contactEmail ? { contactEmail: registration.contactEmail } : {}),
+    ...(registration.organizationType ? { organizationType: registration.organizationType } : {}),
+    ...(registration.organizationAddress ? { organizationAddress: registration.organizationAddress } : {}),
+    ...(registration.organizationDescription ? { organizationDescription: registration.organizationDescription } : {}),
+    ...(registration.organizationWebsite ? { organizationWebsite: registration.organizationWebsite } : {}),
+    ...(registration.organizationOfficialPhone ? { organizationOfficialPhone: registration.organizationOfficialPhone } : {}),
+    ...(registration.institutionType ? { institutionType: registration.institutionType } : {}),
+    ...(registration.institutionAddress ? { institutionAddress: registration.institutionAddress } : {}),
+    ...(registration.department ? { department: registration.department } : {}),
+    ...(registration.institutionWebsite ? { institutionWebsite: registration.institutionWebsite } : {}),
+    ...(registration.officialInstitutionalEmail ? { officialInstitutionalEmail: registration.officialInstitutionalEmail } : {}),
     ...(isProtectedAdmin ? { protectedAdmin: true } : {}),
     createdAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
@@ -186,7 +200,26 @@ async function resolveFirestoreProfile(identity: ConfirmedIdentity, userMetadata
           const affiliation = await transaction.get(affiliationRef);
           if (affiliation.exists) throw new HttpsError('already-exists', 'A registration affiliation already exists for this account.');
           const affiliationName = registration.role === 'hostSupervisor' ? registration.organizationName : registration.institutionName;
-          transaction.create(affiliationRef, { name: affiliationName, town: registration.town, region: registration.region, contactEmail: registration.contactEmail, status: 'pending', createdBy: identity.id, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
+          transaction.create(affiliationRef, {
+            name: affiliationName,
+            town: registration.town,
+            region: registration.region,
+            contactEmail: registration.contactEmail,
+            status: 'pending',
+            createdBy: identity.id,
+            createdAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp(),
+            ...(registration.organizationType ? { type: registration.organizationType } : {}),
+            ...(registration.organizationAddress ? { address: registration.organizationAddress } : {}),
+            ...(registration.organizationDescription ? { description: registration.organizationDescription } : {}),
+            ...(registration.organizationWebsite ? { website: registration.organizationWebsite } : {}),
+            ...(registration.organizationOfficialPhone ? { officialPhone: registration.organizationOfficialPhone } : {}),
+            ...(registration.institutionType ? { type: registration.institutionType } : {}),
+            ...(registration.institutionAddress ? { address: registration.institutionAddress } : {}),
+            ...(registration.department ? { department: registration.department } : {}),
+            ...(registration.institutionWebsite ? { website: registration.institutionWebsite } : {}),
+            ...(registration.officialInstitutionalEmail ? { officialEmail: registration.officialInstitutionalEmail } : {}),
+          });
         }
         transaction.create(profileRef, created);
       }
@@ -254,6 +287,113 @@ function validateRegistrationMetadata(metadata: Record<string, unknown> | undefi
     throw cause;
   }
 }
+
+function validateProfileUpdate(role: Role, input: Record<string, unknown>) {
+  const profile: Record<string, unknown> = {
+    displayName: text(input.displayName, 'displayName', 120, true),
+    phone: text(input.phone, 'phone', 40, true),
+    town: text(input.town, 'town', 100, true),
+    region: text(input.region, 'region', 30, true),
+  };
+  if (!ugandaRegions.has(String(profile.region))) throw new HttpsError('invalid-argument', 'Choose a valid Uganda region.');
+  const optional = (key: string, max: number) => typeof input[key] === 'string' ? text(input[key], key, max) : '';
+  if (role === 'student') Object.assign(profile, { institutionName: text(input.institutionName, 'institutionName', 180, true), course: text(input.course, 'course', 180, true), studyYear: text(input.studyYear, 'studyYear', 40, true), graduationYear: optional('graduationYear', 4), skillsAndInterests: optional('skillsAndInterests', 1000), preferredInternshipField: optional('preferredInternshipField', 180), preferredInternshipLocation: optional('preferredInternshipLocation', 180) });
+  if (role === 'hostSupervisor') Object.assign(profile, { position: text(input.position, 'position', 120, true), organizationType: text(input.organizationType, 'organizationType', 60, true), organizationAddress: text(input.organizationAddress, 'organizationAddress', 300, true), organizationDescription: optional('organizationDescription', 2000), organizationWebsite: optional('organizationWebsite', 500), organizationOfficialPhone: optional('organizationOfficialPhone', 40), organizationRegistrationNumber: optional('organizationRegistrationNumber', 120) });
+  if (role === 'universityCoordinator') Object.assign(profile, { position: text(input.position, 'position', 120, true), institutionType: text(input.institutionType, 'institutionType', 60, true), institutionAddress: text(input.institutionAddress, 'institutionAddress', 300, true), department: text(input.department, 'department', 180, true), institutionWebsite: optional('institutionWebsite', 500), officialInstitutionalEmail: optional('officialInstitutionalEmail', 254), accreditationDetails: optional('accreditationDetails', 1000) });
+  for (const key of ['organizationWebsite', 'institutionWebsite']) {
+    if (profile[key]) { try { const url = new URL(String(profile[key])); if (!['http:', 'https:'].includes(url.protocol)) throw new Error(); } catch { throw new HttpsError('invalid-argument', `${key} must be a valid http or https URL.`); } }
+  }
+  if (profile.officialInstitutionalEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(profile.officialInstitutionalEmail))) throw new HttpsError('invalid-argument', 'officialInstitutionalEmail must be a valid email address.');
+  return profile;
+}
+
+const updateMyProfile = onCall(async (request) => {
+  const auth = requireAuth(request);
+  const input = record(request.data);
+  const currentRef = db.collection('users').doc(auth.uid);
+  const current = await currentRef.get();
+  if (!current.exists) throw new HttpsError('not-found', 'Your application profile does not exist.');
+  const role = current.get('role') as Role;
+  const profile = validateProfileUpdate(role, input);
+  const affiliationId = role === 'hostSupervisor' ? current.get('organizationId') : role === 'universityCoordinator' ? current.get('institutionId') : '';
+  const affiliationCollection = role === 'hostSupervisor' ? 'organizations' : 'institutions';
+  const auditRef = db.collection('auditLogs').doc();
+  await db.runTransaction(async (transaction) => {
+    const fresh = await transaction.get(currentRef);
+    if (!fresh.exists || fresh.get('role') !== role || fresh.get('status') !== 'active') throw new HttpsError('failed-precondition', 'Your profile changed or is no longer active. Reload and try again.');
+    let affiliationRef: DocumentReference | undefined;
+    let affiliationFields: Record<string, unknown> | undefined;
+    if (role !== 'student') {
+      if (typeof affiliationId !== 'string' || !affiliationId) throw new HttpsError('failed-precondition', 'A verified affiliation is required before updating organisation or institution details.');
+      affiliationRef = db.collection(affiliationCollection).doc(affiliationId);
+      const affiliation = await transaction.get(affiliationRef);
+      if (!affiliation.exists || affiliation.get('status') !== 'verified') throw new HttpsError('failed-precondition', 'Only a verified affiliation can be updated here.');
+      affiliationFields = role === 'hostSupervisor'
+        ? { type: profile.organizationType, address: profile.organizationAddress, description: profile.organizationDescription, website: profile.organizationWebsite, officialPhone: profile.organizationOfficialPhone, registrationNumber: profile.organizationRegistrationNumber }
+        : { type: profile.institutionType, address: profile.institutionAddress, department: profile.department, website: profile.institutionWebsite, officialEmail: profile.officialInstitutionalEmail, accreditationDetails: profile.accreditationDetails };
+    }
+    transaction.update(currentRef, { ...profile, updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid });
+    if (affiliationRef && affiliationFields) transaction.update(affiliationRef, { ...affiliationFields, updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid });
+    transaction.create(auditRef, { actorUid: auth.uid, actorType: 'user', action: 'profile.updated', targetType: 'user', targetId: auth.uid, changedFields: Object.keys(profile), createdAt: FieldValue.serverTimestamp() });
+  });
+  return { ok: true };
+});
+
+const createProfileUpload = onCall(async (request) => {
+  const auth = requireAuth(request);
+  const input = record(request.data);
+  const kind = text(input.kind, 'kind', 30, true);
+  if (!['cv', 'verificationDocument'].includes(kind)) throw new HttpsError('invalid-argument', 'Unsupported profile document.');
+  const profile = await db.collection('users').doc(auth.uid).get();
+  if (!profile.exists) throw new HttpsError('not-found', 'Your application profile does not exist.');
+  const role = profile.get('role') as Role;
+  if (kind === 'cv' && role !== 'student') throw new HttpsError('permission-denied', 'Only students can upload a CV.');
+  if (kind === 'verificationDocument' && role !== 'hostSupervisor') throw new HttpsError('permission-denied', 'Only host organisations can upload verification documents.');
+  const contentType = text(input.contentType, 'contentType', 100, true).toLowerCase();
+  const fileName = text(input.fileName, 'fileName', 120, true).replace(/[^A-Za-z0-9._-]/g, '_');
+  const size = Number(input.size);
+  const allowed = kind === 'cv' ? new Set(['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document']) : new Set(['application/pdf', 'image/jpeg', 'image/png']);
+  const maxBytes = kind === 'cv' ? 8 * 1024 * 1024 : 10 * 1024 * 1024;
+  if (!allowed.has(contentType) || !Number.isFinite(size) || size <= 0 || size > maxBytes) throw new HttpsError('invalid-argument', kind === 'cv' ? 'CVs must be PDF or Word files up to 8 MB.' : 'Verification documents must be PDF, JPG, or PNG files up to 10 MB.');
+  const bucket = Deno.env.get('PRIVATE_PROFILE_BUCKET') || 'private-profile-documents';
+  const path = `${auth.uid}/${kind}/${crypto.randomUUID()}-${fileName}`;
+  const result = await getSupabaseAdminClient().storage.from(bucket).createSignedUploadUrl(path);
+  if (result.error || !result.data) throw new HttpsError('unavailable', 'Private document storage is unavailable.');
+  return { bucket, path, token: result.data.token };
+});
+
+const completeProfileUpload = onCall(async (request) => {
+  const auth = requireAuth(request);
+  const input = record(request.data);
+  const kind = text(input.kind, 'kind', 30, true);
+  const path = text(input.path, 'path', 300, true);
+  if (!['cv', 'verificationDocument'].includes(kind) || !path.startsWith(`${auth.uid}/${kind}/`)) throw new HttpsError('permission-denied', 'This document does not belong to your account.');
+  const profile = await db.collection('users').doc(auth.uid).get();
+  const role = profile.get('role') as Role;
+  if ((kind === 'cv' && role !== 'student') || (kind === 'verificationDocument' && role !== 'hostSupervisor')) throw new HttpsError('permission-denied', 'This document is not available for your account type.');
+  const field = kind === 'cv' ? 'cvStoragePath' : 'verificationDocumentStoragePath';
+  await db.collection('users').doc(auth.uid).update({ [field]: path, updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid });
+  await audit(auth.uid, `profile.${kind}.uploaded`, 'user', auth.uid, [field]);
+  return { ok: true };
+});
+
+const createProfileDownload = onCall(async (request) => {
+  const auth = requireAuth(request);
+  const input = record(request.data);
+  const targetUid = typeof input.uid === 'string' && input.uid ? input.uid : auth.uid;
+  if (targetUid !== auth.uid) await requireAdmin(request);
+  const profile = await db.collection('users').doc(targetUid).get();
+  if (!profile.exists) throw new HttpsError('not-found', 'The profile does not exist.');
+  const kind = text(input.kind, 'kind', 30, true);
+  const field = kind === 'cv' ? 'cvStoragePath' : kind === 'verificationDocument' ? 'verificationDocumentStoragePath' : '';
+  if (!field) throw new HttpsError('invalid-argument', 'Unsupported profile document.');
+  const path = profile.get(field);
+  if (typeof path !== 'string' || !path.startsWith(`${targetUid}/${kind}/`)) throw new HttpsError('not-found', 'No document has been uploaded.');
+  const bucket = Deno.env.get('PRIVATE_PROFILE_BUCKET') || 'private-profile-documents';
+  const result = await getSupabaseAdminClient().storage.from(bucket).createSignedUrl(path, 300);
+  if (result.error || !result.data) throw new HttpsError('unavailable', 'Private document storage is unavailable.');
+  return { url: result.data.signedUrl, expiresIn: 300 };
+});
 
 const getAdminAccounts = onCall(async (request) => {
   await requireAdmin(request);
@@ -1143,6 +1283,10 @@ const apiCallableHandlers: Record<string, CallableHandler<any>> = {
   assignPlacementSupervisor,
   setPlacementStatus,
   getMyDashboard,
+  updateMyProfile,
+  createProfileUpload,
+  completeProfileUpload,
+  createProfileDownload,
   getMyLogbookWorkspace,
   createLogbookEntry,
   getMySkills,

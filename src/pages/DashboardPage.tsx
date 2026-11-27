@@ -64,8 +64,8 @@ export function DashboardPage() {
 
   const roleLabel = profile.role === 'student' ? 'Student' : profile.role === 'hostSupervisor' ? 'Host supervisor' : 'University coordinator';
   const completionFields = profile.role === 'student'
-    ? [profile.displayName, profile.email, profile.phone, profile.town, profile.region]
-    : [profile.displayName, profile.email, profile.phone, profile.town, profile.region, profile.position, profile.contactEmail, profile.organizationId || profile.institutionId];
+    ? [profile.displayName, profile.email, profile.phone, profile.town, profile.region, profile.institutionName, profile.course, profile.studyYear, profile.skillsAndInterests, profile.preferredInternshipField, profile.preferredInternshipLocation]
+    : [profile.displayName, profile.email, profile.phone, profile.town, profile.region, profile.position, profile.contactEmail, profile.organizationId || profile.institutionId, profile.role === 'hostSupervisor' ? profile.organizationType : profile.institutionType, profile.role === 'hostSupervisor' ? profile.organizationAddress : profile.institutionAddress, profile.role === 'universityCoordinator' ? profile.department : undefined];
   const completion = completionFields.filter(Boolean).length;
   const metrics = profile.role === 'student'
     ? [{ label: 'Applications', value: applications.length, note: 'Your submitted applications' }, { label: 'In review', value: applications.filter((item) => ['applied', 'underReview', 'shortlisted'].includes(item.status ?? '')).length, note: 'Waiting for a decision' }, { label: 'Placements', value: placements.length, note: 'Accepted applications' }]
@@ -73,7 +73,7 @@ export function DashboardPage() {
 
   return <>
     <PageHeading eyebrow="Uganda · field attachment" title={`${roleLabel} dashboard`} description="A live view of records available to your authenticated account." />
-    <Card className="stack" style={{ marginBottom: 18 }}><div className="cluster cluster--between"><div><h2>Profile completion</h2><p className="muted small">Complete your profile so placement and affiliation records stay accurate.</p></div><Tag tone={completion === completionFields.length ? 'success' : 'warning'}>{Math.round((completion / completionFields.length) * 100)}%</Tag></div><ProgressBar value={completion} max={completionFields.length} label={`${completion} of ${completionFields.length} profile details complete`} /></Card>
+    <Card className="stack" style={{ marginBottom: 18 }}><div className="cluster cluster--between"><div><h2>Profile completion</h2><p className="muted small">Complete your profile so placement and affiliation records stay accurate.</p></div><div className="cluster"><Tag tone={completion === completionFields.length ? 'success' : 'warning'}>{Math.round((completion / completionFields.length) * 100)}%</Tag><Link className="button button--secondary button--small" to="/profile">Edit profile</Link></div></div><ProgressBar value={completion} max={completionFields.length} label={`${completion} of ${completionFields.length} profile details complete`} /></Card>
     {profile.role === 'universityCoordinator' && !profile.institutionId && <p className="form-alert" role="status">No institution is linked to this coordinator profile yet. Contact a platform administrator.</p>}
     {loading && <p className="form-hint" role="status" aria-live="polite">Loading your records…</p>}{error && <p className="form-alert" role="alert">Your records could not be loaded: {error}</p>}
     <section className="section"><div className="grid">{metrics.map((metric) => <MetricCard key={metric.label} label={metric.label} value={metric.value} note={metric.note} />)}</div></section>

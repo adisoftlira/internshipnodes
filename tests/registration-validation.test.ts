@@ -4,15 +4,17 @@ import { RegistrationValidationError, validateRegistrationMetadata } from '../su
 const base = { display_name: 'Amina Student', phone: '+256700000000', town: 'Kampala', region: 'Central', terms_accepted: true, privacy_accepted: true };
 
 Deno.test('student metadata validates with the required consent and Uganda location', () => {
-  assertEquals(validateRegistrationMetadata({ ...base, registration_role: 'student' }).role, 'student');
+  const student = validateRegistrationMetadata({ ...base, registration_role: 'student', institution_name: 'Example University', course: 'Information Systems', study_year: 'Year 3' });
+  assertEquals(student.role, 'student');
+  assertEquals(student.institutionName, 'Example University');
 });
 
 Deno.test('host and coordinator metadata require their role-specific affiliation fields', () => {
-  const host = validateRegistrationMetadata({ ...base, registration_role: 'hostSupervisor', position: 'HR manager', contact_email: 'host@example.org', organization_name: 'Example Host' });
-  const coordinator = validateRegistrationMetadata({ ...base, registration_role: 'universityCoordinator', position: 'Placement officer', contact_email: 'placements@example.ac.ug', institution_name: 'Example University' });
+  const host = validateRegistrationMetadata({ ...base, registration_role: 'hostSupervisor', position: 'HR manager', contact_email: 'host@example.org', organization_name: 'Example Host', organization_type: 'NGO', organization_address: 'Kampala' });
+  const coordinator = validateRegistrationMetadata({ ...base, registration_role: 'universityCoordinator', position: 'Placement officer', contact_email: 'placements@example.ac.ug', institution_name: 'Example University', institution_type: 'University', institution_address: 'Kampala', department: 'ICT' });
   assertEquals(host.organizationName, 'Example Host');
   assertEquals(coordinator.institutionName, 'Example University');
-  assertThrows(() => validateRegistrationMetadata({ ...base, registration_role: 'hostSupervisor' }), RegistrationValidationError);
+  assertThrows(() => validateRegistrationMetadata({ ...base, registration_role: 'hostSupervisor', position: 'Manager', organization_name: 'Example Host' }), RegistrationValidationError);
 });
 
 Deno.test('public metadata cannot select platform administrator and must accept both policies', () => {

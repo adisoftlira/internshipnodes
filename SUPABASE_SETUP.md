@@ -111,3 +111,11 @@ Before production deployment, a trusted operator must confirm all of the followi
 - Migration PR #2 and signup PR #3 have been merged; production workflows [45816213738](https://github.com/adisoftlira/internshipnodes/actions/runs/45816213738) and [45819584756](https://github.com/adisoftlira/internshipnodes/actions/runs/45819584756) succeeded. The live `/signup` route returned HTTP 200. No test users or production profile changes were made from this workspace.
 
 The earlier Firebase Cloud Functions Spark-to-Blaze blocker no longer applies to this API, because the application endpoint is now a Supabase Edge Function. Firebase Hosting and Firestore remain in use. The operator reports configuring the required Edge Function runtime secrets directly in Supabase; this workspace has not read or modified their values. Firebase billing and production profile edits remain out of scope.
+
+## Private profile documents
+
+Create a **private** Supabase Storage bucket named `private-profile-documents` (or set the Edge Function secret `PRIVATE_PROFILE_BUCKET` to another private bucket name). Do not expose this bucket publicly or add unrestricted browser listing/download policies. The Edge Function issues short-lived signed upload/download URLs only after checking the authenticated profile role and document ownership; administrators may access a stored document through the protected admin action.
+
+Student CV uploads accept PDF or Word files up to 8 MB. Host verification uploads accept PDF, JPG, or PNG files up to 10 MB. Only the safe storage path is persisted in Firestore (`cvStoragePath` or `verificationDocumentStoragePath`); files are stored under the authenticated user ID. Configure the bucket before enabling uploads in a deployed environment.
+
+The `/profile` page supports persistent role-specific editing, profile completion guidance, and optional CV/verification uploads. Existing accounts are not forced to re-register; missing fields can be completed later and incomplete optional fields do not block normal platform access.

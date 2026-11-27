@@ -19,6 +19,7 @@ import { ResourcesPage } from './pages/ResourcesPage';
 import { AdminPage } from './pages/AdminPage';
 import { UnauthorizedPage } from './pages/UnauthorizedPage';
 import { PrivacyPage, TermsPage } from './pages/PolicyPages';
+import { ProfilePage } from './pages/ProfilePage';
 
 export default function App() {
   return (
@@ -36,6 +37,7 @@ export default function App() {
               <Route path="/auth/callback" element={<EmailConfirmationPage />} />
               <Route path="/admin/login" element={<Navigate to="/login" replace />} />
               <Route path="/dashboard" element={<DashboardPage />} />
+              <Route path="/profile" element={<ProfilePage />} />
               <Route path="/organization" element={<OrganizationDashboardPage />} />
               <Route path="/logbook" element={<LogbookPage />} />
               <Route path="/skills" element={<SkillsPage />} />

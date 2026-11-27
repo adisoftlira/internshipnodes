@@ -19,6 +19,18 @@ function emailText(value: unknown, field: string, required = false) {
   return clean;
 }
 
+function urlText(value: unknown, field: string) {
+  const clean = text(value ?? '', field, 500);
+  if (!clean) return '';
+  try {
+    const url = new URL(clean);
+    if (!['http:', 'https:'].includes(url.protocol)) throw new Error();
+  } catch {
+    throw new RegistrationValidationError('invalid-argument', `${field} must be a valid http or https URL.`);
+  }
+  return clean;
+}
+
 export function validateRegistrationMetadata(metadata: Record<string, unknown> | undefined) {
   const roleValue = typeof metadata?.registration_role === 'string' ? metadata.registration_role : 'student';
   if (!registrationRoles.has(roleValue)) throw new RegistrationValidationError('failed-precondition', 'Public registration supports student, host organisation, or university coordinator accounts only.');
@@ -33,11 +45,29 @@ export function validateRegistrationMetadata(metadata: Record<string, unknown> |
     privacyAccepted: true,
   };
   if (!ugandaRegions.has(String(result.region))) throw new RegistrationValidationError('invalid-argument', 'Choose a valid Uganda region.');
-  if (roleValue !== 'student') {
+  if (roleValue === 'student') {
+    result.institutionName = text(metadata?.institution_name ?? '', 'institutionName', 180, true);
+    result.course = text(metadata?.course ?? '', 'course', 180, true);
+    result.studyYear = text(metadata?.study_year ?? '', 'studyYear', 40, true);
+    result.graduationYear = text(metadata?.graduation_year ?? '', 'graduationYear', 4);
+  } else {
     result.position = text(metadata?.position ?? '', 'position', 120, true);
     result.contactEmail = emailText(metadata?.contact_email, 'contactEmail', true);
     const affiliationField = roleValue === 'hostSupervisor' ? 'organizationName' : 'institutionName';
     result[affiliationField] = text(metadata?.[roleValue === 'hostSupervisor' ? 'organization_name' : 'institution_name'] ?? '', affiliationField, 180, true);
+    if (roleValue === 'hostSupervisor') {
+      result.organizationType = text(metadata?.organization_type ?? '', 'organizationType', 60, true);
+      result.organizationAddress = text(metadata?.organization_address ?? '', 'organizationAddress', 300, true);
+      result.organizationDescription = text(metadata?.organization_description ?? '', 'organizationDescription', 2000);
+      result.organizationWebsite = urlText(metadata?.organization_website, 'organizationWebsite');
+      result.organizationOfficialPhone = text(metadata?.organization_official_phone ?? '', 'organizationOfficialPhone', 40);
+    } else {
+      result.institutionType = text(metadata?.institution_type ?? '', 'institutionType', 60, true);
+      result.institutionAddress = text(metadata?.institution_address ?? '', 'institutionAddress', 300, true);
+      result.department = text(metadata?.department ?? '', 'department', 180, true);
+      result.institutionWebsite = urlText(metadata?.institution_website, 'institutionWebsite');
+      result.officialInstitutionalEmail = emailText(metadata?.official_institutional_email, 'officialInstitutionalEmail');
+    }
   }
-  return result as { role: 'student' | 'hostSupervisor' | 'universityCoordinator'; displayName: string; phone: string; town: string; region: string; termsAccepted: true; privacyAccepted: true; position?: string; contactEmail?: string; organizationName?: string; institutionName?: string };
+  return result as Record<string, unknown> & { role: 'student' | 'hostSupervisor' | 'universityCoordinator'; displayName: string; phone: string; town: string; region: string; termsAccepted: true; privacyAccepted: true };
 }
