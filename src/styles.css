@@ -60,7 +60,7 @@ p { margin: 0; }
 .brand-mark i:nth-child(4) { background: var(--ink); }
 .brand-text { font: 800 1rem/1.1 'Sora', system-ui, sans-serif; letter-spacing: -.04em; }
 .brand-text small { display: block; margin-top: 4px; color: var(--muted); font: 500 .66rem/1.2 'Public Sans', system-ui, sans-serif; letter-spacing: 0; }
-.primary-nav { display: flex; align-items: center; gap: 3px; overflow-x: auto; scrollbar-width: none; flex: 1; }
+.primary-nav { display: flex; align-items: center; gap: 3px; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; flex: 1 1 0; }
 .primary-nav::-webkit-scrollbar { display: none; }
 .nav-link { padding: 8px 10px; color: var(--muted); border-radius: 9px; text-decoration: none; font-size: .82rem; font-weight: 700; white-space: nowrap; transition: color .18s ease, background .18s ease; }
 .nav-link:hover { color: var(--ink); background: var(--surface-alt); }
@@ -195,16 +195,16 @@ th { color: var(--muted); font-size: .74rem; font-weight: 700; text-transform: u
 .policy-page section + section { padding-top: 18px; border-top: 1px solid var(--line); }
 .policy-page h2 { font-size: 1.15rem; }
 
-@media (max-width: 1000px) {
+@media (max-width: 1200px) {
   .header-inner { flex-wrap: wrap; gap: 9px 15px; }
-  .primary-nav { order: 3; width: 100%; flex-basis: 100%; }
+  .primary-nav { order: 3; width: 100%; min-width: 0; flex: 1 1 100%; flex-wrap: wrap; overflow-x: visible; }
   .header-actions { margin-left: auto; }
   .nav-link { padding: 7px 10px; }
 }
 @media (max-width: 760px) {
   .header-inner { min-height: auto; padding: 10px 16px 8px; }
   .brand-mark { width: 28px; height: 28px; }
-  .primary-nav { margin: 0 -4px; }
+  .primary-nav { margin: 0 -4px; flex-wrap: nowrap; overflow-x: auto; }
   .nav-link { font-size: .77rem; }
   .site-main { padding: 28px 16px 58px; }
   .site-footer { padding: 20px 16px 26px; }
