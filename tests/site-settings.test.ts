@@ -23,6 +23,8 @@ const valid = {
   resources: { eyebrow: 'Resources', title: 'Resources title', description: 'Resources description', faqEyebrow: 'FAQ', faqTitle: 'Questions', templatesEyebrow: 'Templates', templatesTitle: 'Templates title', templatesDescription: 'Templates description', directoryEyebrow: 'Directory', directoryTitle: 'Directory title', directoryDescription: 'Directory description', directoryBadge: 'Verified' },
   legal: { terms: { eyebrow: 'Legal', title: 'Terms', description: 'Terms description', sections: [{ heading: 'Use', body: 'Use the platform responsibly.' }] }, privacy: { eyebrow: 'Legal', title: 'Privacy', description: 'Privacy description', sections: [{ heading: 'Data', body: 'Data is handled carefully.' }] } },
   footerCopyright: 'Copyright',
+  whatsappNumber: '',
+  whatsappMessage: 'Hello InternshipNodes.',
 };
 
 Deno.test('valid settings are normalized and public projection omits status', () => {
@@ -32,6 +34,19 @@ Deno.test('valid settings are normalized and public projection omits status', ()
   const publicValue = toPublicSiteSettings(result) as Record<string, unknown>;
   assert(!('status' in publicValue));
   assertEquals(publicValue.brandName, 'Example');
+  assertEquals(publicValue.whatsappNumber, '');
+  assertEquals(publicValue.whatsappMessage, 'Hello InternshipNodes.');
+});
+
+Deno.test('WhatsApp target accepts an international digits-only number and leaves an empty target disabled', () => {
+  assertEquals(validateSiteSettings({ ...valid, whatsappNumber: '256701234567' }).whatsappNumber, '256701234567');
+  assertEquals(validateSiteSettings({ ...valid, whatsappNumber: '' }).whatsappNumber, '');
+});
+
+Deno.test('WhatsApp target rejects punctuation, non-digits, and out-of-range lengths', () => {
+  for (const whatsappNumber of ['+256701234567', '256 701234567', '1234567', '1234567890123456', 'abcdefgh']) {
+    assertThrows(() => validateSiteSettings({ ...valid, whatsappNumber }), SiteSettingsValidationError);
+  }
 });
 
 Deno.test('unsafe internal links are rejected', () => {

@@ -45,6 +45,8 @@ export type SiteSettings = {
   };
   legal: { terms: SiteLegalPage; privacy: SiteLegalPage };
   footerCopyright: string;
+  whatsappNumber: string;
+  whatsappMessage: string;
 };
 
 export const siteRegions = ['Central', 'Eastern', 'Northern', 'Western'] as const;
@@ -133,6 +135,8 @@ export const defaultSiteSettings: SiteSettings = {
     },
   },
   footerCopyright: '© 2026 Adisoft Investments Limited, Uganda',
+  whatsappNumber: '',
+  whatsappMessage: 'Hello InternshipNodes, I would like to learn more.',
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> { return Boolean(value) && typeof value === 'object' && !Array.isArray(value); }
@@ -165,5 +169,7 @@ export function mergeSiteSettings(value: unknown): SiteSettings {
     resources: { ...defaultSiteSettings.resources, ...resources },
     legal: { terms: mergeLegalPage(legal.terms, defaultSiteSettings.legal.terms), privacy: mergeLegalPage(legal.privacy, defaultSiteSettings.legal.privacy) },
     footerCopyright: typeof value.footerCopyright === 'string' ? value.footerCopyright : defaultSiteSettings.footerCopyright,
+    whatsappNumber: typeof value.whatsappNumber === 'string' ? value.whatsappNumber : defaultSiteSettings.whatsappNumber,
+    whatsappMessage: typeof value.whatsappMessage === 'string' ? value.whatsappMessage : defaultSiteSettings.whatsappMessage,
   };
 }

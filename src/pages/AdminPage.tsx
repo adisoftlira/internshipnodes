@@ -382,8 +382,24 @@ export function AdminPage() {
 
   function renderSiteSettings() {
     const source = data.siteSettings ?? defaultSiteSettings;
+    let whatsAppSettings: Record<string, unknown> = source;
+    try {
+      const parsed: unknown = siteSettingsDraft ? JSON.parse(siteSettingsDraft) : source;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) whatsAppSettings = parsed as Record<string, unknown>;
+    } catch { /* Keep the last stored controls usable while the JSON editor is being corrected. */ }
+    const updateWhatsAppSetting = (key: 'whatsappNumber' | 'whatsappMessage', value: string) => {
+      let next: Record<string, unknown> = { ...source };
+      try {
+        const parsed: unknown = siteSettingsDraft ? JSON.parse(siteSettingsDraft) : source;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) next = { ...parsed as Record<string, unknown> };
+      } catch { /* Start from the last saved settings if the JSON text is currently invalid. */ }
+      next[key] = value;
+      setSiteSettingsDraft(JSON.stringify(next, null, 2));
+    };
+    const phone = typeof whatsAppSettings.whatsappNumber === 'string' ? whatsAppSettings.whatsappNumber : '';
+    const greeting = typeof whatsAppSettings.whatsappMessage === 'string' ? whatsAppSettings.whatsappMessage : defaultSiteSettings.whatsappMessage;
     return <section className="stack"><div><h2>Manage public site settings</h2><p className="muted small">Edit the brand, navigation, homepage, regional copy, resources, legal pages, and footer from one validated settings record. Draft and archived versions stay private; publishing requires confirmation.</p></div>
-      <Card className="admin-editor"><form className="form-stack" onSubmit={saveSiteSettings}><label>Site settings JSON<textarea required rows={32} value={siteSettingsDraft || JSON.stringify(mergeSiteSettings(source), null, 2)} onChange={(event) => setSiteSettingsDraft(event.target.value)} spellCheck={false} /></label><p className="form-hint">The server validates every field, internal link, region, legal section, and publication status before saving. The public API exposes only the published projection.</p><div className="cluster"><Button type="submit" variant="primary">Save site settings</Button><Button type="button" variant="secondary" onClick={() => setSiteSettingsDraft(JSON.stringify(defaultSiteSettings, null, 2))}>Load defaults</Button></div></form></Card>
+      <Card className="admin-editor"><form className="form-stack" onSubmit={saveSiteSettings}><h3>WhatsApp floating button</h3><p className="muted small">The rounded contact button appears on the public site only after a valid number is saved in published site settings. Enter the full international number using digits only (for Uganda, include country code 256); leave it blank to hide the button.</p><div className="form-row"><label>WhatsApp number<input type="tel" inputMode="numeric" autoComplete="off" maxLength={15} value={phone} onChange={(event) => updateWhatsAppSetting('whatsappNumber', event.target.value)} placeholder="2567XXXXXXXX" /></label><label>Prefilled message<input maxLength={500} value={greeting} onChange={(event) => updateWhatsAppSetting('whatsappMessage', event.target.value)} /></label></div><label>Site settings JSON<textarea required rows={32} value={siteSettingsDraft || JSON.stringify(mergeSiteSettings(source), null, 2)} onChange={(event) => setSiteSettingsDraft(event.target.value)} spellCheck={false} /></label><p className="form-hint">The server validates every field, internal link, region, legal section, and publication status before saving. The public API exposes only the published projection.</p><div className="cluster"><Button type="submit" variant="primary">Save site settings</Button><Button type="button" variant="secondary" onClick={() => setSiteSettingsDraft(JSON.stringify(defaultSiteSettings, null, 2))}>Load defaults</Button></div></form></Card>
     </section>;
   }
 

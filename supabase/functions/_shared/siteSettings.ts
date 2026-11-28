@@ -66,6 +66,8 @@ export type SiteSettingsData = {
     privacy: SiteLegalPage;
   };
   footerCopyright: string;
+  whatsappNumber: string;
+  whatsappMessage: string;
 };
 
 export class SiteSettingsValidationError extends Error {
@@ -191,7 +193,17 @@ export function validateSiteSettings(value: unknown): SiteSettingsData {
       privacy: legalPage(objectValue(source.legal, 'legal').privacy, 'legal.privacy'),
     },
     footerCopyright: text(source.footerCopyright, 'footerCopyright', 240),
+    whatsappNumber: validateWhatsAppNumber(source.whatsappNumber),
+    whatsappMessage: text(source.whatsappMessage ?? 'Hello InternshipNodes, I would like to learn more.', 'whatsappMessage', 500, false),
   };
+}
+
+function validateWhatsAppNumber(value: unknown): string {
+  const number = text(value ?? '', 'whatsappNumber', 15, false);
+  if (number && !/^\d{8,15}$/.test(number)) {
+    throw new SiteSettingsValidationError('whatsappNumber must contain 8 to 15 digits in international format, without +, spaces, or punctuation.');
+  }
+  return number;
 }
 
 export function toPublicSiteSettings(value: SiteSettingsData) {
@@ -203,5 +215,7 @@ export function toPublicSiteSettings(value: SiteSettingsData) {
     resources: value.resources,
     legal: value.legal,
     footerCopyright: value.footerCopyright,
+    whatsappNumber: value.whatsappNumber,
+    whatsappMessage: value.whatsappMessage,
   };
 }
