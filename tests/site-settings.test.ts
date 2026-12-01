@@ -40,8 +40,11 @@ Deno.test('valid settings are normalized and public projection omits status', ()
 });
 
 Deno.test('social links accept supported HTTPS platforms and remain public', () => {
-  const result = validateSiteSettings({ ...valid, socialLinks: [{ platform: 'instagram', label: 'Instagram', url: 'https://instagram.com/internshipnodes' }] });
+  const result = validateSiteSettings({ ...valid, socialLinks: [{ platform: 'instagram', label: 'Instagram', url: 'https://instagram.com/internshipnodes' }, { platform: 'whatsappChannel', label: 'WhatsApp channel', url: 'https://wa.me/channel/example' }, { platform: 'telegramChannel', label: 'Telegram channel', url: 'https://t.me/example' }, { platform: 'telegramContact', label: 'Telegram contact', url: 'https://t.me/example_contact' }] });
   assertEquals(result.socialLinks[0].platform, 'instagram');
+  assertEquals(result.socialLinks[1].platform, 'whatsappChannel');
+  assertEquals(result.socialLinks[2].platform, 'telegramChannel');
+  assertEquals(result.socialLinks[3].platform, 'telegramContact');
   assertEquals((toPublicSiteSettings(result) as Record<string, unknown>).socialLinks, result.socialLinks);
 });
 

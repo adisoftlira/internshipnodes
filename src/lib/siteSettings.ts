@@ -4,7 +4,7 @@ export type SiteLink = { label: string; href: string; description: string };
 export type SiteNavigationLink = { label: string; href: string };
 export type SiteRegion = { towns: string; description: string };
 export type SiteLegalPage = { eyebrow: string; title: string; description: string; sections: { heading: string; body: string }[] };
-export type SocialPlatform = 'facebook' | 'instagram' | 'linkedin' | 'x' | 'youtube' | 'tiktok' | 'whatsapp' | 'website';
+export type SocialPlatform = 'facebook' | 'instagram' | 'linkedin' | 'x' | 'youtube' | 'tiktok' | 'whatsapp' | 'whatsappChannel' | 'telegramChannel' | 'telegramContact' | 'website';
 export type SiteSocialLink = { platform: SocialPlatform; label: string; url: string };
 
 export type SiteSettings = {

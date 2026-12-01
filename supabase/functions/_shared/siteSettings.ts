@@ -23,7 +23,7 @@ export type SiteLegalPage = {
   sections: { heading: string; body: string }[];
 };
 
-export type SocialPlatform = 'facebook' | 'instagram' | 'linkedin' | 'x' | 'youtube' | 'tiktok' | 'whatsapp' | 'website';
+export type SocialPlatform = 'facebook' | 'instagram' | 'linkedin' | 'x' | 'youtube' | 'tiktok' | 'whatsapp' | 'whatsappChannel' | 'telegramChannel' | 'telegramContact' | 'website';
 export type SiteSocialLink = { platform: SocialPlatform; label: string; url: string };
 
 export type SiteSettingsData = {
@@ -85,7 +85,7 @@ export class SiteSettingsValidationError extends Error {
 const regions = ['Central', 'Eastern', 'Northern', 'Western'] as const;
 const internalHrefPattern = /^\/(?!\/)[^\s\u0000-\u001f]{0,240}$/;
 const emailLikeExternalProtocol = /^(javascript|data|vbscript):/i;
-const socialPlatforms = new Set<SocialPlatform>(['facebook', 'instagram', 'linkedin', 'x', 'youtube', 'tiktok', 'whatsapp', 'website']);
+const socialPlatforms = new Set<SocialPlatform>(['facebook', 'instagram', 'linkedin', 'x', 'youtube', 'tiktok', 'whatsapp', 'whatsappChannel', 'telegramChannel', 'telegramContact', 'website']);
 
 function objectValue(value: unknown, field: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new SiteSettingsValidationError(`${field} must be an object.`);
