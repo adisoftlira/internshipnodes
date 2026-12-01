@@ -5,6 +5,20 @@ import { usePublishedSiteSettings } from '../lib/usePublishedSiteSettings';
 
 type Theme = 'light' | 'dark';
 
+function SocialMark({ platform }: { platform: string }) {
+  const paths: Record<string, string> = {
+    facebook: 'M18 3h3V0h-3c-3.31 0-6 2.69-6 6v3H9v4h3v11h4V13h4l1-4h-5V6c0-1.1.9-2 2-2Z',
+    instagram: 'M7 2h10a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5V7a5 5 0 0 1 5-5Zm0 2a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3V7a3 3 0 0 0-3-3H7Zm5 3.5A4.5 4.5 0 1 1 7.5 12 4.5 4.5 0 0 1 12 7.5Zm0 2A2.5 2.5 0 1 0 14.5 12 2.5 2.5 0 0 0 12 9.5ZM17.5 6a1 1 0 1 1-1 1 1 1 0 0 1 1-1Z',
+    linkedin: 'M4.98 3.5A2.5 2.5 0 1 1 0 3.5a2.5 2.5 0 0 1 4.98 0ZM.5 8h4V24h-4V8Zm6.5 0h3.83v2.19h.05A4.2 4.2 0 0 1 14.66 8c4 0 4.84 2.63 4.84 6.05V24h-4v-8.83c0-2.1-.04-4.8-2.93-4.8-2.93 0-3.38 2.29-3.38 4.65V24H7V8Z',
+    x: 'M18.9 2h3.68l-8.04 9.18L24 22h-7.41l-5.8-7.58L4.15 22H.47l8.6-9.83L0 2h7.59l5.24 6.93L18.9 2Zm-1.29 17.83h2.04L6.48 4.06H4.29L17.61 19.83Z',
+    youtube: 'M23.5 6.2a3 3 0 0 0-2.1-2.1C19.55 3.5 12 3.5 12 3.5s-7.55 0-9.4.6A3 3 0 0 0 .5 6.2 31 31 0 0 0 0 12a31 31 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.85.6 9.4.6 9.4.6s7.55 0 9.4-.6a3 3 0 0 0 2.1-2.1A31 31 0 0 0 24 12a31 31 0 0 0-.5-5.8ZM9.6 15.6V8.4l6.3 3.6-6.3 3.6Z',
+    tiktok: 'M15 2h3.1c.3 1.8 1.4 3.3 3 4.2v3.2a8.4 8.4 0 0 1-3-.9v6.8a6.7 6.7 0 1 1-5.8-6.6v3.4a3.3 3.3 0 1 0 2.5 3.2V2Z',
+    whatsapp: 'M20.5 3.5A11.9 11.9 0 0 0 12 0 12 12 0 0 0 1.7 17.8L0 24l6.4-1.7A12 12 0 1 0 20.5 3.5ZM12 21.8a9.8 9.8 0 0 1-5-1.4l-.4-.2-3.8 1 1-3.7-.2-.4a9.8 9.8 0 1 1 8.4 4.7Zm5.4-7.3c-.3-.2-1.8-.9-2-.9-.3-.1-.5-.2-.7.2l-1 1.2c-.2.2-.4.3-.7.1-1.8-.9-3-1.6-4.1-3.6-.3-.5.3-.5.8-1.6.1-.2 0-.4 0-.6l-.9-2.1c-.2-.6-.5-.5-.7-.5h-.6c-.2 0-.6.1-.9.4-.3.3-1.1 1.1-1.1 2.7s1.1 3.1 1.3 3.3c.2.2 2.2 3.4 5.4 4.7 2 .9 2 .6 2.4.6.4 0 1.3-.5 1.5-1 .2-.5.2-.9.1-1-.1-.2-.3-.3-.6-.4Z',
+    website: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm7.9 9h-3.1a15.7 15.7 0 0 0-1.2-5 8.1 8.1 0 0 1 4.3 5ZM12 4c.8 1.1 1.7 3.6 1.9 7h-3.8c.2-3.4 1.1-5.9 1.9-7ZM8.4 6a15.7 15.7 0 0 0-1.2 5H4.1a8.1 8.1 0 0 1 4.3-5ZM4.1 13h3.1a15.7 15.7 0 0 0 1.2 5 8.1 8.1 0 0 1-4.3-5Zm7.9 7c-.8-1.1-1.7-3.6-1.9-7h3.8c-.2 3.4-1.1 5.9-1.9 7Zm3.6-2a15.7 15.7 0 0 0 1.2-5h3.1a8.1 8.1 0 0 1-4.3 5Z',
+  };
+  return <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d={paths[platform] || paths.website} /></svg>;
+}
+
 function getInitialTheme(): Theme {
   if (typeof window === 'undefined') return 'light';
   const stored = window.localStorage.getItem('internshipnodes:theme');
@@ -55,7 +69,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       {signOutError && <p className="form-alert" role="alert">{signOutError}</p>}
       <main className="site-main"><div className="container">{children}</div></main>
       <footer className="site-footer">
-        <p>{settings.footerCopyright}</p>
+        <div className="site-footer__inner">
+          <div><p className="site-footer__brand">{settings.brandName}</p><p>{settings.footerCopyright}</p></div>
+          {settings.socialLinks.length > 0 && <nav className="site-footer__social" aria-label="Social media links">{settings.socialLinks.map((item) => <a key={`${item.platform}-${item.url}`} href={item.url} target="_blank" rel="noopener noreferrer" aria-label={item.label} title={item.label}><SocialMark platform={item.platform} /><span>{item.label}</span></a>)}</nav>}
+        </div>
       </footer>
       {/^\d{8,15}$/.test(settings.whatsappNumber) && <a className="whatsapp-float" href={`https://wa.me/${settings.whatsappNumber}?text=${encodeURIComponent(settings.whatsappMessage)}`} target="_blank" rel="noopener noreferrer" aria-label="Chat with InternshipNodes on WhatsApp">
         <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path fill="currentColor" d="M16.02 3.2a12.6 12.6 0 0 0-10.8 19.1L3.5 28.8l6.7-1.75A12.7 12.7 0 1 0 16.02 3.2Zm0 22.9c-1.9 0-3.76-.5-5.38-1.45l-.39-.23-3.98 1.04 1.06-3.87-.25-.4a10.5 10.5 0 1 1 8.94 4.91Zm5.76-7.87c-.32-.16-1.9-.94-2.2-1.04-.3-.11-.52-.16-.74.16-.22.32-.84 1.04-1.03 1.26-.19.21-.38.24-.7.08-.32-.16-1.35-.5-2.57-1.6-.95-.85-1.6-1.9-1.79-2.22-.19-.32-.02-.49.14-.65.14-.14.32-.38.49-.57.16-.19.21-.32.32-.54.1-.21.05-.4-.03-.56-.08-.16-.73-1.76-1-2.4-.27-.63-.53-.54-.73-.55l-.62-.01c-.22 0-.57.08-.87.4-.3.32-1.14 1.1-1.14 2.7 0 1.58 1.17 3.12 1.33 3.34.16.21 2.3 3.5 5.56 4.9.78.33 1.39.53 1.86.68.78.25 1.49.21 2.05.13.63-.1 1.9-.78 2.17-1.53.27-.75.27-1.4.19-1.53-.08-.13-.3-.21-.62-.38Z"/></svg>

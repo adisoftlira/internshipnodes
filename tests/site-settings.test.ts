@@ -36,6 +36,19 @@ Deno.test('valid settings are normalized and public projection omits status', ()
   assertEquals(publicValue.brandName, 'Example');
   assertEquals(publicValue.whatsappNumber, '');
   assertEquals(publicValue.whatsappMessage, 'Hello InternshipNodes.');
+  assertEquals(publicValue.socialLinks, []);
+});
+
+Deno.test('social links accept supported HTTPS platforms and remain public', () => {
+  const result = validateSiteSettings({ ...valid, socialLinks: [{ platform: 'instagram', label: 'Instagram', url: 'https://instagram.com/internshipnodes' }] });
+  assertEquals(result.socialLinks[0].platform, 'instagram');
+  assertEquals((toPublicSiteSettings(result) as Record<string, unknown>).socialLinks, result.socialLinks);
+});
+
+Deno.test('social links reject unsupported platforms, insecure URLs, and oversized lists', () => {
+  assertThrows(() => validateSiteSettings({ ...valid, socialLinks: [{ platform: 'myspace', label: 'Social', url: 'https://example.com' }] }), SiteSettingsValidationError);
+  assertThrows(() => validateSiteSettings({ ...valid, socialLinks: [{ platform: 'website', label: 'Website', url: 'http://example.com' }] }), SiteSettingsValidationError);
+  assertThrows(() => validateSiteSettings({ ...valid, socialLinks: Array.from({ length: 9 }, (_, index) => ({ platform: 'website', label: `Link ${index}`, url: `https://example.com/${index}` })) }), SiteSettingsValidationError);
 });
 
 Deno.test('WhatsApp target accepts an international digits-only number and leaves an empty target disabled', () => {

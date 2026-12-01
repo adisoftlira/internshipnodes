@@ -4,6 +4,8 @@ export type SiteLink = { label: string; href: string; description: string };
 export type SiteNavigationLink = { label: string; href: string };
 export type SiteRegion = { towns: string; description: string };
 export type SiteLegalPage = { eyebrow: string; title: string; description: string; sections: { heading: string; body: string }[] };
+export type SocialPlatform = 'facebook' | 'instagram' | 'linkedin' | 'x' | 'youtube' | 'tiktok' | 'whatsapp' | 'website';
+export type SiteSocialLink = { platform: SocialPlatform; label: string; url: string };
 
 export type SiteSettings = {
   status: SiteStatus;
@@ -45,6 +47,7 @@ export type SiteSettings = {
   };
   legal: { terms: SiteLegalPage; privacy: SiteLegalPage };
   footerCopyright: string;
+  socialLinks: SiteSocialLink[];
   whatsappNumber: string;
   whatsappMessage: string;
 };
@@ -135,6 +138,7 @@ export const defaultSiteSettings: SiteSettings = {
     },
   },
   footerCopyright: '© 2026 Adisoft Investments Limited, Uganda',
+  socialLinks: [],
   whatsappNumber: '',
   whatsappMessage: 'Hello InternshipNodes, I would like to learn more.',
 };
@@ -153,6 +157,7 @@ export function mergeSiteSettings(value: unknown): SiteSettings {
   const regions = mergeObject(defaultSiteSettings.home.regions, home.regions);
   const quickLinks = Array.isArray(home.quickLinks) ? home.quickLinks.filter(isRecord).map((item, index) => mergeObject(defaultSiteSettings.home.quickLinks[index] ?? defaultSiteSettings.home.quickLinks[0], item)) : defaultSiteSettings.home.quickLinks;
   const navigation = Array.isArray(value.navigation) ? value.navigation.filter(isRecord).map((item, index) => mergeObject(defaultSiteSettings.navigation[index] ?? defaultSiteSettings.navigation[0], item)) : defaultSiteSettings.navigation;
+  const socialLinks = Array.isArray(value.socialLinks) ? value.socialLinks.filter(isRecord).map((item) => ({ platform: typeof item.platform === 'string' ? item.platform : 'website', label: typeof item.label === 'string' ? item.label : 'Website', url: typeof item.url === 'string' ? item.url : '' })).filter((item) => item.url) as SiteSocialLink[] : defaultSiteSettings.socialLinks;
   const mergeLegalPage = (page: unknown, fallback: SiteLegalPage) => {
     const result = mergeObject(fallback, page);
     const sections = isRecord(page) && Array.isArray(page.sections) ? page.sections.filter(isRecord).map((item, index) => mergeObject(fallback.sections[index] ?? fallback.sections[0], item)) : fallback.sections;
@@ -169,6 +174,7 @@ export function mergeSiteSettings(value: unknown): SiteSettings {
     resources: { ...defaultSiteSettings.resources, ...resources },
     legal: { terms: mergeLegalPage(legal.terms, defaultSiteSettings.legal.terms), privacy: mergeLegalPage(legal.privacy, defaultSiteSettings.legal.privacy) },
     footerCopyright: typeof value.footerCopyright === 'string' ? value.footerCopyright : defaultSiteSettings.footerCopyright,
+    socialLinks,
     whatsappNumber: typeof value.whatsappNumber === 'string' ? value.whatsappNumber : defaultSiteSettings.whatsappNumber,
     whatsappMessage: typeof value.whatsappMessage === 'string' ? value.whatsappMessage : defaultSiteSettings.whatsappMessage,
   };

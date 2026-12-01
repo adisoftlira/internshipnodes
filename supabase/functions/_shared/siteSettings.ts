@@ -23,6 +23,9 @@ export type SiteLegalPage = {
   sections: { heading: string; body: string }[];
 };
 
+export type SocialPlatform = 'facebook' | 'instagram' | 'linkedin' | 'x' | 'youtube' | 'tiktok' | 'whatsapp' | 'website';
+export type SiteSocialLink = { platform: SocialPlatform; label: string; url: string };
+
 export type SiteSettingsData = {
   status: SiteStatus;
   brandName: string;
@@ -66,6 +69,7 @@ export type SiteSettingsData = {
     privacy: SiteLegalPage;
   };
   footerCopyright: string;
+  socialLinks: SiteSocialLink[];
   whatsappNumber: string;
   whatsappMessage: string;
 };
@@ -81,6 +85,7 @@ export class SiteSettingsValidationError extends Error {
 const regions = ['Central', 'Eastern', 'Northern', 'Western'] as const;
 const internalHrefPattern = /^\/(?!\/)[^\s\u0000-\u001f]{0,240}$/;
 const emailLikeExternalProtocol = /^(javascript|data|vbscript):/i;
+const socialPlatforms = new Set<SocialPlatform>(['facebook', 'instagram', 'linkedin', 'x', 'youtube', 'tiktok', 'whatsapp', 'website']);
 
 function objectValue(value: unknown, field: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new SiteSettingsValidationError(`${field} must be an object.`);
@@ -114,6 +119,20 @@ function link(value: unknown, field: string): SiteLink {
 function navigationLink(value: unknown, field: string): SiteNavigationLink {
   const source = objectValue(value, field);
   return { label: text(source.label, `${field}.label`, 80), href: internalHref(source.href, `${field}.href`) };
+}
+
+function socialLink(value: unknown, field: string): SiteSocialLink {
+  const source = objectValue(value, field);
+  const platform = text(source.platform, `${field}.platform`, 20) as SocialPlatform;
+  if (!socialPlatforms.has(platform)) throw new SiteSettingsValidationError(`${field}.platform is not supported.`);
+  const url = text(source.url, `${field}.url`, 500);
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:') throw new Error('unsupported protocol');
+  } catch {
+    throw new SiteSettingsValidationError(`${field}.url must be a valid HTTPS URL.`);
+  }
+  return { platform, label: text(source.label, `${field}.label`, 60), url };
 }
 
 function legalPage(value: unknown, field: string): SiteLegalPage {
@@ -193,6 +212,11 @@ export function validateSiteSettings(value: unknown): SiteSettingsData {
       privacy: legalPage(objectValue(source.legal, 'legal').privacy, 'legal.privacy'),
     },
     footerCopyright: text(source.footerCopyright, 'footerCopyright', 240),
+    socialLinks: (() => {
+      if (source.socialLinks === undefined) return [];
+      if (!Array.isArray(source.socialLinks) || source.socialLinks.length > 8) throw new SiteSettingsValidationError('socialLinks must contain between 0 and 8 links.');
+      return source.socialLinks.map((item, index) => socialLink(item, `socialLinks[${index}]`));
+    })(),
     whatsappNumber: validateWhatsAppNumber(source.whatsappNumber),
     whatsappMessage: text(source.whatsappMessage ?? 'Hello InternshipNodes, I would like to learn more.', 'whatsappMessage', 500, false),
   };
@@ -215,6 +239,7 @@ export function toPublicSiteSettings(value: SiteSettingsData) {
     resources: value.resources,
     legal: value.legal,
     footerCopyright: value.footerCopyright,
+    socialLinks: value.socialLinks,
     whatsappNumber: value.whatsappNumber,
     whatsappMessage: value.whatsappMessage,
   };
