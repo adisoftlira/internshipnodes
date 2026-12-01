@@ -23,6 +23,7 @@ import { ProfilePage } from './pages/ProfilePage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { CoordinatorDashboardPage } from './pages/CoordinatorDashboardPage';
 import { AboutPage, ContactPage } from './pages/AboutContactPages';
+import { AssessmentsPage, DeadlineCalendarPage, InsightsPage, InstitutionsPage, PlacementDetailPage, StudentDirectoryPage } from './pages/PlacementExtensions';
 
 export default function App() {
   return (
@@ -35,6 +36,11 @@ export default function App() {
               <Route path="/about" element={<AboutPage />} />
               <Route path="/contact" element={<ContactPage />} />
               <Route path="/internships" element={<InternshipsPage />} />
+              <Route path="/internships/:id" element={<PlacementDetailPage />} />
+              <Route path="/deadlines" element={<DeadlineCalendarPage />} />
+              <Route path="/institutions" element={<InstitutionsPage />} />
+              <Route path="/students" element={<StudentDirectoryPage />} />
+              <Route path="/insights" element={<InsightsPage />} />
               <Route path="/login" element={<LoginPage />} />
               <Route path="/signup" element={<SignupPage />} />
               <Route path="/terms" element={<TermsPage />} />
@@ -46,6 +52,7 @@ export default function App() {
               <Route path="/notifications" element={<NotificationsPage />} />
               <Route path="/organization" element={<OrganizationDashboardPage />} />
               <Route path="/coordinator" element={<CoordinatorDashboardPage />} />
+              <Route path="/assessments" element={<AssessmentsPage />} />
               <Route path="/logbook" element={<LogbookPage />} />
               <Route path="/skills" element={<SkillsPage />} />
               <Route path="/cv" element={<CvPage />} />

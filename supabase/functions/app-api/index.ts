@@ -518,11 +518,19 @@ type PublicInternshipListing = {
   role: string;
   town: string;
   region: string;
+  district: string;
+  discipline: string;
+  institution: string;
   slots: number;
   applicationDeadline: string | null;
+  durationWeeks: number | null;
+  stipend: string;
+  featured: boolean;
+  publishedAt: string | null;
   support: string;
   description: string;
   requirements: string;
+  applicationInstructions: string;
 };
 
 const getPublicInternshipListings = onCall(async (_request) => {
@@ -548,17 +556,56 @@ const getPublicInternshipListings = onCall(async (_request) => {
         role: asText(listing.get('role')),
         town: asText(listing.get('town')),
         region: asText(listing.get('region')),
+        district: asText(listing.get('district'), asText(listing.get('town'))),
+        discipline: asText(listing.get('discipline'), asText(listing.get('role'))),
+        institution: asText(listing.get('institutionName'), asText(listing.get('institution'))),
         slots: Number.isInteger(slots) && slots > 0 ? slots : 0,
         applicationDeadline: listing.get('applicationDeadline') instanceof Date ? (listing.get('applicationDeadline') as Date).toISOString() : asText(listing.get('applicationDeadline')) || null,
+        durationWeeks: Number.isInteger(Number(listing.get('durationWeeks'))) ? Number(listing.get('durationWeeks')) : null,
+        stipend: asText(listing.get('stipend'), asText(listing.get('support'))),
+        featured: listing.get('featured') === true,
+        publishedAt: listing.get('publishedAt') instanceof Date ? (listing.get('publishedAt') as Date).toISOString() : asText(listing.get('publishedAt')) || null,
         support: asText(listing.get('support')),
         description: asText(listing.get('description')),
         requirements: asText(listing.get('requirements')),
+        applicationInstructions: asText(listing.get('applicationInstructions'), 'Apply through your InternshipNodes student account after reviewing the requirements.'),
       };
     }));
     records.push(...pageRecords.filter((item): item is PublicInternshipListing => item !== null));
     if (snapshot.size < 100) break;
   }
   return { records: records.slice(0, 100) };
+});
+
+const getPublicInternshipDetail = onCall(async (request) => {
+  const id = requireId(record(request.data).id, 'id');
+  const listing = await db.collection('internships').doc(id).get();
+  if (!listing.exists || listing.get('status') !== 'published') throw new HttpsError('not-found', 'This placement is not currently available.');
+  const organizationId = listing.get('organizationId');
+  if (typeof organizationId !== 'string' || !organizationId) throw new HttpsError('not-found', 'This placement is not currently available.');
+  const organization = await db.collection('organizations').doc(organizationId).get();
+  if (!organization.exists || organization.get('status') !== 'verified') throw new HttpsError('not-found', 'This placement is not currently available.');
+  const slots = Number(listing.get('slots') ?? 0);
+  return { record: {
+    id: listing.id,
+    status: 'published',
+    title: asText(listing.get('title')),
+    host: asText(organization.get('name')),
+    role: asText(listing.get('role')),
+    town: asText(listing.get('town')),
+    region: asText(listing.get('region')),
+    district: asText(listing.get('district'), asText(listing.get('town'))),
+    discipline: asText(listing.get('discipline'), asText(listing.get('role'))),
+    institution: asText(listing.get('institutionName'), asText(listing.get('institution'))),
+    slots: Number.isInteger(slots) && slots > 0 ? slots : 0,
+    applicationDeadline: listing.get('applicationDeadline') instanceof Date ? (listing.get('applicationDeadline') as Date).toISOString() : asText(listing.get('applicationDeadline')) || null,
+    durationWeeks: Number.isInteger(Number(listing.get('durationWeeks'))) ? Number(listing.get('durationWeeks')) : null,
+    stipend: asText(listing.get('stipend'), asText(listing.get('support'))),
+    support: asText(listing.get('support')),
+    description: asText(listing.get('description')),
+    requirements: asText(listing.get('requirements')),
+    applicationInstructions: asText(listing.get('applicationInstructions'), 'Apply through your InternshipNodes student account after reviewing the requirements.'),
+  } };
 });
 
 const getPublicContent = onCall(async (request) => {
@@ -661,9 +708,59 @@ const getPublicSiteSettings = onCall(async (_request) => {
 
 const getPublicInstitutions = onCall(async (_request) => {
   const snapshot = await db.collection('institutions').where('status', '==', 'verified').limit(100).get();
-  const records = snapshot.docs.map((item) => ({ id: item.id, name: asText(item.get('name')), town: asText(item.get('town')), region: asText(item.get('region')), ...(safeExternalUrl(item.get('website')) ? { website: safeExternalUrl(item.get('website')) } : {}) })).filter((item) => item.name && item.town && ['Central', 'Eastern', 'Northern', 'Western'].includes(item.region));
+  const listings = await db.collection('internships').where('status', '==', 'published').limit(500).get();
+  const counts = new Map<string, number>();
+  for (const listing of listings.docs) { const id = asText(listing.get('institutionId')); if (id) counts.set(id, (counts.get(id) ?? 0) + 1); }
+  const records = snapshot.docs.map((item) => ({ id: item.id, name: asText(item.get('name')), town: asText(item.get('town')), region: asText(item.get('region')), placementCount: counts.get(item.id) ?? 0, description: asText(item.get('description')), ...(safeExternalUrl(item.get('website')) ? { website: safeExternalUrl(item.get('website')) } : {}) })).filter((item) => item.name && item.town && ['Central', 'Eastern', 'Northern', 'Western'].includes(item.region));
   records.sort((left, right) => left.name.localeCompare(right.name));
   return { records };
+});
+
+const getPublicStudentDirectory = onCall(async (request) => {
+  const input = record(request.data);
+  const query = text(input.q ?? '', 'q', 80).toLocaleLowerCase();
+  const region = text(input.region ?? '', 'region', 30);
+  const snapshot = await db.collection('users').where('role', '==', 'student').where('status', '==', 'active').limit(200).get();
+  const records = snapshot.docs.map((item) => {
+    const visible = item.get('directoryVisible') === true || item.get('publicProfile') === true;
+    if (!visible) return null;
+    const name = asText(item.get('directoryName'), asText(item.get('displayName'), 'Student'));
+    const course = asText(item.get('directoryCourse'), asText(item.get('course')));
+    const town = asText(item.get('directoryTown'), asText(item.get('town')));
+    const itemRegion = asText(item.get('directoryRegion'), asText(item.get('region')));
+    const skills = Array.isArray(item.get('directorySkills')) ? (item.get('directorySkills') as unknown[]).filter((skill): skill is string => typeof skill === 'string').slice(0, 12) : [];
+    return { id: item.id, name, course, town, region: itemRegion, skills };
+  }).filter((item): item is { id: string; name: string; course: string; town: string; region: string; skills: string[] } => Boolean(item && (!region || item.region === region) && (!query || `${item.name} ${item.course} ${item.town} ${item.region} ${item.skills.join(' ')}`.toLocaleLowerCase().includes(query))));
+  return { records: records.slice(0, 100) };
+});
+
+const getMyAssessments = onCall(async (request) => {
+  const auth = requireAuth(request);
+  const profile = await db.collection('users').doc(auth.uid).get();
+  if (!profile.exists || profile.get('status') !== 'active') throw new HttpsError('permission-denied', 'An active profile is required.');
+  const role = String(profile.get('role') ?? '');
+  let snapshots: DocumentSnapshot[] = [];
+  if (role === 'platformAdmin') snapshots = (await db.collection('assessments').limit(200).get()).docs;
+  else if (role === 'student') snapshots = (await db.collection('assessments').where('studentUid', '==', auth.uid).limit(100).get()).docs;
+  else if (role === 'hostSupervisor') snapshots = (await db.collection('assessments').where('supervisorUid', '==', auth.uid).limit(100).get()).docs;
+  else if (role === 'universityCoordinator') snapshots = (await db.collection('assessments').where('institutionId', '==', profile.get('institutionId')).limit(100).get()).docs;
+  const now = Date.now();
+  return { records: snapshots.map((item) => { const data = item.data() ?? {}; const dueDate = asText(data.dueDate); const completed = ['completed', 'submitted', 'signed'].includes(String(data.status)); return { id: item.id, ...serializeForHttp(data) as Record<string, unknown>, status: String(data.status ?? 'pending'), overdue: !completed && Boolean(dueDate) && new Date(dueDate).getTime() < now }; }) };
+});
+
+const getPublicInsights = onCall(async (_request) => {
+  const { records } = await getPublicInternshipListings.run(createInternalRequest(null, {}));
+  const by = (key: 'region' | 'district' | 'discipline' | 'institution') => Object.entries(records.reduce<Record<string, number>>((result, item) => { const label = item[key] || 'Not specified'; result[label] = (result[label] ?? 0) + 1; return result; }, {})).map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count);
+  const deadlines = records.filter((item) => item.applicationDeadline).sort((a, b) => String(a.applicationDeadline).localeCompare(String(b.applicationDeadline))).slice(0, 12);
+  return { totals: { placements: records.length, slots: records.reduce((sum, item) => sum + item.slots, 0), regions: new Set(records.map((item) => item.region)).size }, byRegion: by('region'), byDistrict: by('district'), byDiscipline: by('discipline'), byInstitution: by('institution'), deadlines };
+});
+
+const subscribeWeeklyPlacementEmail = onCall(async (request) => {
+  const input = record(request.data);
+  const email = text(input.email, 'email', 254, true).toLocaleLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpsError('invalid-argument', 'Enter a valid email address.');
+  await db.collection('newsletterSubscriptions').doc(email.replace(/[^a-z0-9]/g, '_')).set({ email, frequency: 'weekly', status: 'active', updatedAt: FieldValue.serverTimestamp(), createdAt: FieldValue.serverTimestamp() }, { merge: true });
+  return { ok: true };
 });
 
 const getMyDashboard = onCall(async (request) => {
@@ -767,6 +864,13 @@ const saveInternship = onCall(async (request) => {
   if (!['Paid', 'Transport', 'Unpaid'].includes(support)) throw new HttpsError('invalid-argument', 'Choose a supported internship benefit.');
   const description = text(data.description ?? '', 'description', 3000);
   const requirements = text(data.requirements ?? '', 'requirements', 2000);
+  const discipline = text(data.discipline ?? '', 'discipline', 120);
+  const district = text(data.district ?? town, 'district', 100);
+  const institutionName = text(data.institutionName ?? '', 'institutionName', 180);
+  const stipend = text(data.stipend ?? support, 'stipend', 180);
+  const applicationInstructions = text(data.applicationInstructions ?? '', 'applicationInstructions', 2000);
+  const durationWeeks = data.durationWeeks === undefined || data.durationWeeks === '' ? null : Number(data.durationWeeks);
+  if (durationWeeks !== null && (!Number.isInteger(durationWeeks) || durationWeeks < 1 || durationWeeks > 104)) throw new HttpsError('invalid-argument', 'Duration must be a whole number from 1 to 104 weeks.');
   if (!organizationId && !suppliedHost) throw new HttpsError('invalid-argument', 'Host organisation is required for an unlinked draft listing.');
   const auditRef = db.collection('auditLogs').doc();
   await db.runTransaction(async (transaction) => {
@@ -785,9 +889,15 @@ const saveInternship = onCall(async (request) => {
       role,
       town,
       region,
+      ...(discipline ? { discipline } : {}),
+      district,
+      ...(institutionName ? { institutionName } : {}),
       support,
+      stipend,
+      ...(durationWeeks !== null ? { durationWeeks } : {}),
       description,
       requirements,
+      ...(applicationInstructions ? { applicationInstructions } : {}),
       slots,
       status,
       updatedAt: FieldValue.serverTimestamp(),
@@ -2150,12 +2260,17 @@ const submitEnquiry = onCall(async (request) => {
 
 const apiCallableHandlers: Record<string, CallableHandler<any>> = {
   getPublicInternshipListings,
+  getPublicInternshipDetail,
   getPublicContent,
   getPublicSitePage,
   getAdminSitePages,
   saveSitePage,
   getPublicSiteSettings,
   getPublicInstitutions,
+  getPublicStudentDirectory,
+  getPublicInsights,
+  getMyAssessments,
+  subscribeWeeklyPlacementEmail,
   submitEnquiry,
   submitApplication,
   saveInternship,
@@ -2372,7 +2487,7 @@ async function queryAdminRecords(input: unknown) {
   const nextCursor = hasMore ? (output.length === pageSizeValue ? String(output.at(-1)?.id ?? lastScanned) : lastScanned) : null;
   return { records: serializeForHttp(output), nextCursor, scanned, bounded: scanned === scanLimit, pageSize: pageSizeValue, filters: { collection, q: term, status, region, from, to } };
 }
-const publicActions = new Set(['getPublicInternshipListings', 'getPublicContent', 'getPublicSitePage', 'getPublicSiteSettings', 'getPublicInstitutions', 'submitEnquiry', 'submitContentReport']);
+const publicActions = new Set(['getPublicInternshipListings', 'getPublicInternshipDetail', 'getPublicContent', 'getPublicSitePage', 'getPublicSiteSettings', 'getPublicInstitutions', 'getPublicStudentDirectory', 'getPublicInsights', 'subscribeWeeklyPlacementEmail', 'submitEnquiry', 'submitContentReport']);
 const handleRequest = createAppApiHandler<VerifiedActor>({
   allowedOrigins,
   publicActions,

@@ -7,123 +7,35 @@ import { useAuth } from '../lib/AuthContext';
 import { callApi } from '../lib/api';
 
 type Listing = {
-  id: string;
-  title?: string;
-  host: string;
-  role: string;
-  town: string;
-  region: Region;
-  slots: number;
-  support: string;
-  description?: string;
-  requirements?: string;
+  id: string; title?: string; host: string; role: string; town: string; region: Region | string; district?: string;
+  discipline?: string; institution?: string; slots: number; support: string; stipend?: string; durationWeeks?: number | null;
+  applicationDeadline?: string | null; publishedAt?: string | null; featured?: boolean; description?: string; requirements?: string; applicationInstructions?: string;
 };
-const prototypeListings: Listing[] = placements.map((placement) => ({ ...placement, id: String(placement.id), title: placement.role }));
-
-const supportTone = (support: string): 'neutral' | 'success' | 'warning' => {
-  if (support === 'Paid') return 'success';
-  if (support === 'Transport') return 'warning';
-  return 'neutral';
-};
+const prototypeListings: Listing[] = placements.map((placement) => ({ ...placement, id: String(placement.id), title: placement.role, district: placement.town, discipline: placement.role, institution: placement.host, stipend: placement.support, durationWeeks: null, applicationDeadline: null }));
+const supportTone = (support: string): 'neutral' | 'success' | 'warning' => support === 'Paid' ? 'success' : support === 'Transport' ? 'warning' : 'neutral';
+const dateLabel = (value?: string | null) => value ? new Intl.DateTimeFormat('en-UG', { dateStyle: 'medium' }).format(new Date(value)) : 'Not listed';
+const closingSoon = (value?: string | null) => Boolean(value && new Date(value).getTime() - Date.now() <= 14 * 86400000 && new Date(value).getTime() >= Date.now());
 
 export function InternshipsPage() {
   const [queryText, setQueryText] = useState('');
-  const [region, setRegion] = useState<Region | ''>('');
-  const [applying, setApplying] = useState('');
-  const [applyError, setApplyError] = useState('');
-  const [reportId, setReportId] = useState('');
-  const [reportReason, setReportReason] = useState('inaccurate');
-  const [reportDetails, setReportDetails] = useState('');
-  const [reportError, setReportError] = useState('');
-  const showToast = useToast();
-  const { records: listings, loading, error, isPrototype } = usePublishedRecords<Listing>('internships', prototypeListings);
-  const { user, profile } = useAuth();
-
-  const filteredPlacements = useMemo(() => {
-    const normalizedQuery = queryText.trim().toLocaleLowerCase();
-    return listings.filter((placement) => {
-      const matchesRegion = region === '' || placement.region === region;
-      const searchableText = `${placement.title ?? ''} ${placement.role} ${placement.host} ${placement.town} ${placement.region}`.toLocaleLowerCase();
-      return matchesRegion && (!normalizedQuery || searchableText.includes(normalizedQuery));
-    });
-  }, [listings, queryText, region]);
-
-  async function apply(listing: Listing) {
-    if (!user || profile?.role !== 'student') return;
-    setApplyError('');
-    setApplying(listing.id);
-    try {
-      await callApi('submitApplication', { internshipId: listing.id });
-      showToast('Application submitted. You can follow its progress from your dashboard.');
-    } catch (cause) {
-      setApplyError(cause instanceof Error ? cause.message : 'Your application could not be submitted. Please try again.');
-    } finally {
-      setApplying('');
-    }
-  }
-
-  async function submitReport(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    try {
-      await callApi('submitContentReport', { targetType: 'internship', targetId: reportId, reason: reportReason, details: reportDetails, email: profile?.email ?? '' });
-      showToast('Report submitted for administrator review.'); setReportId(''); setReportDetails(''); setReportError('');
-    } catch (cause) { setReportError(cause instanceof Error ? cause.message : 'The report could not be submitted.'); }
-  }
-
-  return (
-    <>
-      <PageHeading
-        eyebrow="Find your next step"
-        title="Open internships"
-        description="Search published field attachment listings by role, host organisation, town, or region."
-        action={<Tag tone="warning">Uganda</Tag>}
-      />
-      {isPrototype && <Card className="notice-card"><p className="muted small">These example listings are for display only and are not current opportunities.</p></Card>}
-      <Card aria-label="Internship filters">
-        <div className="form-row">
-          <label htmlFor="internship-search">Search internships
-            <input id="internship-search" type="search" value={queryText} onChange={(event) => setQueryText(event.target.value)} placeholder="Role, host, town, or region" aria-describedby="internship-search-help" />
-            <span id="internship-search-help" className="form-hint">For example: finance, Kampala, or Northern.</span>
-          </label>
-          <label htmlFor="internship-region">Region
-            <select id="internship-region" value={region} onChange={(event) => setRegion(event.target.value as Region | '')}>
-              <option value="">All regions</option><option value="Central">Central</option><option value="Eastern">Eastern</option><option value="Northern">Northern</option><option value="Western">Western</option>
-            </select>
-          </label>
-        </div>
-      </Card>
-      {loading && <p role="status" aria-live="polite" className="form-hint section">Loading published internships…</p>}
-      {error && <p className="form-alert section" role="alert">Published internships could not be loaded: {error}</p>}
-      {applyError && <p className="form-alert section" role="alert">{applyError}</p>}
-      <div className="section-heading section" aria-live="polite" aria-atomic="true">
-        <div><h2>Placements</h2><p className="muted small">{filteredPlacements.length} {filteredPlacements.length === 1 ? 'result' : 'results'}</p></div>
-        {(queryText || region) && <Button type="button" variant="quiet" size="small" onClick={() => { setQueryText(''); setRegion(''); }}>Clear filters</Button>}
-      </div>
-      {filteredPlacements.length > 0 ? (
-        <div className="grid">
-          {filteredPlacements.map((placement) => (
-            <Card key={placement.id} className="placement-card">
-              <div className="cluster cluster--between"><Tag>{placement.region}</Tag><Tag tone={supportTone(placement.support)}>{placement.support} support</Tag></div>
-              <h3 style={{ marginTop: 12 }}>{placement.title || placement.role}</h3>
-              <p className="strong" style={{ marginTop: 7 }}>{placement.host}</p>
-              <p className="muted small" style={{ marginTop: 3 }}>{placement.town}, {placement.region} region</p>
-              {placement.description && <p className="muted small" style={{ marginTop: 10 }}>{placement.description}</p>}
-              {placement.requirements && <details className="detail-block"><summary>Requirements</summary><p>{placement.requirements}</p></details>}
-              <div className="cluster cluster--between" style={{ marginTop: 16 }}>
-                <span className="small strong">{placement.slots > 0 ? `${placement.slots} ${placement.slots === 1 ? 'slot' : 'slots'} available` : 'No slots currently listed'}</span>
-                {placement.slots === 0 ? <Button type="button" variant="secondary" size="small" disabled>Full</Button>
-                  : !user ? <Link className="button button--primary button--small" to="/login">Sign in to apply</Link>
-                    : profile?.role !== 'student' ? <Button type="button" variant="secondary" size="small" disabled>Student account required</Button>
-                      : <Button type="button" variant="primary" size="small" disabled={Boolean(applying)} aria-busy={applying === placement.id} onClick={() => void apply(placement)}>{applying === placement.id ? 'Submitting…' : 'Apply'}</Button>}
-              </div>
-              <details className="detail-block"><summary>Report this listing</summary>{reportId === placement.id ? <form className="form-stack" onSubmit={submitReport}><label>Reason<select value={reportReason} onChange={(event) => setReportReason(event.target.value)}><option value="inaccurate">Inaccurate information</option><option value="expired">Expired or unavailable</option><option value="unsafe">Unsafe or inappropriate</option><option value="other">Other concern</option></select></label><label>Details<textarea rows={2} maxLength={2000} value={reportDetails} onChange={(event) => setReportDetails(event.target.value)} /></label>{reportError && <p role="alert" className="form-alert">{reportError}</p>}<div className="cluster"><Button type="submit" size="small">Submit report</Button><Button type="button" size="small" variant="quiet" onClick={() => setReportId('')}>Cancel</Button></div></form> : <Button type="button" size="small" variant="quiet" onClick={() => setReportId(placement.id)}>Report a concern</Button>}</details>
-            </Card>
-          ))}
-        </div>
-      ) : !loading && !error ? (
-        <Card><EmptyState title={queryText || region ? 'No internships match those filters' : 'No published internships yet'}>{queryText || region ? <>Try another keyword or choose a different region. You can also <Link to="/resources">browse student resources</Link>.</> : 'Check back later for current opportunities.'}</EmptyState></Card>
-      ) : null}
-      {isPrototype && <p className="form-hint section">These listings are examples. You cannot apply to them.</p>}
-    </>
-  );
+  const [region, setRegion] = useState(''); const [discipline, setDiscipline] = useState(''); const [district, setDistrict] = useState(''); const [institution, setInstitution] = useState('');
+  const [view, setView] = useState<'featured' | 'latest' | 'closing' | 'all'>('all'); const [groupBy, setGroupBy] = useState<'none' | 'discipline' | 'location' | 'institution'>('none'); const [layout, setLayout] = useState<'grid' | 'list'>('grid');
+  const [applying, setApplying] = useState(''); const [applyError, setApplyError] = useState(''); const [reportId, setReportId] = useState(''); const [reportReason, setReportReason] = useState('inaccurate'); const [reportDetails, setReportDetails] = useState(''); const [reportError, setReportError] = useState('');
+  const showToast = useToast(); const { records: listings, loading, error, isPrototype } = usePublishedRecords<Listing>('internships', prototypeListings); const { user, profile } = useAuth();
+  const options = useMemo(() => ({ disciplines: [...new Set(listings.map((item) => item.discipline || item.role).filter(Boolean))].sort(), districts: [...new Set(listings.map((item) => item.district || item.town).filter(Boolean))].sort(), institutions: [...new Set(listings.map((item) => item.institution || item.host).filter(Boolean))].sort() }), [listings]);
+  const filtered = useMemo(() => {
+    const q = queryText.trim().toLocaleLowerCase();
+    return listings.filter((item) => {
+      const itemDiscipline = item.discipline || item.role; const itemDistrict = item.district || item.town; const itemInstitution = item.institution || item.host;
+      const haystack = `${item.title || ''} ${item.role} ${item.host} ${item.town} ${item.region} ${itemDiscipline} ${itemInstitution}`.toLocaleLowerCase();
+      const matchesView = view === 'featured' ? item.featured : view === 'closing' ? closingSoon(item.applicationDeadline) : view === 'latest' ? true : true;
+      return matchesView && (!q || haystack.includes(q)) && (!region || item.region === region) && (!discipline || itemDiscipline === discipline) && (!district || itemDistrict === district) && (!institution || itemInstitution === institution);
+    }).sort((a, b) => view === 'latest' ? String(b.publishedAt || '').localeCompare(String(a.publishedAt || '')) : String(a.applicationDeadline || '9999').localeCompare(String(b.applicationDeadline || '')));
+  }, [listings, queryText, region, discipline, district, institution, view]);
+  const groups = useMemo(() => { if (groupBy === 'none') return [['', filtered] as const]; const map = new Map<string, Listing[]>(); filtered.forEach((item) => { const key = groupBy === 'discipline' ? item.discipline || item.role : groupBy === 'institution' ? item.institution || item.host : `${item.district || item.town}, ${item.region}`; map.set(key, [...(map.get(key) || []), item]); }); return [...map.entries()]; }, [filtered, groupBy]);
+  async function apply(listing: Listing) { if (!user || profile?.role !== 'student') return; setApplyError(''); setApplying(listing.id); try { await callApi('submitApplication', { internshipId: listing.id }); showToast('Application submitted. You can follow its progress from your dashboard.'); } catch (cause) { setApplyError(cause instanceof Error ? cause.message : 'Your application could not be submitted.'); } finally { setApplying(''); } }
+  async function submitReport(event: React.FormEvent<HTMLFormElement>) { event.preventDefault(); try { await callApi('submitContentReport', { targetType: 'internship', targetId: reportId, reason: reportReason, details: reportDetails, email: profile?.email || '' }); showToast('Report submitted for administrator review.'); setReportId(''); setReportDetails(''); setReportError(''); } catch (cause) { setReportError(cause instanceof Error ? cause.message : 'The report could not be submitted.'); } }
+  const reset = () => { setQueryText(''); setRegion(''); setDiscipline(''); setDistrict(''); setInstitution(''); setView('all'); };
+  const card = (item: Listing) => { const itemDiscipline = item.discipline || item.role; const itemDistrict = item.district || item.town; const itemInstitution = item.institution || item.host; return <Card key={item.id} className={`placement-card ${layout === 'list' ? 'placement-card--list' : ''}`}><div className="cluster cluster--between"><div><Tag>{item.region}</Tag>{item.featured && <Tag tone="warning">Featured</Tag>}</div><Tag tone={supportTone(item.support)}>{item.stipend || item.support || 'Support not listed'}</Tag></div><h3 style={{ marginTop: 10 }}><Link to={`/internships/${item.id}`}>{item.title || item.role}</Link></h3><p className="strong" style={{ marginTop: 6 }}>{itemInstitution}</p><p className="muted small">{itemDistrict}, {item.region} · {itemDiscipline}</p>{item.description && <p className="muted small" style={{ marginTop: 9 }}>{item.description}</p>}<div className="placement-meta"><span>Deadline <strong>{dateLabel(item.applicationDeadline)}</strong></span><span>Duration <strong>{item.durationWeeks ? `${item.durationWeeks} weeks` : 'Not listed'}</strong></span><span>Slots <strong>{item.slots > 0 ? item.slots : 'Full'}</strong></span></div><div className="cluster cluster--between" style={{ marginTop: 14 }}><Link className="button button--secondary button--small" to={`/internships/${item.id}`}>View details</Link>{item.slots === 0 ? <Button size="small" variant="secondary" disabled>Full</Button> : !user ? <Link className="button button--primary button--small" to="/login">Sign in to apply</Link> : profile?.role !== 'student' ? <Button size="small" variant="secondary" disabled>Student account required</Button> : <Button size="small" variant="primary" disabled={Boolean(applying)} onClick={() => void apply(item)}>{applying === item.id ? 'Submitting…' : 'Apply'}</Button>}</div><details className="detail-block"><summary>Report this listing</summary>{reportId === item.id ? <form className="form-stack" onSubmit={submitReport}><label>Reason<select value={reportReason} onChange={(event) => setReportReason(event.target.value)}><option value="inaccurate">Inaccurate information</option><option value="expired">Expired or unavailable</option><option value="unsafe">Unsafe or inappropriate</option><option value="other">Other concern</option></select></label><label>Details<textarea rows={2} maxLength={2000} value={reportDetails} onChange={(event) => setReportDetails(event.target.value)} /></label>{reportError && <p className="form-alert">{reportError}</p>}<div className="cluster"><Button type="submit" size="small">Submit report</Button><Button type="button" size="small" variant="quiet" onClick={() => setReportId('')}>Cancel</Button></div></form> : <Button type="button" size="small" variant="quiet" onClick={() => setReportId(item.id)}>Report a concern</Button>}</details></Card>; };
+  return <><PageHeading eyebrow="Find your next step" title="Open internships" description="Search published field attachment listings by discipline, district, region, institution, deadline, and available slots." action={<div className="cluster"><Link className="button button--secondary button--small" to="/deadlines">Deadline calendar</Link><Tag tone="warning">Uganda</Tag></div>} />{isPrototype && <Card className="notice-card"><p className="muted small">These example listings are for display only and are not current opportunities.</p></Card>}<Card aria-label="Internship filters"><div className="form-row"><label>Search internships<input type="search" value={queryText} onChange={(event) => setQueryText(event.target.value)} placeholder="Role, host, town, or region" /></label><label>Discipline<select value={discipline} onChange={(event) => setDiscipline(event.target.value)}><option value="">All disciplines</option>{options.disciplines.map((item) => <option key={item}>{item}</option>)}</select></label></div><div className="form-row" style={{ marginTop: 12 }}><label>District<select value={district} onChange={(event) => setDistrict(event.target.value)}><option value="">All districts</option>{options.districts.map((item) => <option key={item}>{item}</option>)}</select></label><label>Region<select value={region} onChange={(event) => setRegion(event.target.value)}><option value="">All regions</option>{['Central', 'Eastern', 'Northern', 'Western'].map((item) => <option key={item}>{item}</option>)}</select></label></div><div className="form-row" style={{ marginTop: 12 }}><label>Institution<select value={institution} onChange={(event) => setInstitution(event.target.value)}><option value="">All institutions</option>{options.institutions.map((item) => <option key={item}>{item}</option>)}</select></label><label>Group results<select value={groupBy} onChange={(event) => setGroupBy(event.target.value as typeof groupBy)}><option value="none">No grouping</option><option value="discipline">By discipline</option><option value="location">By location</option><option value="institution">By institution</option></select></label></div></Card><div className="section-heading section"><div><div className="cluster" role="tablist" aria-label="Placement views">{(['featured', 'latest', 'closing', 'all'] as const).map((item) => <Button key={item} size="small" variant={view === item ? 'primary' : 'secondary'} onClick={() => setView(item)}>{item === 'all' ? 'All placements' : item === 'closing' ? 'Closing soon' : item[0].toUpperCase() + item.slice(1)}</Button>)}</div><p className="muted small" style={{ marginTop: 8 }}>{loading ? 'Loading published internships…' : `${filtered.length} ${filtered.length === 1 ? 'placement' : 'placements'} found`}</p></div><div className="cluster"><Button size="small" variant={layout === 'grid' ? 'primary' : 'secondary'} onClick={() => setLayout('grid')}>Grid</Button><Button size="small" variant={layout === 'list' ? 'primary' : 'secondary'} onClick={() => setLayout('list')}>List</Button>{(queryText || region || discipline || district || institution || view !== 'all') && <Button size="small" variant="quiet" onClick={reset}>Clear filters</Button>}</div></div>{error && <p className="form-alert section" role="alert">Published internships could not be loaded: {error}</p>}{applyError && <p className="form-alert section" role="alert">{applyError}</p>}{groups.map(([label, items]) => <section className="section" key={label || 'all'}>{label && <div className="section-heading"><h2>{label}</h2><span className="muted small">{items.length} placements</span></div>}{items.length ? <div className={layout === 'grid' ? 'grid' : 'stack'}>{items.map(card)}</div> : null}</section>)}{!loading && !error && filtered.length === 0 && <Card><EmptyState title="No internships match those filters">Try another keyword or choose a different view.</EmptyState></Card>}</>;
 }

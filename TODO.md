@@ -1,4 +1,15 @@
 
+## InternshipNodes Uganda feature extension outcomes
+
+- [x] Advanced placement discovery with discipline, district, region, institution, featured/latest/closing-soon/all views, grouping, grid/list presentation, and live placement metadata.
+- [x] Detailed placement pages with requirements, application instructions, deadline, duration, stipend/support, available slots, and the existing secure student application workflow.
+- [x] Live deadline calendar and selectable district opportunity filter backed by published placement records.
+- [x] Searchable verified institution directory with public placement counts.
+- [x] Privacy-controlled searchable student directory using the explicit public visibility projection.
+- [x] Role-scoped assessment progress page with pending and overdue indicators.
+- [x] Live insights page covering placement totals, slots, regions, districts, disciplines, institutions, and deadline data exposed by the public insights API.
+- [x] Additive homepage sections for latest placements, verified partners, live news/insight links, and weekly placement email subscription.
+- [x] Added route metadata and minimal design-system-compatible styles without changing authentication, host publication controls, or existing workflows.
 
 ## Site management and administrator editing outcomes
 

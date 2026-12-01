@@ -150,6 +150,14 @@ label { display: grid; gap: 5px; color: var(--ink); font-size: .83rem; font-weig
 .detail-block summary { cursor: pointer; font-weight: 700; }
 .detail-block p, .detail-block pre { margin-top: 9px; color: var(--muted); white-space: pre-wrap; font: inherit; }
 .table-wrap { overflow-x: auto; }
+.placement-meta { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 14px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.placement-meta span { display: grid; gap: 4px; color: var(--muted); font-size: .78rem; }
+.placement-meta strong { color: var(--ink); font-size: .95rem; }
+.district-map { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.district-map__district { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink); text-align: left; cursor: pointer; }
+.district-map__district:hover, .district-map__district--selected { border-color: var(--yellow); background: var(--surface-alt); }
+.district-map__district span { color: var(--muted); font-size: .78rem; }
+.insight-row { display: grid; gap: 6px; }
 table { width: 100%; border-collapse: collapse; font-size: .86rem; }
 th, td { padding: 10px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 th { color: var(--muted); font-size: .74rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
@@ -228,7 +236,7 @@ th { color: var(--muted); font-size: .74rem; font-weight: 700; text-transform: u
 @media (max-width: 560px) {
   .brand-text { font-size: .9rem; }
   .header-signin { padding: 7px 9px; }
-  .grid--two, .grid--three, .form-row { grid-template-columns: 1fr; }
+  .grid--two, .grid--three, .form-row, .placement-meta { grid-template-columns: 1fr; }
   .card { padding: 16px; }
   .metric-card { min-height: 112px; }
   th, td { padding: 8px 6px; }
