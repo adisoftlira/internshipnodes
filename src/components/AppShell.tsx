@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { NavLink, Link } from 'react-router-dom';
+import { NavLink, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../lib/AuthContext';
 import { usePublishedSiteSettings } from '../lib/usePublishedSiteSettings';
 
@@ -33,11 +33,29 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [signOutError, setSignOutError] = useState('');
   const { user, profile, signOut } = useAuth();
   const { settings } = usePublishedSiteSettings();
+  const location = useLocation();
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     try { window.localStorage.setItem('internshipnodes:theme', theme); } catch { /* Keep this page's selected theme. */ }
   }, [theme]);
+
+  useEffect(() => {
+    const elements = [...document.querySelectorAll<HTMLElement>('.site-main section')];
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !('IntersectionObserver' in window)) {
+      elements.forEach((element) => element.classList.add('reveal-visible'));
+      return;
+    }
+    elements.forEach((element) => element.classList.add('reveal-ready'));
+    const observer = new IntersectionObserver((entries) => entries.forEach((entry) => {
+      if (entry.isIntersecting) {
+        entry.target.classList.add('reveal-visible');
+        observer.unobserve(entry.target);
+      }
+    }), { threshold: 0.08, rootMargin: '0px 0px -7% 0px' });
+    elements.forEach((element) => observer.observe(element));
+    return () => observer.disconnect();
+  }, [location.pathname]);
 
   const toggleTheme = () => setTheme((current) => current === 'dark' ? 'light' : 'dark');
   async function handleSignOut() {

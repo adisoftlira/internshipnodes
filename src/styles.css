@@ -345,3 +345,26 @@ th { color: var(--muted); font-size: .74rem; font-weight: 700; text-transform: u
 .placement-card h3 a { text-decoration-thickness: 2px; text-underline-offset: 3px; }
 .placement-card--list { grid-template-columns: minmax(180px, .75fr) minmax(260px, 1.25fr) auto; align-items: center; gap: 18px; }
 @media (max-width: 700px) { .placement-card--list { grid-template-columns: 1fr; gap: 0; } .placement-results-heading { align-items: start; } }
+
+/* Shared motion layer: sections reveal as the user explores, while respecting reduced-motion preferences. */
+.site-main section.reveal-ready { opacity: 0; transform: translateY(22px); transition: opacity .62s ease, transform .62s cubic-bezier(.2,.75,.25,1); }
+.site-main section.reveal-ready.reveal-visible { opacity: 1; transform: translateY(0); }
+.site-main section.reveal-ready.reveal-visible > .grid > .card,
+.site-main section.reveal-ready.reveal-visible > .home-journey > .card { animation: reveal-card .55s both; }
+.site-main section.reveal-ready.reveal-visible > .grid > .card:nth-child(2),
+.site-main section.reveal-ready.reveal-visible > .home-journey > .card:nth-child(2) { animation-delay: .07s; }
+.site-main section.reveal-ready.reveal-visible > .grid > .card:nth-child(3),
+.site-main section.reveal-ready.reveal-visible > .home-journey > .card:nth-child(3) { animation-delay: .14s; }
+.site-main section.reveal-ready.reveal-visible > .grid > .card:nth-child(4),
+.site-main section.reveal-ready.reveal-visible > .home-journey > .card:nth-child(4) { animation-delay: .21s; }
+@keyframes reveal-card { from { opacity: 0; transform: translateY(12px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
+.hero-stack a { transition: transform .2s ease, filter .2s ease; }
+.hero-stack a:hover { transform: translateX(5px); filter: brightness(1.04); }
+.card { transition: box-shadow .2s ease, border-color .2s ease; }
+.home-journey__item:nth-child(2) .home-journey__number { background: var(--red); color: #fff; }
+.home-journey__item:nth-child(3) .home-journey__number { background: var(--ink); color: var(--yellow); }
+@media (prefers-reduced-motion: reduce) {
+  .site-main section.reveal-ready { opacity: 1; transform: none; transition: none; }
+  .site-main section.reveal-ready.reveal-visible > .grid > .card,
+  .site-main section.reveal-ready.reveal-visible > .home-journey > .card { animation: none; }
+}
