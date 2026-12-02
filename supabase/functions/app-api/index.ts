@@ -729,8 +729,8 @@ const getPublicStudentDirectory = onCall(async (request) => {
     const town = asText(item.get('directoryTown'), asText(item.get('town')));
     const itemRegion = asText(item.get('directoryRegion'), asText(item.get('region')));
     const skills = Array.isArray(item.get('directorySkills')) ? (item.get('directorySkills') as unknown[]).filter((skill): skill is string => typeof skill === 'string').slice(0, 12) : [];
-    return { id: item.id, name, course, town, region: itemRegion, skills };
-  }).filter((item): item is { id: string; name: string; course: string; town: string; region: string; skills: string[] } => Boolean(item && (!region || item.region === region) && (!query || `${item.name} ${item.course} ${item.town} ${item.region} ${item.skills.join(' ')}`.toLocaleLowerCase().includes(query))));
+    return { name, course, town, region: itemRegion, skills };
+  }).filter((item): item is { name: string; course: string; town: string; region: string; skills: string[] } => Boolean(item && (!region || item.region === region) && (!query || `${item.name} ${item.course} ${item.town} ${item.region} ${item.skills.join(' ')}`.toLocaleLowerCase().includes(query))));
   return { records: records.slice(0, 100) };
 });
 

@@ -168,6 +168,12 @@ function PrototypeLogbookPage() {
   );
 }
 
+function LogbookUnavailablePage() {
+  return <Card className="notice-card" role="alert"><PageHeading eyebrow="Practical learning · Uganda" title="Logbook service unavailable" description="The connected logbook could not be initialized for this deployment." /><p className="muted">Your entries are not being saved. Please try again later or contact the platform team. The practice-only local logbook is available only during local development.</p></Card>;
+}
+
 export function LogbookPage() {
-  return supabaseConfigured ? <ConnectedLogbook /> : <PrototypeLogbookPage />;
+  if (supabaseConfigured) return <ConnectedLogbook />;
+  if (import.meta.env.DEV) return <PrototypeLogbookPage />;
+  return <LogbookUnavailablePage />;
 }
