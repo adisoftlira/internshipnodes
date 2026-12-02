@@ -35,7 +35,7 @@ type InternalRequest = {
 type CallableHandler<T = unknown> = { run: (request: InternalRequest) => Promise<T> };
 type QueryDocumentSnapshot = DocumentSnapshot;
 let cachedSupabaseAdmin: SupabaseClient | null = null;
-const contentCollections = new Set(['events', 'resources', 'faqs', 'templates']);
+const contentCollections = new Set(['events', 'resources', 'faqs', 'templates', 'news', 'testimonials']);
 const allowedStatuses = new Set(['draft', 'published', 'archived']);
 
 function getSupabaseAdminClient(): SupabaseClient {
@@ -612,19 +612,20 @@ const getPublicContent = onCall(async (request) => {
   const input = record(request.data);
   const collectionName = text(input.collection, 'collection', 32, true);
   if (!contentCollections.has(collectionName)) throw new HttpsError('invalid-argument', 'This content type is not publicly available.');
-  const snapshot = await db.collection(collectionName).where('status', '==', 'published').orderBy('createdAt', 'desc').limit(100).get();
+  // Keep this public query index-free so content still loads when a deployment
+  // has not provisioned a composite status/createdAt index.
+  const snapshot = await db.collection(collectionName).where('status', '==', 'published').limit(100).get();
   const publicFields = collectionName === 'events'
     ? ['title', 'startAt', 'venue', 'category', 'description']
     : collectionName === 'faqs'
       ? ['question', 'answer']
       : ['title', 'body', 'category'];
-  return {
-    records: snapshot.docs.map((item) => {
+  const records = snapshot.docs.map((item) => {
       const data = item.data() ?? {};
       const safeData = Object.fromEntries(publicFields.filter((field) => field in data).map((field) => [field, data[field]]));
-      return { id: item.id, ...(serializeForHttp(safeData) as Record<string, unknown>) };
-    }),
-  };
+      return { id: item.id, ...(serializeForHttp({ ...safeData, createdAt: data.createdAt }) as Record<string, unknown>) };
+    }).sort((left, right) => String((left as Record<string, unknown>).createdAt ?? '').localeCompare(String((right as Record<string, unknown>).createdAt ?? ''))).map(({ createdAt: _createdAt, ...publicRecord }) => publicRecord);
+  return { records };
 });
 
 function sitePagePublicFields(key: string) {
@@ -716,6 +717,23 @@ const getPublicInstitutions = onCall(async (_request) => {
   return { records };
 });
 
+const getPublicInstitutionDetail = onCall(async (request) => {
+  const id = requireId(record(request.data).id, 'id');
+  const institution = await db.collection('institutions').doc(id).get();
+  if (!institution.exists || institution.get('status') !== 'verified') throw new HttpsError('not-found', 'This institution is not currently available.');
+  const listings = await db.collection('internships').where('status', '==', 'published').limit(500).get();
+  const placements = listings.docs.filter((item) => item.get('institutionId') === id).map((item) => ({
+    id: item.id,
+    title: asText(item.get('title'), asText(item.get('role'))),
+    town: asText(item.get('town')),
+    region: asText(item.get('region')),
+    district: asText(item.get('district'), asText(item.get('town'))),
+    applicationDeadline: item.get('applicationDeadline') instanceof Date ? (item.get('applicationDeadline') as Date).toISOString() : asText(item.get('applicationDeadline')) || null,
+    slots: Math.max(0, Number(item.get('slots') ?? 0)),
+  }));
+  return { record: { id: institution.id, name: asText(institution.get('name')), town: asText(institution.get('town')), region: asText(institution.get('region')), description: asText(institution.get('description')), website: safeExternalUrl(institution.get('website')), placements } };
+});
+
 const getPublicStudentDirectory = onCall(async (request) => {
   const input = record(request.data);
   const query = text(input.q ?? '', 'q', 80).toLocaleLowerCase();
@@ -752,7 +770,16 @@ const getPublicInsights = onCall(async (_request) => {
   const { records } = await getPublicInternshipListings.run(createInternalRequest(null, {}));
   const by = (key: 'region' | 'district' | 'discipline' | 'institution') => Object.entries(records.reduce<Record<string, number>>((result, item) => { const label = item[key] || 'Not specified'; result[label] = (result[label] ?? 0) + 1; return result; }, {})).map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count);
   const deadlines = records.filter((item) => item.applicationDeadline).sort((a, b) => String(a.applicationDeadline).localeCompare(String(b.applicationDeadline))).slice(0, 12);
-  return { totals: { placements: records.length, slots: records.reduce((sum, item) => sum + item.slots, 0), regions: new Set(records.map((item) => item.region)).size }, byRegion: by('region'), byDistrict: by('district'), byDiscipline: by('discipline'), byInstitution: by('institution'), deadlines };
+  const trendCounts = records.reduce<Record<string, number>>((result, item) => {
+    const publishedAt = item.publishedAt ? new Date(item.publishedAt) : null;
+    if (publishedAt && !Number.isNaN(publishedAt.getTime())) {
+      const month = publishedAt.toISOString().slice(0, 7);
+      result[month] = (result[month] ?? 0) + 1;
+    }
+    return result;
+  }, {});
+  const trends = Object.entries(trendCounts).sort(([left], [right]) => left.localeCompare(right)).slice(-12).map(([label, count]) => ({ label, count }));
+  return { totals: { placements: records.length, slots: records.reduce((sum, item) => sum + item.slots, 0), regions: new Set(records.map((item) => item.region)).size }, byRegion: by('region'), byDistrict: by('district'), byDiscipline: by('discipline'), byInstitution: by('institution'), deadlines, trends };
 });
 
 const subscribeWeeklyPlacementEmail = onCall(async (request) => {
@@ -760,6 +787,22 @@ const subscribeWeeklyPlacementEmail = onCall(async (request) => {
   const email = text(input.email, 'email', 254, true).toLocaleLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpsError('invalid-argument', 'Enter a valid email address.');
   await db.collection('newsletterSubscriptions').doc(email.replace(/[^a-z0-9]/g, '_')).set({ email, frequency: 'weekly', status: 'active', updatedAt: FieldValue.serverTimestamp(), createdAt: FieldValue.serverTimestamp() }, { merge: true });
+  return { ok: true };
+});
+
+const saveEvent = onCall(async (request) => {
+  const auth = requireAuth(request);
+  const eventId = requireId(record(request.data).eventId, 'eventId');
+  const event = await db.collection('events').doc(eventId).get();
+  if (!event.exists || event.get('status') !== 'published') throw new HttpsError('not-found', 'This event is not currently available.');
+  await db.collection('eventSaves').doc(`${auth.uid}_${eventId}`).set({ userUid: auth.uid, eventId, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  return { ok: true };
+});
+
+const removeEventSave = onCall(async (request) => {
+  const auth = requireAuth(request);
+  const eventId = requireId(record(request.data).eventId, 'eventId');
+  await db.collection('eventSaves').doc(`${auth.uid}_${eventId}`).delete();
   return { ok: true };
 });
 
@@ -2267,10 +2310,13 @@ const apiCallableHandlers: Record<string, CallableHandler<any>> = {
   saveSitePage,
   getPublicSiteSettings,
   getPublicInstitutions,
+  getPublicInstitutionDetail,
   getPublicStudentDirectory,
   getPublicInsights,
   getMyAssessments,
   subscribeWeeklyPlacementEmail,
+  saveEvent,
+  removeEventSave,
   submitEnquiry,
   submitApplication,
   saveInternship,
@@ -2487,7 +2533,7 @@ async function queryAdminRecords(input: unknown) {
   const nextCursor = hasMore ? (output.length === pageSizeValue ? String(output.at(-1)?.id ?? lastScanned) : lastScanned) : null;
   return { records: serializeForHttp(output), nextCursor, scanned, bounded: scanned === scanLimit, pageSize: pageSizeValue, filters: { collection, q: term, status, region, from, to } };
 }
-const publicActions = new Set(['getPublicInternshipListings', 'getPublicInternshipDetail', 'getPublicContent', 'getPublicSitePage', 'getPublicSiteSettings', 'getPublicInstitutions', 'getPublicStudentDirectory', 'getPublicInsights', 'subscribeWeeklyPlacementEmail', 'submitEnquiry', 'submitContentReport']);
+const publicActions = new Set(['getPublicInternshipListings', 'getPublicInternshipDetail', 'getPublicContent', 'getPublicSitePage', 'getPublicSiteSettings', 'getPublicInstitutions', 'getPublicInstitutionDetail', 'getPublicStudentDirectory', 'getPublicInsights', 'subscribeWeeklyPlacementEmail', 'saveEvent', 'removeEventSave', 'submitEnquiry', 'submitContentReport']);
 const handleRequest = createAppApiHandler<VerifiedActor>({
   allowedOrigins,
   publicActions,

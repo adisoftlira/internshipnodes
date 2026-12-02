@@ -16,7 +16,7 @@ function monthLabel(date: Date) { return new Intl.DateTimeFormat('en-UG', { mont
 
 export function EventsPage() {
   const toast = useToast();
-  const { records, loading, error, isPrototype } = usePublishedRecords<EventRecord>('events', prototypeEvents);
+  const { records, loading, error, isPrototype, reload } = usePublishedRecords<EventRecord>('events', prototypeEvents);
   const [anchor] = useState(() => { const date = new Date(); date.setHours(0, 0, 0, 0); return date; });
   const [viewMonth, setViewMonth] = useState(() => new Date(anchor.getFullYear(), anchor.getMonth(), 1));
   const [selectedKey, setSelectedKey] = useState(() => dateKey(anchor));
@@ -37,7 +37,7 @@ export function EventsPage() {
   return <>
     <PageHeading eyebrow="Events calendar" title="Keep an eye on what’s coming up" description="Browse published workshops, placement dates, and meet-ups. Event dates use your device’s local calendar." />
     {isPrototype && <Card className="notice-card"><p className="muted small">These are example events, not confirmed upcoming events. Saved events stay on this device and do not reserve a place.</p></Card>}
-    {loading && <p className="form-hint" role="status" aria-live="polite">Loading published events…</p>}{error && <p className="form-alert" role="alert">Published events could not be loaded: {error}</p>}
+    {loading && <p className="form-hint" role="status" aria-live="polite">Loading published events…</p>}{error && <p className="form-alert" role="alert">Published events could not be loaded: {error} <Button variant="quiet" size="small" onClick={reload}>Try again</Button></p>}
     <div className="grid grid--wide">
       <Card className="stack"><div className="cluster cluster--between"><div><p className="eyebrow">Monthly view</p><h2 id="calendar-month">{monthLabel(viewMonth)}</h2></div><div className="cluster"><Button variant="secondary" size="small" onClick={() => moveMonth(-1)} aria-label="Show previous month">← Previous</Button><Button variant="secondary" size="small" onClick={() => moveMonth(1)} aria-label="Show next month">Next →</Button></div></div>
         <div className="calendar-grid" role="grid" aria-labelledby="calendar-month"><div role="row" style={{ display: 'contents' }}>{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => <div className="calendar-grid__weekday" role="columnheader" key={day} aria-label={day}>{day}</div>)}</div>

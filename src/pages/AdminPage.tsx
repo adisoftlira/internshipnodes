@@ -22,14 +22,14 @@ type AdminAccount = {
 };
 type AdminData = {
   users: Row[]; internships: Row[]; applications: Row[]; placements: Row[];
-  logbookEntries: Row[]; events: Row[]; resources: Row[]; faqs: Row[];
+  logbookEntries: Row[]; events: Row[]; resources: Row[]; faqs: Row[]; news: Row[]; testimonials: Row[];
   templates: Row[]; enquiries: Row[]; auditLogs: Row[]; organizations: Row[]; institutions: Row[]; placementRequests: Row[]; skills: Row[]; siteSettings: Record<string, unknown> | null;
   metrics: Record<string, { total: number; byStatus: Record<string, number>; byRole: Record<string, number>; byRoleStatus?: Record<string, number>; students?: number; placedStudents?: number; seekingStudents?: number; availableSlots?: number }>;
 };
 type Section = 'overview' | 'reports' | 'hostWorkflows' | 'placementRequests' | 'internships' | 'operations' | 'users' | 'partners' | 'skills' | 'content' | 'sitePages' | 'siteSettings' | 'enquiries' | 'audit';
-type ContentCollection = 'events' | 'resources' | 'faqs' | 'templates';
+type ContentCollection = 'events' | 'resources' | 'faqs' | 'templates' | 'news' | 'testimonials';
 type NetworkKind = 'organization' | 'institution';
-const emptyData: AdminData = { users: [], internships: [], applications: [], placements: [], logbookEntries: [], events: [], resources: [], faqs: [], templates: [], enquiries: [], auditLogs: [], organizations: [], institutions: [], placementRequests: [], skills: [], siteSettings: null, metrics: {} };
+const emptyData: AdminData = { users: [], internships: [], applications: [], placements: [], logbookEntries: [], events: [], resources: [], faqs: [], news: [], testimonials: [], templates: [], enquiries: [], auditLogs: [], organizations: [], institutions: [], placementRequests: [], skills: [], siteSettings: null, metrics: {} };
 const roleLabels: Record<AccountRole, string> = { student: 'Student', hostSupervisor: 'Host supervisor', universityCoordinator: 'University coordinator', platformAdmin: 'Platform admin' };
 const sections: { id: Section; label: string }[] = [
   { id: 'overview', label: 'Overview' }, { id: 'reports', label: 'Reports & search' }, { id: 'hostWorkflows', label: 'Reports, support & changes' }, { id: 'placementRequests', label: 'Host requests' }, { id: 'internships', label: 'Internships' },
@@ -41,6 +41,8 @@ const contentDefaults: Record<ContentCollection, Record<string, string>> = {
   events: { title: '', startAt: '', venue: '', category: '', description: '', status: 'draft' },
   resources: { title: '', body: '', category: '', status: 'draft' },
   faqs: { question: '', answer: '', status: 'draft' },
+  news: { title: '', body: '', category: '', status: 'draft' },
+  testimonials: { quote: '', author: '', organization: '', status: 'draft' },
   templates: { title: '', body: '', category: '', status: 'draft' },
 };
 const contentFields: Record<ContentCollection, { name: string; label: string; multiline?: boolean; type?: string }[]> = {
@@ -48,6 +50,8 @@ const contentFields: Record<ContentCollection, { name: string; label: string; mu
   resources: [{ name: 'title', label: 'Resource title' }, { name: 'category', label: 'Category' }, { name: 'body', label: 'Resource content', multiline: true }],
   faqs: [{ name: 'question', label: 'Question' }, { name: 'answer', label: 'Answer', multiline: true }],
   templates: [{ name: 'title', label: 'Template title' }, { name: 'category', label: 'Category' }, { name: 'body', label: 'Template body', multiline: true }],
+  news: [{ name: 'title', label: 'News title' }, { name: 'category', label: 'Category' }, { name: 'body', label: 'News content', multiline: true }],
+  testimonials: [{ name: 'quote', label: 'Testimonial', multiline: true }, { name: 'author', label: 'Author' }, { name: 'organization', label: 'Organisation' }],
 };
 
 function csvCell(value: unknown) { let text = value instanceof Date ? value.toISOString() : typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value ?? ''); if (/^[\s]*[=+@\-]/.test(text)) text = `'${text}`; return `"${text.replace(/"/g, '""')}"`; }
@@ -374,7 +378,7 @@ export function AdminPage() {
   function renderContent() {
     const items = data[contentCollection];
     return <section className="stack"><div className="section-heading"><div><h2>Manage public content</h2><p className="muted small">Draft content is private. Publishing makes approved content visible on the matching public page.</p></div><Button variant="primary" onClick={() => { setContentDraft({ ...contentDefaults[contentCollection] }); setEditingContentId(''); }}>Create {contentCollection === 'faqs' ? 'FAQ' : contentCollection.slice(0, -1)}</Button></div>
-      <label>Content type<select value={contentCollection} onChange={(event) => { setContentCollection(event.target.value as ContentCollection); setContentDraft(null); setEditingContentId(''); }}>{(['events', 'resources', 'faqs', 'templates'] as ContentCollection[]).map((name) => <option key={name} value={name}>{name[0].toUpperCase() + name.slice(1)}</option>)}</select></label>
+      <label>Content type<select value={contentCollection} onChange={(event) => { setContentCollection(event.target.value as ContentCollection); setContentDraft(null); setEditingContentId(''); }}>{(['events', 'resources', 'faqs', 'templates', 'news', 'testimonials'] as ContentCollection[]).map((name) => <option key={name} value={name}>{name[0].toUpperCase() + name.slice(1)}</option>)}</select></label>
       {contentDraft && <Card className="admin-editor"><div className="cluster cluster--between"><h3>{editingContentId ? 'Edit content' : 'New content'}</h3><Button size="small" variant="quiet" onClick={() => setContentDraft(null)}>Close form</Button></div><form className="form-stack" onSubmit={saveContent}>{contentFields[contentCollection].map((field) => <label key={field.name}>{field.label}{field.multiline ? <textarea required maxLength={field.name === 'body' || field.name === 'answer' ? 10000 : 3000} rows={5} value={contentDraft[field.name] ?? ''} onChange={(event) => setContentDraft({ ...contentDraft, [field.name]: event.target.value })} /> : <input required type={field.type ?? 'text'} value={contentDraft[field.name] ?? ''} onChange={(event) => setContentDraft({ ...contentDraft, [field.name]: event.target.value })} />}</label>)}<label>Publication status<select value={contentDraft.status} onChange={(event) => setContentDraft({ ...contentDraft, status: event.target.value })}>{['draft', 'published', 'archived'].map((status) => <option key={status} value={status}>{displayStatus(status)}</option>)}</select></label><Button type="submit" variant="primary">{editingContentId ? 'Save content' : 'Create content'}</Button></form></Card>}
       <Card><div className="table-wrap"><table><thead><tr><th>Content</th><th>Category / location</th><th>Status</th><th>Updated</th><th>Actions</th></tr></thead><tbody>{items.map((item) => { const title = asString(item.title, asString(item.question)); const editValues: Record<string, string> = { ...contentDefaults[contentCollection] }; for (const key of Object.keys(editValues)) editValues[key] = asString(item[key], key === 'startAt' ? '' : editValues[key]); if (contentCollection === 'events' && editValues.startAt) editValues.startAt = new Date(editValues.startAt).toISOString().slice(0, 16); return <tr key={item.id}><td><strong>{title}</strong><br /><span className="muted small">{asString(item.body, asString(item.answer, asString(item.description))).slice(0, 90)}</span></td><td>{asString(item.category, asString(item.venue))}</td><td><Tag tone={item.status === 'published' ? 'success' : 'warning'}>{displayStatus(item.status)}</Tag></td><td>{dateLabel(item.updatedAt)}</td><td><div className="cluster"><Button size="small" onClick={() => { setContentDraft({ ...editValues, status: asString(item.status, 'draft') }); setEditingContentId(item.id); }}>Edit</Button><Button size="small" variant="danger" onClick={() => { if (window.confirm(`Delete “${title}”? This cannot be undone.`)) void runCallable('deletePublicContent', { collection: contentCollection, id: item.id }, 'Content deleted.'); }}>Delete</Button></div></td></tr>; })}</tbody></table></div>{items.length === 0 && <EmptyState title={`No ${contentCollection} yet`}>Create a draft, review it, and publish when it is ready for the public site.</EmptyState>}</Card>
     </section>;
