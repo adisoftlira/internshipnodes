@@ -620,11 +620,11 @@ const getPublicContent = onCall(async (request) => {
     : collectionName === 'faqs'
       ? ['question', 'answer']
       : ['title', 'body', 'category'];
-  const records = snapshot.docs.map((item) => {
+  const records: Record<string, unknown>[] = snapshot.docs.map((item) => {
       const data = item.data() ?? {};
       const safeData = Object.fromEntries(publicFields.filter((field) => field in data).map((field) => [field, data[field]]));
       return { id: item.id, ...(serializeForHttp({ ...safeData, createdAt: data.createdAt }) as Record<string, unknown>) };
-    }).sort((left, right) => String((left as Record<string, unknown>).createdAt ?? '').localeCompare(String((right as Record<string, unknown>).createdAt ?? ''))).map(({ createdAt: _createdAt, ...publicRecord }) => publicRecord);
+    }).sort((left: Record<string, unknown>, right: Record<string, unknown>) => String(left.createdAt ?? '').localeCompare(String(right.createdAt ?? ''))).map((item: Record<string, unknown>) => { const { createdAt: _createdAt, ...publicRecord } = item; return publicRecord; });
   return { records };
 });
 

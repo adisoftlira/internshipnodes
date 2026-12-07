@@ -30,6 +30,7 @@ function getInitialTheme(): Theme {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const [signOutError, setSignOutError] = useState('');
   const { user, profile, signOut } = useAuth();
   const { settings } = usePublishedSiteSettings();
@@ -57,6 +58,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => observer.disconnect();
   }, [location.pathname]);
 
+  useEffect(() => { setMobileOpen(false); }, [location.pathname]);
+
   const toggleTheme = () => setTheme((current) => current === 'dark' ? 'light' : 'dark');
   async function handleSignOut() {
     setSignOutError('');
@@ -72,7 +75,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span className="brand-mark" aria-hidden="true"><i /><i /><i /><i /></span>
             <span className="brand-text">{settings.brandName}<small>{settings.brandSubtitle}</small></span>
           </Link>
-          <nav className="primary-nav" aria-label="Main navigation">
+          <button className="mobile-menu-button" type="button" aria-expanded={mobileOpen} aria-controls="primary-navigation" onClick={() => setMobileOpen((open) => !open)}><span aria-hidden="true">{mobileOpen ? '×' : '☰'}</span><span className="sr-only">{mobileOpen ? 'Close menu' : 'Open menu'}</span></button>
+          <nav id="primary-navigation" className={`primary-nav${mobileOpen ? ' primary-nav--open' : ''}`} aria-label="Main navigation">
             {profile?.role === 'hostSupervisor' && profile.status === 'active' && <NavLink to="/organization" className={({ isActive }) => isActive ? 'nav-link nav-link--active' : 'nav-link'}>Organization</NavLink>}
             {profile?.role === 'universityCoordinator' && profile.status === 'active' && <NavLink to="/coordinator" className={({ isActive }) => isActive ? 'nav-link nav-link--active' : 'nav-link'}>University workspace</NavLink>}
             {settings.navigation.map((item) => <NavLink key={item.href} to={item.href} className={({ isActive }) => isActive ? 'nav-link nav-link--active' : 'nav-link'}>{item.label}</NavLink>)}
