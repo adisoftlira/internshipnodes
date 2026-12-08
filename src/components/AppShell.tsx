@@ -88,6 +88,7 @@ const accountLinks = {
 export function AppShell({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [openMenu, setOpenMenu] = useState<string | null>(null);
   const [showBrandIntro, setShowBrandIntro] = useState(true);
   const [signOutError, setSignOutError] = useState('');
   const { user, profile, signOut } = useAuth();
@@ -116,7 +117,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => observer.disconnect();
   }, [location.pathname]);
 
-  useEffect(() => { setMobileOpen(false); }, [location.pathname]);
+  useEffect(() => { setMobileOpen(false); setOpenMenu(null); }, [location.pathname, location.search]);
 
   useEffect(() => {
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -151,12 +152,12 @@ export function AppShell({ children }: { children: ReactNode }) {
           </Link>
           <button className="mobile-menu-button" type="button" aria-expanded={mobileOpen} aria-controls="primary-navigation" onClick={() => setMobileOpen((open) => !open)}><span aria-hidden="true">{mobileOpen ? '×' : '☰'}</span><span className="sr-only">{mobileOpen ? 'Close menu' : 'Open menu'}</span></button>
           <nav id="primary-navigation" className={`primary-nav${mobileOpen ? ' primary-nav--open' : ''}`} aria-label="Main navigation">
-            {navigationGroups.map((group) => <details className="nav-menu" key={group.label}>
-              <summary className="nav-menu__trigger"><Link className="nav-menu__overview" to={group.href} onClick={(event) => event.stopPropagation()}>{group.label}</Link><span aria-hidden="true">▾</span></summary>
-              <div className="nav-menu__panel">
-                {group.items.map(([href, label, description]) => <NavLink key={`${href}-${label}`} to={href} className={({ isActive }) => isActive ? 'nav-menu__link nav-menu__link--active' : 'nav-menu__link'}><strong>{label}</strong><small>{description}</small></NavLink>)}
-              </div>
-            </details>)}
+            {navigationGroups.map((group) => <div className={`nav-menu${openMenu === group.label ? ' nav-menu--open' : ''}`} key={group.label}>
+              <div className="nav-menu__trigger"><Link className="nav-menu__overview" to={group.href} onClick={() => setOpenMenu(null)}>{group.label}</Link><button className="nav-menu__toggle" type="button" aria-label={`Open ${group.label} menu`} aria-expanded={openMenu === group.label} onClick={() => setOpenMenu((current) => current === group.label ? null : group.label)}>▾</button></div>
+              {openMenu === group.label && <div className="nav-menu__panel">
+                {group.items.map(([href, label, description]) => <NavLink key={`${href}-${label}`} to={href} onClick={() => setOpenMenu(null)} className={({ isActive }) => isActive ? 'nav-menu__link nav-menu__link--active' : 'nav-menu__link'}><strong>{label}</strong><small>{description}</small></NavLink>)}
+              </div>}
+            </div>)}
           </nav>
           <div className="header-actions">
             <button className="icon-button" onClick={toggleTheme} type="button" aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} title="Switch theme"><span aria-hidden="true">◐</span></button>

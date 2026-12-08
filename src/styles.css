@@ -606,9 +606,9 @@ td { padding:14px 12px; border-bottom:1px solid var(--line); }
 @media (prefers-reduced-motion:reduce) { .reference-dock,.door,.placement-card,.button { transition:none; } }
 .nav-menu { position:relative; }
 .nav-menu__trigger { display:flex; align-items:center; gap:7px; padding:8px 14px; border-radius:99px; color:var(--mut); cursor:pointer; font-size:.93rem; list-style:none; }
-.nav-menu__trigger::-webkit-details-marker { display:none; }
 .nav-menu__overview { color:inherit; text-decoration:none; }
-.nav-menu[open] .nav-menu__trigger, .nav-menu__trigger:hover { background:var(--card); color:var(--ink); }
+.nav-menu__toggle { padding:0 2px; border:0; background:transparent; color:inherit; font-size:inherit; line-height:1; }
+.nav-menu__trigger:hover, .nav-menu--open .nav-menu__trigger { background:var(--card); color:var(--ink); }
 .nav-menu__panel, .account-menu__panel { position:absolute; z-index:50; top:calc(100% + 10px); left:0; display:grid; min-width:250px; padding:8px; border:1.5px solid var(--line); border-radius:16px; background:var(--card); box-shadow:var(--shadow); }
 .nav-menu__link { display:grid; gap:1px; padding:10px 12px; border-radius:10px; color:var(--ink); text-decoration:none; }
 .nav-menu__link:hover, .nav-menu__link--active { background:var(--surface-alt); }
