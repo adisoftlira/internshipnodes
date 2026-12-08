@@ -37,6 +37,7 @@ const footerRoutes = [
 const navigationGroups = [
   {
     label: 'Students',
+    href: '/students',
     items: [
       ['/internships', 'Find internships', 'Search approved placements'],
       ['/deadlines', 'Application deadlines', 'Browse closing dates'],
@@ -47,6 +48,7 @@ const navigationGroups = [
   },
   {
     label: 'Hosts',
+    href: '/signup?role=hostSupervisor',
     items: [
       ['/about', 'Why host interns', 'Benefits and expectations'],
       ['/signup?role=hostSupervisor', 'Register your organisation', 'Start verification'],
@@ -56,6 +58,7 @@ const navigationGroups = [
   },
   {
     label: 'Universities',
+    href: '/signup?role=universityCoordinator',
     items: [
       ['/signup?role=universityCoordinator', 'Partner with us', 'Coordinate placements'],
       ['/signup?role=universityCoordinator', 'Register your institution', 'Start verification'],
@@ -65,6 +68,7 @@ const navigationGroups = [
   },
   {
     label: 'About',
+    href: '/about',
     items: [
       ['/about', 'About InternshipNodes', 'How the platform works'],
       ['/insights', 'Insights', 'Placement trends'],
@@ -148,7 +152,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <button className="mobile-menu-button" type="button" aria-expanded={mobileOpen} aria-controls="primary-navigation" onClick={() => setMobileOpen((open) => !open)}><span aria-hidden="true">{mobileOpen ? '×' : '☰'}</span><span className="sr-only">{mobileOpen ? 'Close menu' : 'Open menu'}</span></button>
           <nav id="primary-navigation" className={`primary-nav${mobileOpen ? ' primary-nav--open' : ''}`} aria-label="Main navigation">
             {navigationGroups.map((group) => <details className="nav-menu" key={group.label}>
-              <summary className="nav-menu__trigger">{group.label}<span aria-hidden="true">▾</span></summary>
+              <summary className="nav-menu__trigger"><Link className="nav-menu__overview" to={group.href} onClick={(event) => event.stopPropagation()}>{group.label}</Link><span aria-hidden="true">▾</span></summary>
               <div className="nav-menu__panel">
                 {group.items.map(([href, label, description]) => <NavLink key={`${href}-${label}`} to={href} className={({ isActive }) => isActive ? 'nav-menu__link nav-menu__link--active' : 'nav-menu__link'}><strong>{label}</strong><small>{description}</small></NavLink>)}
               </div>
