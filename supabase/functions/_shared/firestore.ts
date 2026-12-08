@@ -524,7 +524,7 @@ export class FirestoreRest {
       if (!response.ok) {
         const error = parsed && typeof parsed === 'object' ? (parsed as JsonRecord).error as JsonRecord | undefined : undefined;
         const code = typeof error?.status === 'string' ? error.status : '';
-        const message = typeof error?.message === 'string' ? error.message : 'Firestore request failed.';
+        const message = typeof error?.message === 'string' ? error.message : `Firestore request failed with HTTP ${response.status}.`;
         const failure = new FirestoreRestError(message, response.status, response.statusText, code, error?.details);
         const transient = TRANSIENT_CODES.has(code) || response.status === 429 || response.status >= 500;
         if (retryable && transient && attempt < this.maxRetries) {
