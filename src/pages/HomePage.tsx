@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Card, Tag, useToast } from '../components/ui';
@@ -23,6 +23,51 @@ const lifecycle = [
   ['05', 'Evidence', 'Track assessments and turn your placement into a credible record of growth.', '/skills'],
   ['06', 'Launch', 'Use your experience, report, and CV to move confidently toward work.', '/cv'],
 ];
+
+function AnimatedMetric({ value, label }: { value: number | '—'; label: string }) {
+  const metricRef = useRef<HTMLDivElement>(null);
+  const [started, setStarted] = useState(false);
+  const [displayValue, setDisplayValue] = useState(0);
+
+  useEffect(() => {
+    if (typeof value !== 'number' || started || !metricRef.current) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !('IntersectionObserver' in window)) {
+      setDisplayValue(value);
+      setStarted(true);
+      return;
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        setStarted(true);
+        observer.disconnect();
+      }
+    }, { threshold: 0.35 });
+    observer.observe(metricRef.current);
+    return () => observer.disconnect();
+  }, [started, value]);
+
+  useEffect(() => {
+    if (!started || typeof value !== 'number') return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setDisplayValue(value);
+      return;
+    }
+    const startedAt = performance.now();
+    const duration = 900;
+    let frame = 0;
+    const animate = (now: number) => {
+      const progress = Math.min((now - startedAt) / duration, 1);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      setDisplayValue(Math.round(value * eased));
+      if (progress < 1) frame = window.requestAnimationFrame(animate);
+    };
+    frame = window.requestAnimationFrame(animate);
+    return () => window.cancelAnimationFrame(frame);
+  }, [started, value]);
+
+  const shownValue = typeof value === 'number' ? (started ? displayValue : 0).toLocaleString('en-UG') : value;
+  return <div ref={metricRef}><strong aria-label={`${value === '—' ? 'Metric unavailable' : value} ${label}`}>{shownValue}</strong><span>{label}</span></div>;
+}
 
 export function HomePage() {
   const { settings } = usePublishedSiteSettings();
@@ -70,7 +115,7 @@ export function HomePage() {
       <div className="logbook-visual" aria-label="A visual notebook motif representing learning in progress"><div className="logbook-tape" /><div className="logbook-page"><span className="logbook-stamp">FIELD<br />NOTES</span><p className="logbook-script">my placement<br />starts here</p><div className="logbook-lines" /><span className="logbook-date">UG · 2026</span></div></div>
     </section>
     <section className="stats-ticker" aria-label="Placement network snapshot"><div><strong>{loading ? '—' : published.length}</strong><span>published opportunities</span></div><div><strong>{availableSlots || '—'}</strong><span>available places</span></div><div><strong>{new Set(published.map((item) => item.region).filter(Boolean)).size || '—'}</strong><span>regions represented</span></div><div><strong>{partners.length || '—'}</strong><span>verified institutions</span></div></section>
-    <section className="impact-band" aria-labelledby="impact-title"><div className="impact-band__intro"><p className="eyebrow">Impact so far</p><h2 id="impact-title">A growing network for practical learning.</h2><p>Aggregate figures from active platform records. No personal details are shown.</p></div><div className="impact-band__grid"><div><strong>{publicInsights?.totals.activeUsers ?? '—'}</strong><span>active members</span></div><div><strong>{publicInsights?.totals.placedStudents ?? '—'}</strong><span>students with placements</span></div><div><strong>{publicInsights?.totals.completedPlacements ?? '—'}</strong><span>completed placements</span></div><div><strong>{publicInsights ? publicInsights.totals.verifiedOrganizations + publicInsights.totals.verifiedInstitutions : '—'}</strong><span>verified partners</span></div></div></section>
+    <section className="impact-band" aria-labelledby="impact-title"><div className="impact-band__intro"><p className="eyebrow">Impact so far</p><h2 id="impact-title">A growing network for practical learning.</h2><p>Aggregate figures from active platform records. No personal details are shown.</p></div><div className="impact-band__grid"><AnimatedMetric value={publicInsights?.totals.activeUsers ?? '—'} label="active members" /><AnimatedMetric value={publicInsights?.totals.placedStudents ?? '—'} label="students with placements" /><AnimatedMetric value={publicInsights?.totals.completedPlacements ?? '—'} label="completed placements" /><AnimatedMetric value={publicInsights ? publicInsights.totals.verifiedOrganizations + publicInsights.totals.verifiedInstitutions : '—'} label="verified partners" /></div></section>
     <section className="doors-section" aria-labelledby="doors-title"><div className="section-heading"><div><p className="eyebrow">Choose your doorway</p><h2 id="doors-title">Three ways into the network.</h2><p className="muted small">Different roles. One shared standard for practical learning.</p></div></div><div className="doors-grid"><Link className="door door--green" to="/students"><span className="door-number">01</span><h3>Students</h3><p>Find a placement, build evidence, and make every week count.</p><span className="door-arrow">↗</span></Link><Link className="door door--yellow" to="/signup?role=hostSupervisor"><span className="door-number">02</span><h3>Host organisations</h3><p>Offer meaningful experience through a verified, guided workflow.</p><span className="door-arrow">↗</span></Link><Link className="door door--terracotta" to="/signup?role=universityCoordinator"><span className="door-number">03</span><h3>Universities</h3><p>Coordinate students, supervisors, visits, and progress in one place.</p><span className="door-arrow">↗</span></Link></div></section>
     <section className="lifecycle-section" aria-labelledby="lifecycle-title"><div className="section-heading"><div><p className="eyebrow">The InternshipNodes method</p><h2 id="lifecycle-title">From first search to first job.</h2></div><Link className="button button--secondary button--small" to="/resources">Explore resources</Link></div><div className="lifecycle-grid">{lifecycle.map(([number, title, text, href]) => <Link className="lifecycle-step" key={number} to={href}><span>{number}</span><h3>{title}</h3><p>{text}</p><b aria-hidden="true">↗</b></Link>)}</div></section>
     <section className="live-section" id="live-placements" aria-labelledby="live-title"><div className="section-heading"><div><p className="eyebrow">Live from the network</p><h2 id="live-title">Placements worth showing up for.</h2><p className="muted small">Only approved public listings appear here.</p></div><Link className="button button--secondary button--small" to="/internships">View all placements</Link></div><div className="live-controls"><label>Region<select value={regionFilter} onChange={(event) => setRegionFilter(event.target.value)}><option value="">All regions</option>{regions.map((item) => <option key={item} value={item}>{item}</option>)}</select></label><label>Discipline<select value={disciplineFilter} onChange={(event) => setDisciplineFilter(event.target.value)}><option value="">All disciplines</option>{disciplines.map((item) => <option key={item} value={item}>{item}</option>)}</select></label><div className="live-tabs" role="tablist"><button type="button" className={view === 'latest' ? 'is-active' : ''} onClick={() => setView('latest')} role="tab" aria-selected={view === 'latest'}>Latest added</button><button type="button" className={view === 'closing' ? 'is-active' : ''} onClick={() => setView('closing')} role="tab" aria-selected={view === 'closing'}>Closing soon</button></div>{(query || regionFilter || disciplineFilter) && <button className="button button--quiet button--small" type="button" onClick={clearFilters}>Clear filters</button>}</div><div className="live-list">{visiblePlacements.length ? visiblePlacements.map((item, index) => <Link className="live-row" key={item.id} to={`/internships/${item.id}`}><span className="live-index">0{index + 1}</span><div><h3>{item.title || item.role}</h3><p>{item.host} · {item.town}{item.discipline ? ` · ${item.discipline}` : ''}</p></div><span className="live-region">{item.region}</span><span className="live-slots">{item.slots} {item.slots === 1 ? 'place' : 'places'}<small>available</small></span><span className="live-deadline">Closes {formatDate(item.applicationDeadline)} <b>↗</b></span></Link>) : <Card><p className="muted small">{isPrototype ? 'Example placements are available after loading live data.' : 'No published placements match these filters yet.'}</p><Link className="button button--quiet button--small" to="/internships">Browse all placements</Link></Card>}</div></section>
