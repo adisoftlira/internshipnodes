@@ -9,16 +9,27 @@ import { canAccessSupportConversation, canSendSupportReply, canTransitionContent
 import { canAccessCoordinatorWorkspace, canReadCoordinatorInstitutionRow, matchesCoordinatorPlacement, normalizeCoordinatorPageSize, selectCoordinatorPage } from '../_shared/coordinatorLogic.ts';
 import { isSitePageKey, SitePageValidationError, sitePageKeys, validateSitePagePayload } from '../_shared/siteContentLogic.ts';
 import { SiteSettingsValidationError, toPublicSiteSettings, validateSiteSettings, type SiteSettingsData } from '../_shared/siteSettings.ts';
+import { loadAppApiRuntimeConfig, RuntimeConfigurationError } from '../_shared/runtimeConfig.ts';
+import { publicActions } from '../_shared/publicActions.ts';
 
-const projectId = Deno.env.get('FIREBASE_PROJECT_ID') || 'aditermship';
-const serviceAccountJson = Deno.env.get('FIREBASE_SERVICE_ACCOUNT_JSON') || '';
-if (!serviceAccountJson) throw new Error('The Firebase service-account JSON Edge Function secret is required.');
-const db = new FirestoreRest(serviceAccountJson, projectId);
-const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
-const supabaseSecretKeys = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') || '{}');
-const supabaseServiceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || supabaseSecretKeys.default || '';
-const allowedOrigins = new Set((Deno.env.get('APP_ALLOWED_ORIGINS') || 'http://localhost:5173,https://aditernship.web.app,https://aditernship.firebaseapp.com').split(',').map((item) => item.trim()).filter(Boolean));
-if (!supabaseUrl || !supabaseServiceRoleKey) throw new Error('Supabase server credentials are unavailable in this Edge Function.');
+let projectId = 'aditermship';
+let serviceAccountJson = '';
+let supabaseUrl = '';
+let supabaseServiceRoleKey = '';
+let allowedOrigins = new Set((Deno.env.get('APP_ALLOWED_ORIGINS') || 'http://localhost:5173,https://aditernship.web.app,https://aditernship.firebaseapp.com').split(',').map((item) => item.trim()).filter(Boolean));
+let db!: FirestoreRest;
+let initializationError: RuntimeConfigurationError | undefined;
+try {
+  const config = loadAppApiRuntimeConfig(Deno.env);
+  projectId = config.projectId;
+  serviceAccountJson = config.serviceAccountJson;
+  supabaseUrl = config.supabaseUrl;
+  supabaseServiceRoleKey = config.supabaseServiceRoleKey;
+  allowedOrigins = config.allowedOrigins;
+  db = new FirestoreRest(serviceAccountJson, projectId);
+} catch (cause) {
+  initializationError = cause instanceof RuntimeConfigurationError ? cause : new RuntimeConfigurationError();
+}
 class HttpsError extends Error {
   constructor(readonly code: string, message: string) { super(message); this.name = 'HttpsError'; }
 }
@@ -2533,10 +2544,10 @@ async function queryAdminRecords(input: unknown) {
   const nextCursor = hasMore ? (output.length === pageSizeValue ? String(output.at(-1)?.id ?? lastScanned) : lastScanned) : null;
   return { records: serializeForHttp(output), nextCursor, scanned, bounded: scanned === scanLimit, pageSize: pageSizeValue, filters: { collection, q: term, status, region, from, to } };
 }
-const publicActions = new Set(['getPublicInternshipListings', 'getPublicInternshipDetail', 'getPublicContent', 'getPublicSitePage', 'getPublicSiteSettings', 'getPublicInstitutions', 'getPublicInstitutionDetail', 'getPublicStudentDirectory', 'getPublicInsights', 'subscribeWeeklyPlacementEmail', 'saveEvent', 'removeEventSave', 'submitEnquiry', 'submitContentReport']);
 const handleRequest = createAppApiHandler<VerifiedActor>({
   allowedOrigins,
   publicActions,
+  initializationError,
   authenticate: (authorization) => verifySupabaseRequest(authorization ?? undefined),
   dispatch: async (action, payload, actor) => {
     if (action === 'whoAmI') {

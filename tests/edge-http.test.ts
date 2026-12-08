@@ -1,5 +1,6 @@
 import { assert, assertEquals, assertStringIncludes } from 'jsr:@std/assert@1';
 import { createAppApiHandler, serializeForHttp } from '../supabase/functions/_shared/http.ts';
+import { publicActions as productionPublicActions } from '../supabase/functions/_shared/publicActions.ts';
 
 const origin = 'https://internshipnodes.example';
 const allowedOrigins = new Set([origin]);
@@ -79,6 +80,47 @@ Deno.test('public dispatch omits auth and strips action; protected dispatch rece
   assertEquals(protectedResponse.status, 200);
   assertEquals(authHeader, 'Bearer session-token');
   assertEquals(calls[1], { action: 'privateRead', payload: { id: 'target' }, actor: { id: 'verified-user' } });
+});
+
+Deno.test('event save actions are protected through the dispatcher path', async () => {
+  let authenticateCalls = 0;
+  const handler = createAppApiHandler({
+    allowedOrigins,
+    publicActions: productionPublicActions,
+    authenticate: async (authorization) => {
+      authenticateCalls += 1;
+      if (!authorization || authorization === 'Bearer invalid') throw Object.assign(new Error('Sign in required'), { code: 'unauthenticated' });
+      return { id: 'verified-user' };
+    },
+    dispatch: async (action, _payload, actor) => ({ action, actor }),
+  });
+  for (const action of ['saveEvent', 'removeEventSave']) {
+    const missing = await handler(request('POST', JSON.stringify({ action, eventId: 'event-1' })));
+    assertEquals(missing.status, 401, `${action} without authentication`);
+    const invalid = await handler(request('POST', JSON.stringify({ action, eventId: 'event-1' }), { Authorization: 'Bearer invalid' }));
+    assertEquals(invalid.status, 401, `${action} with invalid authentication`);
+    const valid = await handler(request('POST', JSON.stringify({ action, eventId: 'event-1' }), { Authorization: 'Bearer valid' }));
+    assertEquals(valid.status, 200, `${action} with valid authentication`);
+    assertEquals((await valid.json()).data, { action, actor: { id: 'verified-user' } });
+  }
+  assertEquals(authenticateCalls, 6);
+});
+
+Deno.test('invalid initialization returns a controlled sanitized response before authentication or dispatch', async () => {
+  let authenticated = false;
+  let dispatched = false;
+  const handler = createAppApiHandler({
+    allowedOrigins,
+    publicActions,
+    initializationError: { code: 'unavailable', message: 'The application service is temporarily unavailable.' },
+    authenticate: async () => { authenticated = true; return { id: 'user-1' }; },
+    dispatch: async () => { dispatched = true; return { ok: true }; },
+  });
+  const response = await handler(request('POST', JSON.stringify({ action: 'privateRead' }), { Authorization: 'Bearer valid' }));
+  assertEquals(response.status, 503);
+  assertEquals(await response.json(), { error: 'The application service is temporarily unavailable.' });
+  assertEquals(authenticated, false);
+  assertEquals(dispatched, false);
 });
 
 Deno.test('coded identity, permission, validation, and service errors retain status mapping', async () => {

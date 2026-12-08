@@ -4,6 +4,7 @@ export type ApiHttpDependencies<TActor> = {
   publicActions: ReadonlySet<string>;
   authenticate: (authorization: string | null) => Promise<TActor>;
   dispatch: (action: string, payload: Record<string, unknown>, actor: TActor | null) => Promise<unknown>;
+  initializationError?: { code: string; message: string };
   logUnexpectedError?: (cause: unknown) => void;
 };
 
@@ -49,7 +50,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function createAppApiHandler<TActor>(dependencies: ApiHttpDependencies<TActor>) {
-  const { allowedOrigins, publicActions, authenticate, dispatch } = dependencies;
+  const { allowedOrigins, publicActions, authenticate, dispatch, initializationError } = dependencies;
   return async function handleRequest(request: Request): Promise<Response> {
     const origin = request.headers.get('origin') ?? '';
     if (!origin || !allowedOrigins.has(origin)) {
@@ -58,6 +59,9 @@ export function createAppApiHandler<TActor>(dependencies: ApiHttpDependencies<TA
     if (request.method === 'OPTIONS') return jsonResponse(null, 204, origin, allowedOrigins);
     if (request.method !== 'POST') {
       return jsonResponse({ error: 'Use POST for application API requests.' }, 405, origin, allowedOrigins);
+    }
+    if (initializationError) {
+      return jsonResponse({ error: initializationError.message }, httpStatusForCode(initializationError.code), origin, allowedOrigins);
     }
 
     try {
