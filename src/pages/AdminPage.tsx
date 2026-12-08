@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Button, Card, EmptyState, MetricCard, PageHeading, Tag, useToast } from '../components/ui';
 import { useAuth, type AccountRole } from '../lib/AuthContext';
 import { callApi as callAdminApi } from '../lib/api';
@@ -86,7 +86,10 @@ export function AdminPage() {
   const verified = Boolean(user && profile?.status === 'active' && profile.role === 'platformAdmin');
   const verifiedAdmin = profile;
   const toast = useToast();
-  const [section, setSection] = useState<Section>('overview');
+  const [searchParams] = useSearchParams();
+  const requestedSection = searchParams.get('section');
+  const initialSection: Section = sections.some((item) => item.id === requestedSection) ? requestedSection as Section : 'overview';
+  const [section, setSection] = useState<Section>(initialSection);
   const [data, setData] = useState<AdminData>(emptyData);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
@@ -155,7 +158,7 @@ export function AdminPage() {
 
   if (authLoading) return <Card role="status" aria-live="polite"><p>Checking your account permissions…</p></Card>;
   if (!configured) return <Card className="notice-card" role="alert"><PageHeading eyebrow="Administration" title="Admin setup required" description="Administrator sign-in is temporarily unavailable." /><p className="muted">Please try again later or contact the platform team for help.</p></Card>;
-  if (!user) return <Card className="notice-card"><PageHeading eyebrow="Restricted area" title="Sign in required" description="Only authorized platform administrators can access this dashboard." /><p className="muted">{authError || 'Sign in with your authorized administrator account to continue.'}</p><Link className="button button--primary" to="/admin/login" style={{ marginTop: 14 }}>Go to admin sign in</Link></Card>;
+  if (!user) return <Card className="notice-card"><PageHeading eyebrow="Restricted area" title="Sign in required" description="Only authorized platform administrators can access this dashboard." /><p className="muted">{authError || 'Sign in with your authorized administrator account to continue.'}</p><Link className="button button--primary" to="/login" style={{ marginTop: 14 }}>Go to sign in</Link></Card>;
   if (!verified) return <Card className="notice-card" role="alert"><PageHeading eyebrow="Restricted area" title="Access denied" description="Your account does not have active administrator access." /><p className="muted">{authError || 'Contact the platform team if you believe this is an error.'}</p></Card>;
 
   async function saveListing(event: FormEvent<HTMLFormElement>) {

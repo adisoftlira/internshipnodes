@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Button, Card, EmptyState, PageHeading, Tag, useToast } from '../components/ui';
 import { placements, type Region } from '../data/content';
 import { usePublishedRecords } from '../lib/usePublishedRecords';
@@ -17,8 +17,9 @@ const dateLabel = (value?: string | null) => value ? new Intl.DateTimeFormat('en
 const closingSoon = (value?: string | null) => Boolean(value && new Date(value).getTime() - Date.now() <= 14 * 86400000 && new Date(value).getTime() >= Date.now());
 
 export function InternshipsPage() {
+  const [searchParams] = useSearchParams();
   const [queryText, setQueryText] = useState('');
-  const [region, setRegion] = useState(''); const [discipline, setDiscipline] = useState(''); const [district, setDistrict] = useState(''); const [institution, setInstitution] = useState('');
+  const [region, setRegion] = useState(() => searchParams.get('region') || ''); const [discipline, setDiscipline] = useState(''); const [district, setDistrict] = useState(''); const [institution, setInstitution] = useState('');
   const [view, setView] = useState<'featured' | 'latest' | 'closing' | 'all'>('all'); const [groupBy, setGroupBy] = useState<'none' | 'discipline' | 'location' | 'institution'>('none'); const [layout, setLayout] = useState<'grid' | 'list'>('grid');
   const [applying, setApplying] = useState(''); const [appliedIds, setAppliedIds] = useState<Set<string>>(() => new Set()); const [applyError, setApplyError] = useState(''); const [reportId, setReportId] = useState(''); const [reportReason, setReportReason] = useState('inaccurate'); const [reportDetails, setReportDetails] = useState(''); const [reportError, setReportError] = useState('');
   const showToast = useToast(); const { records: listings, loading, error, isPrototype, reload } = usePublishedRecords<Listing>('internships', prototypeListings); const { user, profile } = useAuth();
