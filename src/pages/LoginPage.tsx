@@ -3,9 +3,6 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '../components/ui';
 import { useAuth } from '../lib/AuthContext';
 import { supabase } from '../lib/supabase';
-import { callApi } from '../lib/api';
-
-type WhoAmI = { profile: { role: string; status: string } };
 
 type LocationState = { from?: string } | null;
 
@@ -15,13 +12,6 @@ function friendlyAuthError(error: unknown) {
   if (/email not confirmed|email_not_confirmed/i.test(message)) return 'Confirm your email address before signing in.';
   if (/too many requests/i.test(message)) return 'Too many attempts. Wait a little and try again.';
   return 'We could not sign you in. Please check your details and try again.';
-}
-
-function statusMessage(status: string) {
-  if (status === 'pending') return 'Your registration is awaiting administrator review. Protected features remain unavailable until approval.';
-  if (status === 'rejected') return 'Your registration was not approved. Contact the platform team if you need to provide more information.';
-  if (status === 'suspended') return 'This account is suspended. Contact the platform team for assistance.';
-  return '';
 }
 
 export function LoginPage() {
@@ -34,7 +24,7 @@ export function LoginPage() {
   const [message, setMessage] = useState('');
   const navigate = useNavigate();
   const location = useLocation();
-  const { configured, loading, user, profile } = useAuth();
+  const { configured, loading, user, profile, error: authError } = useAuth();
   const from = (location.state as LocationState)?.from;
 
   useEffect(() => {
@@ -55,14 +45,7 @@ export function LoginPage() {
       const { data, error: signInError } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
       if (signInError) throw signInError;
       if (!data.session?.access_token) throw new Error('Please confirm your email address before signing in.');
-      const result = await callApi<WhoAmI>('whoAmI', {}, data.session.access_token);
-      const inactiveMessage = statusMessage(result.profile.status);
-      if (inactiveMessage) {
-        setMessage(inactiveMessage);
-        return;
-      }
-      setMessage('Signed in. Opening your account…');
-      navigate(from || (result.profile.role === 'platformAdmin' ? '/admin' : '/dashboard'), { replace: true });
+      setMessage('Signed in. Loading your account…');
     } catch (cause) {
       setError(friendlyAuthError(cause));
       await supabase.auth.signOut().catch(() => undefined);
@@ -117,7 +100,7 @@ export function LoginPage() {
           <form className="reference-form" onSubmit={submit} noValidate>
             <label>Email address<input type="email" autoComplete="username" required maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} /></label>
             <label>Password<div className="input-with-action"><input type={showPassword ? 'text' : 'password'} autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /><button type="button" className="input-action" onClick={() => setShowPassword((value) => !value)}>{showPassword ? 'Hide' : 'Show'}</button></div></label>
-            {error && <p className="ban" role="alert">{error}</p>}
+            {(error || authError) && <p className="ban" role="alert">{error || authError}</p>}
             {message && <p className="ban" role="status" aria-live="polite">{message}</p>}
             <Button type="submit" variant="primary" disabled={pending || loading || !configured}>{pending ? 'Please wait…' : 'Sign in'}</Button>
           </form>

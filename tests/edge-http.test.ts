@@ -106,6 +106,39 @@ Deno.test('event save actions are protected through the dispatcher path', async 
   assertEquals(authenticateCalls, 6);
 });
 
+Deno.test('public listings stay public while the personal dashboard stays protected', async () => {
+  const authenticated: string[] = [];
+  const dispatched: string[] = [];
+  const handler = createAppApiHandler({
+    allowedOrigins,
+    publicActions: productionPublicActions,
+    authenticate: async (authorization) => {
+      authenticated.push(authorization ?? 'missing');
+      if (!authorization) throw Object.assign(new Error('Sign in required'), { code: 'unauthenticated' });
+      return { id: 'verified-user' };
+    },
+    dispatch: async (action) => {
+      dispatched.push(action);
+      return { action };
+    },
+  });
+
+  const publicResponse = await handler(request('POST', JSON.stringify({ action: 'getPublicInternshipListings' })));
+  assertEquals(publicResponse.status, 200);
+  assertEquals(authenticated, []);
+  assertEquals(dispatched, ['getPublicInternshipListings']);
+
+  const missingAuthResponse = await handler(request('POST', JSON.stringify({ action: 'getMyDashboard' })));
+  assertEquals(missingAuthResponse.status, 401);
+  assertEquals(authenticated, ['missing']);
+  assertEquals(dispatched, ['getPublicInternshipListings']);
+
+  const authenticatedResponse = await handler(request('POST', JSON.stringify({ action: 'getMyDashboard' }), { Authorization: 'Bearer valid' }));
+  assertEquals(authenticatedResponse.status, 200);
+  assertEquals(authenticated, ['missing', 'Bearer valid']);
+  assertEquals(dispatched, ['getPublicInternshipListings', 'getMyDashboard']);
+});
+
 Deno.test('invalid initialization returns a controlled sanitized response before authentication or dispatch', async () => {
   let authenticated = false;
   let dispatched = false;
