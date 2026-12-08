@@ -781,21 +781,11 @@ const getPublicStudentDirectory = onCall(async (request) => {
   return { records: records.slice(0, 100) };
 });
 
-const getMyAssessments = onCall(async (request) => {
-  const auth = requireAuth(request);
-  const profile = await db.collection('users').doc(auth.uid).get();
-  if (!profile.exists || profile.get('status') !== 'active') throw new HttpsError('permission-denied', 'An active profile is required.');
-  const role = String(profile.get('role') ?? '');
-  let snapshots: DocumentSnapshot[] = [];
-  if (role === 'platformAdmin') snapshots = (await db.collection('assessments').limit(200).get()).docs;
-  else if (role === 'student') snapshots = (await db.collection('assessments').where('studentUid', '==', auth.uid).limit(100).get()).docs;
-  else if (role === 'hostSupervisor') snapshots = (await db.collection('assessments').where('supervisorUid', '==', auth.uid).limit(100).get()).docs;
-  else if (role === 'universityCoordinator') snapshots = (await db.collection('assessments').where('institutionId', '==', profile.get('institutionId')).limit(100).get()).docs;
-  const now = Date.now();
-  return { records: snapshots.map((item) => { const data = item.data() ?? {}; const dueDate = asText(data.dueDate); const completed = ['completed', 'submitted', 'signed'].includes(String(data.status)); return { id: item.id, ...serializeForHttp(data) as Record<string, unknown>, status: String(data.status ?? 'pending'), overdue: !completed && Boolean(dueDate) && new Date(dueDate).getTime() < now }; }) };
-});
+type PublicInsights = Awaited<ReturnType<typeof buildPublicInsights>>;
+let publicInsightsCache: { expiresAt: number; data: PublicInsights } | null = null;
+let publicInsightsInFlight: Promise<PublicInsights> | null = null;
 
-const getPublicInsights = onCall(async (_request) => {
+async function buildPublicInsights() {
   const [listingResult, userMetrics, placementMetrics, organizationMetrics, institutionMetrics] = await Promise.all([
     getPublicInternshipListings.run(createInternalRequest(null, {})),
     scanAdminCollectionCounts('users'),
@@ -835,6 +825,32 @@ const getPublicInsights = onCall(async (_request) => {
     deadlines,
     trends,
   };
+}
+
+const getMyAssessments = onCall(async (request) => {
+  const auth = requireAuth(request);
+  const profile = await db.collection('users').doc(auth.uid).get();
+  if (!profile.exists || profile.get('status') !== 'active') throw new HttpsError('permission-denied', 'An active profile is required.');
+  const role = String(profile.get('role') ?? '');
+  let snapshots: DocumentSnapshot[] = [];
+  if (role === 'platformAdmin') snapshots = (await db.collection('assessments').limit(200).get()).docs;
+  else if (role === 'student') snapshots = (await db.collection('assessments').where('studentUid', '==', auth.uid).limit(100).get()).docs;
+  else if (role === 'hostSupervisor') snapshots = (await db.collection('assessments').where('supervisorUid', '==', auth.uid).limit(100).get()).docs;
+  else if (role === 'universityCoordinator') snapshots = (await db.collection('assessments').where('institutionId', '==', profile.get('institutionId')).limit(100).get()).docs;
+  const now = Date.now();
+  return { records: snapshots.map((item) => { const data = item.data() ?? {}; const dueDate = asText(data.dueDate); const completed = ['completed', 'submitted', 'signed'].includes(String(data.status)); return { id: item.id, ...serializeForHttp(data) as Record<string, unknown>, status: String(data.status ?? 'pending'), overdue: !completed && Boolean(dueDate) && new Date(dueDate).getTime() < now }; }) };
+});
+
+const getPublicInsights = onCall(async (_request) => {
+  const now = Date.now();
+  if (publicInsightsCache && publicInsightsCache.expiresAt > now) return publicInsightsCache.data;
+  if (!publicInsightsInFlight) {
+    publicInsightsInFlight = buildPublicInsights().then((data) => {
+      publicInsightsCache = { data, expiresAt: Date.now() + 5 * 60 * 1000 };
+      return data;
+    }).finally(() => { publicInsightsInFlight = null; });
+  }
+  return publicInsightsInFlight;
 });
 
 const subscribeWeeklyPlacementEmail = onCall(async (request) => {
