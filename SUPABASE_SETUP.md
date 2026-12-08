@@ -23,6 +23,12 @@ The existing main-branch workflow keeps `SUPABASE_ACCESS_TOKEN` for Edge Functio
 
 Phase 1 removes the obsolete Edge Function credentials `FIREBASE_SERVICE_ACCOUNT_JSON` and `FIREBASE_PROJECT_ID` from the application code. Operators should remove those secrets from the Supabase project separately. This workspace does not read or change remote secret values.
 
+## Phase 2 database foundation
+
+Phase 2 adds the fresh PostgreSQL schema and RLS policies in [`supabase/DATABASE_SCHEMA.md`](supabase/DATABASE_SCHEMA.md). It does not migrate legacy data, recreate legacy collections, rewrite the placeholder API, or configure Cloudflare R2.
+
+This sandbox has no Supabase CLI, Docker, or PostgreSQL server, so the migration has not been applied or executed locally. After selecting the target project, inspect its migration state, apply the migration with `supabase db push`, and generate types from the linked database with `supabase gen types typescript --linked > src/lib/database.types.ts`. Do not use `supabase db reset` against a shared or production project.
+
 ## Later backend phases
 
-Phase 2 will introduce a new Supabase PostgreSQL schema and replace the placeholder API. Phase 3 will introduce Cloudflare R2 and secure server-side storage operations. Neither phase migrates legacy data or recreates legacy collections.
+Phase 3 will replace the placeholder API with secure server-side operations. Phase 4 will introduce Cloudflare R2 and signed private-file access.

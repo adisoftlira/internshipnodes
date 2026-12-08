@@ -23,10 +23,11 @@ Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env.local`. The
 ```bash
 pnpm typecheck
 pnpm build
+pnpm test:database-schema
 pnpm test:security-bundle
 ```
 
-The removed backend test suites covered the legacy data implementation and were deleted with that implementation. New database, storage, authorization, and API tests belong with the later backend phases.
+The static database test checks migration coverage and security invariants without requiring a local PostgreSQL server. Full RLS and trigger tests require applying the migration to a Supabase project.
 
 ## Hosting and release
 
@@ -36,6 +37,8 @@ The production workflow still verifies `SUPABASE_ACCESS_TOKEN`, builds the front
 
 The Supabase Auth integration remains in `src/lib/supabase.ts` and `src/lib/AuthContext.tsx`. Keep `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, and the existing deployment configuration. Never place service credentials in frontend variables or the browser bundle.
 
-## Next phases
+## Backend phases
 
-Phase 2 should define the fresh PostgreSQL schema and replace the placeholder API without importing legacy data. Phase 3 should add Cloudflare R2 storage and the secure server-side operations that use it. Those phases are intentionally not started here.
+Phase 2 defines the fresh PostgreSQL schema, RLS policies, profile bootstrap, public projections, and private file metadata. It does not migrate Firestore data, recreate Firestore compatibility, rewrite the API, or configure Cloudflare R2. See [`supabase/DATABASE_SCHEMA.md`](supabase/DATABASE_SCHEMA.md) for the database workflow.
+
+Phase 3 will replace the `app-api` placeholder with secure server-side operations over this schema. Phase 4 will connect private file metadata to Cloudflare R2.
