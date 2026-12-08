@@ -7,13 +7,8 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "tsc --noEmit && vite build",
-    "build:backend": "pnpm --filter internshipnodes-functions build",
-    "check:edge": "npx --yes deno@2.9.6 check supabase/functions/app-api/index.ts",
-    "test:edge": "npx --yes deno@2.9.6 test -A tests/auth-logic.test.ts tests/firestore-rest.test.ts tests/edge-http.test.ts tests/runtime-config.test.ts tests/legacy-profile-scan.test.ts tests/registration-validation.test.ts tests/workflow-logic.test.ts tests/admin-host-logic.test.ts tests/coordinator-logic.test.ts tests/student-workflow.test.ts tests/site-content.test.ts tests/site-settings.test.ts",
     "preview": "vite preview --host 0.0.0.0",
     "typecheck": "tsc --noEmit",
-    "test:rules": "firebase emulators:exec --project demo-internshipnodes --only firestore \"node --test tests/firestore-rules.test.mjs\"",
-    "test:auth": "pnpm --filter internshipnodes-functions build && node --test tests/auth.test.mjs",
     "test:security-bundle": "node --test tests/frontend-security.test.mjs"
   },
   "dependencies": {
@@ -23,14 +18,13 @@
     "react-router-dom": "7.18.7"
   },
   "devDependencies": {
-    "@firebase/rules-unit-testing": "^6.0.0",
     "@types/react": "19.3.2",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.0",
-    "firebase": "^13.4.0",
-    "firebase-tools": "^15.37.0",
     "typescript": "7.0.2",
     "vite": "8.3.8"
   },
-  "workspaces": [".", "functions"]
+  "workspaces": [
+    "."
+  ]
 }

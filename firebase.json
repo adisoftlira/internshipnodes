@@ -1,7 +1,4 @@
 {
-  "firestore": {
-    "rules": "firestore.rules"
-  },
   "hosting": {
     "target": "web",
     "public": "dist",
@@ -17,9 +14,5 @@
         "destination": "/index.html"
       }
     ]
-  },
-  "emulators": {
-    "firestore": { "port": 8080 },
-    "ui": { "enabled": false }
   }
 }

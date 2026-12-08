@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Button, Card, EmptyState, PageHeading, Tag, useToast } from '../components/ui';
 import { useAuth } from '../lib/AuthContext';
 import { callApi } from '../lib/api';
-import { canOpenCoordinatorDashboard, coordinatorReportCoverage } from '../../supabase/functions/_shared/coordinatorLogic';
+import { canOpenCoordinatorDashboard, coordinatorReportCoverage } from '../lib/coordinatorLogic';
 
 type CoordinatorFilters = { status: string; course: string; overdue: 'any' | 'yes' | 'no' | 'unknown'; from: string; to: string };
 type Endorsement = { id?: string; supervisorUid: string; note: string; createdAt: string | null };

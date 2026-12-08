@@ -116,7 +116,7 @@ A dynamic placement-detail route exists, with backend actions for public detail 
 
 ### Privacy-controlled student directory
 
-The live `/students` page clearly states that students must opt in and that contact details and private placement records are not public. Search and region filters are present. The internal Firestore document ID was removed from the public projection and the frontend no longer depends on it. No visible student records are currently available to test result rendering.
+The live `/students` page clearly states that students must opt in and that contact details and private placement records are not public. Search and region filters are present. The former internal data identifier is not part of the Phase 1 frontend. No visible student records are currently available to test result rendering.
 
 ### Role gates and privacy messaging
 

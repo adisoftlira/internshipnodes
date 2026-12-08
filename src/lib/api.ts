@@ -38,7 +38,7 @@ export async function callApi<T = unknown>(
   const result = await response.json().catch(() => null) as { error?: string; data?: T } | null;
   if (!response.ok) {
     const responseMessage = result?.error || '';
-    const publicMessage = /firebase|firestore|supabase|vite|edge function|backend|application api/i.test(responseMessage)
+    const publicMessage = /supabase|vite|edge function|backend|application api/i.test(responseMessage)
       ? 'We could not complete your request. Please try again.'
       : responseMessage || 'The application service could not complete the request.';
     const error = new Error(publicMessage) as ApiError;
