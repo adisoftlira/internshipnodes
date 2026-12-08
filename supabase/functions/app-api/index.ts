@@ -631,6 +631,9 @@ const getPublicInternshipDetail = onCall(async (request) => {
     description: asText(listing.get('description')),
     requirements: asText(listing.get('requirements')),
     applicationInstructions: asText(listing.get('applicationInstructions'), 'Apply through your InternshipNodes student account after reviewing the requirements.'),
+    supervisorName: asText(listing.get('supervisorName')),
+    coordinatorVisitWeek: asText(listing.get('coordinatorVisitWeek')),
+    coordinatorVisitPurpose: asText(listing.get('coordinatorVisitPurpose')),
   } };
 });
 
@@ -938,6 +941,9 @@ const saveInternship = onCall(async (request) => {
   const institutionName = text(data.institutionName ?? '', 'institutionName', 180);
   const stipend = text(data.stipend ?? support, 'stipend', 180);
   const applicationInstructions = text(data.applicationInstructions ?? '', 'applicationInstructions', 2000);
+  const supervisorName = text(data.supervisorName ?? '', 'supervisorName', 120);
+  const coordinatorVisitWeek = text(data.coordinatorVisitWeek ?? '', 'coordinatorVisitWeek', 40);
+  const coordinatorVisitPurpose = text(data.coordinatorVisitPurpose ?? '', 'coordinatorVisitPurpose', 240);
   const durationWeeks = data.durationWeeks === undefined || data.durationWeeks === '' ? null : Number(data.durationWeeks);
   if (durationWeeks !== null && (!Number.isInteger(durationWeeks) || durationWeeks < 1 || durationWeeks > 104)) throw new HttpsError('invalid-argument', 'Duration must be a whole number from 1 to 104 weeks.');
   if (!organizationId && !suppliedHost) throw new HttpsError('invalid-argument', 'Host organisation is required for an unlinked draft listing.');
@@ -967,6 +973,9 @@ const saveInternship = onCall(async (request) => {
       description,
       requirements,
       ...(applicationInstructions ? { applicationInstructions } : {}),
+      ...(supervisorName ? { supervisorName } : {}),
+      ...(coordinatorVisitWeek ? { coordinatorVisitWeek } : {}),
+      ...(coordinatorVisitPurpose ? { coordinatorVisitPurpose } : {}),
       slots,
       status,
       updatedAt: FieldValue.serverTimestamp(),
@@ -1472,6 +1481,7 @@ const reviewPlacementRequest = onCall(async (request) => {
         role: placementRequest.get('titleOrField'), town: placementRequest.get('town'), region: placementRequest.get('region'),
         slots: placementRequest.get('internsRequired'), support: /transport/i.test(compensation) ? 'Transport' : /stipend|paid/i.test(compensation) ? 'Paid' : 'Unpaid',
         description: placementRequest.get('additionalRequirements') ?? '', requirements: placementRequest.get('requiredProgramsSkills'),
+        supervisorName: placementRequest.get('supervisorName') ?? '',
         status: 'draft', sourcePlacementRequestId: id, expectedStartDate: placementRequest.get('expectedStartDate'),
         applicationDeadline: placementRequest.get('applicationDeadline'), durationWeeks: placementRequest.get('durationWeeks'),
         createdAt: FieldValue.serverTimestamp(), createdBy: auth.uid, updatedAt: FieldValue.serverTimestamp(), updatedBy: auth.uid,

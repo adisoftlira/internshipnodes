@@ -36,6 +36,9 @@ export function DashboardPage() {
   const [error, setError] = useState('');
   const [suggestionError, setSuggestionError] = useState('');
   const [pendingWithdrawId, setPendingWithdrawId] = useState('');
+  const [inlineDraftText, setInlineDraftText] = useState('');
+  const [inlineDraftBusy, setInlineDraftBusy] = useState(false);
+  const [inlineDraftMessage, setInlineDraftMessage] = useState('');
   const { user, profile } = useAuth();
   const toast = useToast();
   const selectedView = roleViews.find((option) => option.id === view) ?? roleViews[0];
@@ -69,6 +72,13 @@ export function DashboardPage() {
     return () => { active = false; };
   }, [profile?.role]);
 
+  useEffect(() => {
+    if (profile?.role !== 'student') return;
+    const placement = placements.find((item) => item.status !== 'archived');
+    const draft = placement ? entries.find((entry) => entry.placementId === placement.id && entry.status === 'draft') : undefined;
+    setInlineDraftText(String(draft?.tasks ?? ''));
+  }, [entries, placements, profile?.role]);
+
   async function withdrawApplication(application: LiveRow) {
     if (application.status !== 'applied' || !window.confirm(`Withdraw your application for “${application.internshipTitle || 'this opportunity'}”? This is only allowed before review begins.`)) return;
     setPendingWithdrawId(application.id); setError('');
@@ -78,6 +88,22 @@ export function DashboardPage() {
       toast('Application withdrawn.');
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'The application could not be withdrawn.'); }
     finally { setPendingWithdrawId(''); }
+  }
+
+  async function saveInlineDraft() {
+    const placement = placements.find((item) => item.status !== 'archived');
+    if (!placement || !inlineDraftText.trim()) return;
+    const existing = entries.find((entry) => entry.placementId === placement.id && entry.status === 'draft');
+    const week = existing?.week ?? Math.max(0, ...entries.filter((entry) => entry.placementId === placement.id).map((entry) => entry.week)) + 1;
+    setInlineDraftBusy(true); setInlineDraftMessage(''); setError('');
+    try {
+      await callApi<{ id: string }>('saveLogbookDraft', { entryId: existing?.id, placementId: placement.id, week, dateStart: '', dateEnd: '', hours: '', topic: 'Weekly reflection', theory: '', tasks: inlineDraftText.trim(), result: '', challenges: '', lessons: '', notes: '' });
+      const refreshed = await callApi<Workspace>('getMyLogbookWorkspace');
+      setEntries(refreshed.entries); setPlacements(refreshed.placements);
+      setInlineDraftMessage('Draft saved privately. Add the full details from the logbook when you are ready.');
+      toast('Weekly draft saved.');
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'The weekly draft could not be saved.'); }
+    finally { setInlineDraftBusy(false); }
   }
 
   if (!supabaseConfigured) return <>
@@ -126,7 +152,7 @@ export function DashboardPage() {
     {isStudent ? <>
       <div className="next"><div><span className="k" style={{ color: '#13211a' }}>Your next action</span><h3 style={{ marginTop: 8 }}>{currentPlacement ? (currentEntries.some((entry) => entry.status === 'returned') ? 'Address a returned logbook entry.' : 'Keep your weekly logbook current.') : openApplications ? `${openApplications} application${openApplications === 1 ? '' : 's'} awaiting a decision.` : 'Browse a published placement that fits your programme.'}</h3><p>{currentPlacement ? `${currentPlacement.internshipTitle || 'Your placement'} · ${currentEntries.length} recorded entr${currentEntries.length === 1 ? 'y' : 'ies'}.` : 'Published listings and application status stay connected to your account.'}</p></div><Link className="button" style={{ background: '#13211a', color: '#fff' }} to={currentPlacement ? '/logbook' : '/internships'}>{currentPlacement ? 'Open logbook →' : 'Find placements →'}</Link></div>
       <div className="card" style={{ marginTop: 20 }}><div className="cluster cluster--between"><div><h3>Internship journey</h3><p className="muted small">Your current placement and application records determine progress.</p></div><Tag tone={currentPlacement ? 'success' : 'warning'}>{currentPlacement ? currentPlacement.status : 'Seeking placement'}</Tag></div><ol className="jr" aria-label="Internship stages"><li className={applications.length ? 'd' : ''}>Registered</li><li className={applications.length ? 'd' : ''}>Applied</li><li className={currentPlacement ? 'd' : 'c'}>{currentPlacement ? 'Selected' : 'Choose'}</li><li className={currentPlacement ? 'd' : ''}>Confirmed</li><li className={currentPlacement ? 'd' : ''}>Orientation</li><li className={currentPlacement?.status === 'active' ? 'c' : ''}>Active</li><li>Assessment</li><li>Completed</li></ol></div>
-      <div className="g3"><div className="pad"><span className="k">This week’s entry</span>{currentPlacement ? <><p className="muted" style={{ margin: '18px 0' }}>{currentEntries.length ? 'Your latest learning record is ready in the logbook workspace.' : 'No weekly entry has been recorded for this placement yet.'}</p><Link className="button button--primary" to="/logbook">{currentEntries.length ? 'Review logbook' : 'Start logbook entry'}</Link></> : <><p className="muted" style={{ margin: '18px 0' }}>A logbook becomes available after a placement is assigned.</p><Link className="button button--secondary" to="/internships">Browse placements</Link></>}</div><div className="card" style={{ textAlign: 'center' }}><h3>Profile completeness</h3><div className="ring"><svg width="140" height="140" viewBox="0 0 140 140"><circle cx="70" cy="70" r="60" fill="none" stroke="var(--line)" strokeWidth="12"/><circle cx="70" cy="70" r="60" fill="none" stroke="var(--g)" strokeWidth="12" strokeLinecap="round" strokeDasharray="377" strokeDashoffset={377 - (377 * skillsPercent / 100)} /></svg><b>{skillsPercent}%</b></div><p className="hint">{completion} of {completionFields.length} profile details complete</p><Link className="button button--quiet button--small" to="/profile">Update profile</Link></div></div>
+      <div className="g3"><div className="pad inline-weekly-entry"><span className="k">This week’s entry</span>{currentPlacement ? <><label htmlFor="dashboard-weekly-entry" className="sr-only">Weekly learning entry</label><textarea id="dashboard-weekly-entry" rows={5} maxLength={2000} value={inlineDraftText} onChange={(event) => { setInlineDraftText(event.target.value); setInlineDraftMessage(''); }} placeholder="What did you work on, learn, or notice this week?" /><div className="cluster cluster--between"><Link className="button button--quiet button--small" to="/logbook">Open full logbook</Link><Button variant="primary" size="small" disabled={inlineDraftBusy || !inlineDraftText.trim()} onClick={() => void saveInlineDraft()}>{inlineDraftBusy ? 'Saving…' : 'Save draft'}</Button></div>{inlineDraftMessage && <p className="form-hint" role="status">{inlineDraftMessage}</p>}</> : <><p className="muted" style={{ margin: '18px 0' }}>A logbook becomes available after a placement is assigned.</p><Link className="button button--secondary" to="/internships">Browse placements</Link></>}</div><div className="card" style={{ textAlign: 'center' }}><h3>Profile completeness</h3><div className="ring"><svg width="140" height="140" viewBox="0 0 140 140"><circle cx="70" cy="70" r="60" fill="none" stroke="var(--line)" strokeWidth="12"/><circle cx="70" cy="70" r="60" fill="none" stroke="var(--g)" strokeWidth="12" strokeLinecap="round" strokeDasharray="377" strokeDashoffset={377 - (377 * skillsPercent / 100)} /></svg><b>{skillsPercent}%</b></div><p className="hint">{completion} of {completionFields.length} profile details complete</p><Link className="button button--quiet button--small" to="/profile">Update profile</Link></div></div>
       <div className="card ov" style={{ marginTop: 20 }}><div className="cluster cluster--between"><h3>Logbook history</h3><Link className="button button--quiet button--small" to="/logbook">Open full logbook</Link></div>{currentPlacement && currentSummary ? <table><thead><tr><th>Placement</th><th>Entries</th><th>Approved weeks</th><th>Hours</th><th>Status</th></tr></thead><tbody><tr><td>{currentPlacement.internshipTitle || 'Field placement'}</td><td>{currentSummary.totalEntries}</td><td>{approvedWeeks}{expectedWeeks ? ` / ${expectedWeeks}` : ''}</td><td>{currentSummary.totalHours}</td><td><Tag tone={currentEntries.some((entry) => entry.status === 'returned') ? 'accent' : 'success'}>{currentEntries.some((entry) => entry.status === 'returned') ? 'Action needed' : 'Live record'}</Tag></td></tr></tbody></table> : <EmptyState title="No placement logbook yet">Accepted applications and assigned placements will appear here.</EmptyState>}</div>
       <section className="section"><div className="section-heading"><div><span className="k">Open now</span><h2>Suggested <em>placements</em></h2></div><Link className="button button--secondary button--small" to="/internships">Browse all</Link></div>{suggestionError && <p className="form-alert">Open opportunities could not be loaded: {suggestionError}</p>}{opportunityPanelState === 'loading' && <p className="form-hint">Checking current published openings…</p>}{opportunityPanelState === 'ready' && <div className="rows">{recommended.map(({ listing, reason }) => <Link className="row" key={listing.id} to={`/internships/${listing.id}`}><span className="mono">{(listing.title || listing.role).slice(0, 2).toUpperCase()}</span><span><h3>{listing.title || listing.role}</h3><small>{listing.host} · {listing.town}, {listing.region}</small></span><span className="muted">{reason}.</span><Tag tone="success">{listing.slots} open</Tag></Link>)}</div>}{opportunityPanelState === 'empty' && <Card><EmptyState title="No open suggestions right now">Browse all published placements or check again later.</EmptyState></Card>}</section>
       <section className="section"><div className="section-heading"><div><h2>Your applications</h2><p className="muted small">Only applications belonging to your account are shown.</p></div></div><Card>{applications.length ? <div className="ov"><table><thead><tr><th>Opportunity</th><th>Submitted</th><th>Status</th><th>Action</th></tr></thead><tbody>{applications.map((item) => <tr key={item.id}><td><strong>{item.internshipTitle || item.id}</strong><br /><span className="muted small">{item.host || 'Host not recorded'}</span></td><td>{formatDate(item.createdAt)}</td><td><Tag>{(item.status ?? 'unknown').replace(/([A-Z])/g, ' $1')}</Tag></td><td>{item.status === 'applied' ? <Button size="small" variant="danger" disabled={pendingWithdrawId === item.id} onClick={() => void withdrawApplication(item)}>{pendingWithdrawId === item.id ? 'Withdrawing…' : 'Withdraw'}</Button> : '—'}</td></tr>)}</tbody></table></div> : <EmptyState title="No applications yet">Browse published internships when you are ready to apply.</EmptyState>}</Card></section>

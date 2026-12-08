@@ -4,47 +4,66 @@ import { Button, Card, EmptyState, MetricCard, PageHeading, ProgressBar, Tag, us
 import { callApi } from '../lib/api';
 import { useAuth } from '../lib/AuthContext';
 
-type Listing = { id: string; title: string; host: string; role: string; town: string; region: string; district: string; discipline: string; institution: string; slots: number; applicationDeadline?: string | null; durationWeeks?: number | null; stipend?: string; support?: string; featured?: boolean; publishedAt?: string | null; description?: string; requirements?: string; applicationInstructions?: string };
-type DashboardApplication = { id: string; internshipId: string; status: string };
+type Listing = { id: string; title: string; host: string; role: string; town: string; region: string; district: string; discipline: string; institution: string; slots: number; applicationDeadline?: string | null; durationWeeks?: number | null; stipend?: string; support?: string; featured?: boolean; publishedAt?: string | null; description?: string; requirements?: string; applicationInstructions?: string; supervisorName?: string; coordinatorVisitWeek?: string; coordinatorVisitPurpose?: string };
+type DashboardApplication = { id: string; internshipId: string; status: string; internshipTitle?: string; host?: string };
+type PreviewState = 'live' | 'signedOut' | 'student' | 'applied' | 'host' | 'full';
 const dateLabel = (value?: string | null) => value ? new Intl.DateTimeFormat('en-UG', { dateStyle: 'full' }).format(new Date(value)) : 'Not listed';
 const monthKey = (value?: string | null) => value ? new Date(value).toISOString().slice(0, 7) : '';
 
 export function PlacementDetailPage() {
-  const { id = '' } = useParams(); const { user, profile } = useAuth(); const toast = useToast(); const [record, setRecord] = useState<Listing | null>(null); const [error, setError] = useState(''); const [applyError, setApplyError] = useState(''); const [busy, setBusy] = useState(false); const [application, setApplication] = useState<DashboardApplication | null>(null); const [applicationCheck, setApplicationCheck] = useState<'idle' | 'checking' | 'ready' | 'error'>('idle');
+  const { id = '' } = useParams();
+  const { user, profile } = useAuth();
+  const toast = useToast();
+  const [record, setRecord] = useState<Listing | null>(null);
+  const [error, setError] = useState('');
+  const [applyError, setApplyError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [withdrawBusy, setWithdrawBusy] = useState(false);
+  const [application, setApplication] = useState<DashboardApplication | null>(null);
+  const [applicationCheck, setApplicationCheck] = useState<'idle' | 'checking' | 'ready' | 'error'>('idle');
+  const [previewState, setPreviewState] = useState<PreviewState>('live');
+
   useEffect(() => { let active = true; setRecord(null); setError(''); void callApi<{ record: Listing }>('getPublicInternshipDetail', { id }).then((result) => { if (active) setRecord(result.record); }).catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : 'Placement details could not be loaded.'); }); return () => { active = false; }; }, [id]);
   useEffect(() => {
     let active = true;
     if (!record || !user || profile?.role !== 'student' || profile.status !== 'active') { setApplication(null); setApplicationCheck('idle'); return () => { active = false; }; }
     setApplicationCheck('checking');
-    void callApi<{ applications: DashboardApplication[] }>('getMyDashboard').then((result) => {
-      if (!active) return;
-      setApplication(result.applications.find((item) => item.internshipId === record.id) ?? null);
-      setApplicationCheck('ready');
-    }).catch(() => { if (active) setApplicationCheck('error'); });
+    void callApi<{ applications: DashboardApplication[] }>('getMyDashboard').then((result) => { if (!active) return; setApplication(result.applications.find((item) => item.internshipId === record.id) ?? null); setApplicationCheck('ready'); }).catch(() => { if (active) setApplicationCheck('error'); });
     return () => { active = false; };
   }, [record?.id, user?.id, profile?.role, profile?.status]);
   async function apply() {
     if (!record || !user || profile?.role !== 'student' || profile.status !== 'active' || applicationCheck === 'checking') return;
     setBusy(true); setApplyError('');
-    try {
-      const result = await callApi<{ id: string }>('submitApplication', { internshipId: record.id });
-      setApplication({ id: result.id, internshipId: record.id, status: 'applied' });
-      setApplicationCheck('ready');
-      toast('Application submitted. You can follow its progress from your dashboard.');
-    } catch (cause) {
-      const message = cause instanceof Error ? cause.message : 'Application could not be submitted.';
-      if (/already applied/i.test(message)) {
-        setApplication({ id: `${user.id}_${record.id}`, internshipId: record.id, status: 'applied' });
-        setApplicationCheck('ready');
-      } else setApplyError(message);
-    } finally { setBusy(false); }
+    try { const result = await callApi<{ id: string }>('submitApplication', { internshipId: record.id }); setApplication({ id: result.id, internshipId: record.id, status: 'applied', internshipTitle: record.title || record.role, host: record.host }); setApplicationCheck('ready'); toast('Application submitted. You can follow its progress from your dashboard.'); }
+    catch (cause) { const message = cause instanceof Error ? cause.message : 'Application could not be submitted.'; if (/already applied/i.test(message)) { setApplication({ id: `${user.id}_${record.id}`, internshipId: record.id, status: 'applied' }); setApplicationCheck('ready'); } else setApplyError(message); }
+    finally { setBusy(false); }
+  }
+  async function withdraw() {
+    if (!application || application.status !== 'applied' || !window.confirm('Withdraw this application? This is only allowed before review begins.')) return;
+    setWithdrawBusy(true); setApplyError('');
+    try { await callApi('withdrawApplication', { applicationId: application.id }); setApplication({ ...application, status: 'withdrawn' }); toast('Application withdrawn.'); }
+    catch (cause) { setApplyError(cause instanceof Error ? cause.message : 'The application could not be withdrawn.'); }
+    finally { setWithdrawBusy(false); }
   }
   if (error) return <Card className="notice-card"><PageHeading eyebrow="Placement" title="Placement unavailable" description={error} /><Link className="button button--secondary" to="/internships">Back to internships</Link></Card>;
   if (!record) return <p className="form-hint" role="status">Loading placement details…</p>;
-  const canApply = Boolean(user && profile?.role === 'student' && profile.status === 'active');
+
+  const actualStudent = Boolean(user && profile?.role === 'student' && profile.status === 'active');
+  const isPreview = previewState !== 'live';
+  const previewApplied = previewState === 'applied';
+  const previewFull = previewState === 'full';
+  const isApplied = Boolean(application && application.status !== 'withdrawn') || previewApplied;
   const appliedStatus = application?.status ? application.status.replace(/([A-Z])/g, ' $1') : 'applied';
-  const isApplied = Boolean(application);
-  return <div className="reference-placement"><p><Link className="muted" to="/internships">← All internships</Link></p><div className="split"><div><div className="cluster"><Tag tone="success">Verified host</Tag><Tag>{record.discipline || record.role}</Tag><Tag>{record.region}</Tag></div><h1 style={{ marginTop: 18 }}>{record.title || record.role}</h1><p className="placement-host">{record.host} · {record.district || record.town}</p><div className="facts"><div><b>Duration</b>{record.durationWeeks ? `${record.durationWeeks} weeks` : 'Not listed'}</div><div><b>Support</b>{record.stipend || record.support || 'Not listed'}</div><div><b>Deadline</b>{dateLabel(record.applicationDeadline)}</div><div><b>Places left</b>{record.slots > 0 ? record.slots : 'Full'}</div></div><section className="detail-block reference-copy"><h2>About this placement</h2><p>{record.description || 'Review the placement details and confirm that the opportunity fits your programme and availability.'}</p></section><section className="detail-block reference-copy"><h2>Requirements</h2><p>{record.requirements || 'Review the discipline and host expectations with your institution before applying.'}</p></section><section className="detail-block reference-copy"><h2>How to apply</h2><p>{record.applicationInstructions || 'Sign in with your student account, confirm that the placement suits your programme, and submit your application.'}</p></section><section className="detail-block reference-copy"><h2>Institution</h2><p>{record.institution || 'Institution not listed'} · This listing is published through the administrator-approved placement workflow.</p></section></div><aside className="card apply reference-apply"><p className="k">{isApplied ? 'Your application' : 'Ready to take the next step?'}</p><h2 style={{ marginTop: 12 }}>{isApplied ? 'Application submitted' : 'Apply for this placement'}</h2><p className="muted" style={{ margin: '12px 0 20px' }}>{isApplied ? <>Your application is <Tag tone="success">{appliedStatus}</Tag>. Track updates from your dashboard.</> : !user ? 'Sign in with a student account to submit an application.' : !canApply ? 'Only active student accounts can apply to published placements.' : applicationCheck === 'checking' ? 'Checking whether you have already applied…' : record.slots < 1 ? 'This placement currently has no available slots.' : 'Your application will be linked to your private account and can be followed from the dashboard.'}</p>{applyError && <p className="form-alert" role="alert">{applyError}</p>}<Button variant="primary" style={{ width: '100%' }} disabled={!canApply || record.slots < 1 || busy || applicationCheck === 'checking' || isApplied} onClick={() => void apply()}>{busy ? 'Submitting…' : isApplied ? 'Already applied' : applicationCheck === 'checking' ? 'Checking your application…' : !user ? 'Sign in to apply' : !canApply ? 'Student account required' : record.slots < 1 ? 'No slots available' : 'Apply now →'}</Button>{isApplied && <Link className="button button--secondary" style={{ width: '100%', marginTop: 10 }} to="/dashboard">View dashboard</Link>}{!user && <Link className="button button--secondary" style={{ width: '100%', marginTop: 10 }} to="/login">Open sign in</Link>}{applicationCheck === 'error' && canApply && !isApplied && <p className="form-hint" role="status">We couldn’t check your application history; you can still try to apply. Existing applications will be detected by the server.</p>}<Link className="button button--quiet" style={{ width: '100%', marginTop: 10 }} to="/internships">Browse other placements</Link></aside></div></div>;
+  const canApply = actualStudent && !isPreview;
+  const previewMessage = previewState === 'signedOut' ? 'Previewing the signed-out state. This does not change your account.' : previewState === 'student' ? 'Previewing the student state. Sign in is still required to submit an application.' : previewState === 'host' ? 'Previewing the host state. Only active student accounts can apply.' : previewFull ? 'Previewing a full placement. No application can be submitted.' : '';
+  const actionDisabled = isPreview ? true : !canApply || record.slots < 1 || busy || applicationCheck === 'checking' || isApplied;
+  const actionLabel = isPreview ? (previewFull ? 'No slots available' : previewApplied ? 'Applied' : 'Preview only') : busy ? 'Submitting…' : application?.status === 'withdrawn' ? 'Apply again' : isApplied ? 'Already applied' : applicationCheck === 'checking' ? 'Checking your application…' : !user ? 'Sign in to apply' : !actualStudent ? 'Student account required' : record.slots < 1 ? 'No slots available' : 'Apply now →';
+  return <div className="reference-placement">
+    <p><Link className="muted" to="/internships">← All internships</Link></p>
+    <div className="placement-preview-bar"><label>Preview as<select aria-label="Preview placement state" value={previewState} onChange={(event) => setPreviewState(event.target.value as PreviewState)}><option value="live">Live state</option><option value="signedOut">Signed out</option><option value="student">Student</option><option value="applied">Applied</option><option value="host">Host</option><option value="full">Placement full</option></select></label><span className="form-hint">Design preview only. It never changes authentication or account data.</span></div>
+    <div className="split"><div><div className="cluster"><Tag tone="success">Verified host</Tag><Tag>{record.discipline || record.role}</Tag><Tag>{record.region}</Tag></div><h1 style={{ marginTop: 18 }}>{record.title || record.role}</h1><p className="placement-host">{record.host} · {record.district || record.town}</p><div className="facts"><div><b>Duration</b>{record.durationWeeks ? `${record.durationWeeks} weeks` : 'Not listed'}</div><div><b>Support</b>{record.stipend || record.support || 'Not listed'}</div><div><b>Deadline</b>{dateLabel(record.applicationDeadline)}</div><div><b>Places left</b>{previewFull ? 'Full' : record.slots > 0 ? record.slots : 'Full'}</div></div><section className="detail-block reference-copy"><h2>Who supervises you</h2><p>{record.supervisorName || 'A named host supervisor will be confirmed before your placement starts.'}</p></section><section className="detail-block reference-copy"><h2>Coordinator visit plan</h2><p>{record.coordinatorVisitWeek ? `${record.coordinatorVisitWeek}${record.coordinatorVisitPurpose ? ` · ${record.coordinatorVisitPurpose}` : ''}` : 'Your university coordinator will confirm a progress visit with you and the host after placement approval.'}</p></section><section className="detail-block reference-copy"><h2>About this placement</h2><p>{record.description || 'Review the placement details and confirm that the opportunity fits your programme and availability.'}</p></section><section className="detail-block reference-copy"><h2>Requirements</h2><p>{record.requirements || 'Review the discipline and host expectations with your institution before applying.'}</p></section><section className="detail-block reference-copy"><h2>How to apply</h2><p>{record.applicationInstructions || 'Sign in with your student account, confirm that the placement suits your programme, and submit your application.'}</p></section><section className="detail-block reference-copy"><h2>Institution</h2><p>{record.institution || 'Institution not listed'} · This listing is published through the administrator-approved placement workflow.</p></section></div>
+      <aside className="card apply reference-apply"><p className="k">{isApplied ? 'Your application' : 'Ready to take the next step?'}</p><h2 style={{ marginTop: 12 }}>{isApplied ? 'Application submitted' : 'Apply for this placement'}</h2><p className="muted" style={{ margin: '12px 0 20px' }}>{previewMessage || (isApplied ? <>Your application is <Tag tone="success">{appliedStatus}</Tag>. Track updates from your dashboard.</> : !user ? 'Sign in with a student account to submit an application.' : !actualStudent ? 'Only active student accounts can apply to published placements.' : applicationCheck === 'checking' ? 'Checking whether you have already applied…' : record.slots < 1 ? 'This placement currently has no available slots.' : 'Your application will be linked to your private account and can be followed from the dashboard.')}</p>{applyError && <p className="form-alert" role="alert">{applyError}</p>}<Button variant="primary" style={{ width: '100%' }} disabled={actionDisabled} onClick={() => void apply()}>{actionLabel}</Button>{application?.status === 'applied' && !isPreview && <Button variant="danger" style={{ width: '100%', marginTop: 10 }} disabled={withdrawBusy} onClick={() => void withdraw()}>{withdrawBusy ? 'Withdrawing…' : 'Withdraw application'}</Button>}{isApplied && <Link className="button button--secondary" style={{ width: '100%', marginTop: 10 }} to="/dashboard">View dashboard</Link>}{!user && !isPreview && <Link className="button button--secondary" style={{ width: '100%', marginTop: 10 }} to="/login">Open sign in</Link>}{applicationCheck === 'error' && actualStudent && !isApplied && !isPreview && <p className="form-hint" role="status">We couldn’t check your application history; you can still try to apply. Existing applications will be detected by the server.</p>}<Link className="button button--quiet" style={{ width: '100%', marginTop: 10 }} to="/internships">Browse other placements</Link></aside>
+    </div></div>;
 }
 
 export function DeadlineCalendarPage() {

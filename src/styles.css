@@ -630,11 +630,17 @@ td { padding:14px 12px; border-bottom:1px solid var(--line); }
 .trust-points h3 { color:var(--yellow); font-size:1.15rem; }
 .trust-points p { margin-top:4px; font-size:.78rem; }
 .trust-band > .button { align-self:end; justify-self:end; white-space:nowrap; }
+.placement-preview-bar { display:flex; align-items:end; justify-content:space-between; gap:18px; margin:18px 0 26px; padding:12px 14px; border:1px dashed var(--line); border-radius:14px; background:var(--surface-alt); }
+.placement-preview-bar label { display:grid; gap:5px; min-width:180px; }
+.placement-preview-bar select { min-height:40px; }
+.inline-weekly-entry { display:grid; gap:12px; }
+.inline-weekly-entry textarea { width:100%; resize:vertical; }
 @media (max-width:900px) {
   .trust-band { grid-template-columns:1fr; }
   .trust-band > .button { justify-self:start; }
 }
 @media (max-width:760px) {
+  .placement-preview-bar { align-items:stretch; flex-direction:column; }
   .primary-nav.primary-nav--open { display:grid; grid-template-columns:1fr 1fr; }
   .nav-menu__panel { position:static; min-width:0; margin:2px 0 6px; box-shadow:none; }
   .nav-menu__trigger { justify-content:space-between; }
