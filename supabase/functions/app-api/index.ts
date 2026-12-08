@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { assertProfileCanLink, chooseFirestoreProfile, isProtectedAdminEmail, isProtectedAdminProfile, ProfileLinkError, requireConfirmedIdentity, type ConfirmedIdentity, type ProfileCandidate } from '../_shared/authLogic.ts';
-import { createAppApiHandler, serializeForHttp } from '../_shared/http.ts';
+import { createAppApiHandler, describeUnexpectedError, serializeForHttp } from '../_shared/http.ts';
 import { LegacyProfileScanLimitError, scanLegacyProfilesForEmail as scanLegacyProfilePages } from '../_shared/legacy-profile-scan.ts';
 import { RegistrationValidationError, registrationRoles, ugandaRegions, validateRegistrationMetadata as validateRegistrationMetadataPure } from '../_shared/registrationValidation.ts';
 import { canDownloadLogbookAttachment, canEditLogbookEntry, canReadNotification, canSaveRequestDerivedListingStatus, canSignLogbookEntry, canTransitionPlacementRequest, canWithdrawApplication, getRegistrationReviewTransition, isStudentLogbookEntryOwner, validateLogbookEntry, validatePlacementRequest, WorkflowValidationError } from '../_shared/workflowLogic.ts';
@@ -2567,7 +2567,7 @@ const handleRequest = createAppApiHandler<VerifiedActor>({
     if (!handler) throw new HttpsError('invalid-argument', 'This application API action is not available.');
     return handler.run(createInternalRequest(actor, payload));
   },
-  logUnexpectedError: () => console.error('Application API request failed.'),
+  logUnexpectedError: (cause) => console.error('Application API request failed.', describeUnexpectedError(cause)),
 });
 
 Deno.serve(handleRequest);

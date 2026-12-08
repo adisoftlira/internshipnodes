@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertStringIncludes } from 'jsr:@std/assert@1';
-import { createAppApiHandler, serializeForHttp } from '../supabase/functions/_shared/http.ts';
+import { createAppApiHandler, describeUnexpectedError, serializeForHttp } from '../supabase/functions/_shared/http.ts';
 import { publicActions as productionPublicActions } from '../supabase/functions/_shared/publicActions.ts';
 
 const origin = 'https://internshipnodes.example';
@@ -186,6 +186,17 @@ Deno.test('unknown errors fail closed as a generic 500 without leaking internal 
   const body = await response.json();
   assertEquals(body.error, 'The application request could not be completed.');
   assert(!JSON.stringify(body).includes('private service account detail'));
+});
+
+Deno.test('unexpected error diagnostics redact identifiers and tokens while retaining safe backend classification', () => {
+  const described = describeUnexpectedError(Object.assign(new Error('Firestore denied user@example.com at 12345678-1234-1234-1234-123456789abc with Bearer secret-token'), {
+    name: 'FirestoreRestError', code: 'PERMISSION_DENIED', status: 403, statusText: 'Forbidden',
+  }));
+  assertEquals(described.name, 'FirestoreRestError');
+  assertEquals(described.code, 'PERMISSION_DENIED');
+  assertEquals(described.status, '403');
+  assertEquals(described.statusText, 'Forbidden');
+  assertEquals(described.message, 'Firestore denied <redacted-email> at <redacted-id> with <redacted-token>');
 });
 
 Deno.test('standalone serializer safely normalizes Firestore timestamp-like values and BigInt', () => {

@@ -8,6 +8,23 @@ export type ApiHttpDependencies<TActor> = {
   logUnexpectedError?: (cause: unknown) => void;
 };
 
+export function describeUnexpectedError(cause: unknown): Record<string, string> {
+  const error = cause as Partial<Error> & { code?: unknown; status?: unknown; statusText?: unknown };
+  const rawMessage = typeof error.message === 'string' ? error.message : 'Unknown application error.';
+  const message = rawMessage
+    .replace(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g, '<redacted-email>')
+    .replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, '<redacted-id>')
+    .replace(/(?:Bearer\s+|access[_ -]?token[=: ]+)\S+/gi, '<redacted-token>')
+    .slice(0, 240);
+  return {
+    name: typeof error.name === 'string' ? error.name.slice(0, 80) : 'Error',
+    code: typeof error.code === 'string' ? error.code.slice(0, 80) : '',
+    status: typeof error.status === 'number' ? String(error.status) : '',
+    statusText: typeof error.statusText === 'string' ? error.statusText.slice(0, 80) : '',
+    message,
+  };
+}
+
 type CodedError = Error & { code?: string };
 
 export function serializeForHttp(value: unknown): unknown {
