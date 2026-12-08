@@ -645,6 +645,11 @@ td { padding:14px 12px; border-bottom:1px solid var(--line); }
 }
 @media (max-width:760px) {
   .placement-preview-bar { align-items:stretch; flex-direction:column; }
+  .header-inner { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px 12px; padding-top:10px; padding-bottom:10px; }
+  .brand { grid-column:1; min-width:0; }
+  .mobile-menu-button { grid-column:2; grid-row:1; justify-self:end; }
+  .header-actions { grid-column:1 / -1; grid-row:2; width:100%; margin-left:0; justify-content:stretch; }
+  .header-actions .header-signin { flex:1 1 0; }
   .primary-nav.primary-nav--open { display:grid; grid-template-columns:1fr 1fr; }
   .nav-menu__panel { position:static; min-width:0; margin:2px 0 6px; box-shadow:none; }
   .nav-menu__trigger { justify-content:space-between; }
