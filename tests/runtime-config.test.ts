@@ -27,6 +27,11 @@ Deno.test('valid runtime configuration preserves required values without contact
   assertEquals([...config.allowedOrigins], ['https://app.example', 'http://localhost:5173']);
 });
 
+Deno.test('default production CORS origins exclude local development origins', () => {
+  const config = loadAppApiRuntimeConfig(env({ APP_ALLOWED_ORIGINS: '' }));
+  assertEquals([...config.allowedOrigins], ['https://aditernship.web.app', 'https://aditernship.firebaseapp.com']);
+});
+
 Deno.test('missing required runtime values fail with a sanitized configuration error', () => {
   for (const name of ['FIREBASE_SERVICE_ACCOUNT_JSON', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'] as const) {
     assertThrows(() => loadAppApiRuntimeConfig(env({ [name]: '' })), RuntimeConfigurationError);

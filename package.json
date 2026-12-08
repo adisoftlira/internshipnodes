@@ -13,7 +13,8 @@
     "preview": "vite preview --host 0.0.0.0",
     "typecheck": "tsc --noEmit",
     "test:rules": "firebase emulators:exec --project demo-internshipnodes --only firestore \"node --test tests/firestore-rules.test.mjs\"",
-    "test:auth": "pnpm --filter internshipnodes-functions build && node --test tests/auth.test.mjs"
+    "test:auth": "pnpm --filter internshipnodes-functions build && node --test tests/auth.test.mjs",
+    "test:security-bundle": "node --test tests/frontend-security.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",

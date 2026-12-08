@@ -9,14 +9,14 @@ import { canAccessSupportConversation, canSendSupportReply, canTransitionContent
 import { canAccessCoordinatorWorkspace, canReadCoordinatorInstitutionRow, matchesCoordinatorPlacement, normalizeCoordinatorPageSize, selectCoordinatorPage } from '../_shared/coordinatorLogic.ts';
 import { isSitePageKey, SitePageValidationError, sitePageKeys, validateSitePagePayload } from '../_shared/siteContentLogic.ts';
 import { SiteSettingsValidationError, toPublicSiteSettings, validateSiteSettings, type SiteSettingsData } from '../_shared/siteSettings.ts';
-import { loadAppApiRuntimeConfig, RuntimeConfigurationError } from '../_shared/runtimeConfig.ts';
+import { DEFAULT_APP_ALLOWED_ORIGINS, loadAppApiRuntimeConfig, RuntimeConfigurationError } from '../_shared/runtimeConfig.ts';
 import { publicActions } from '../_shared/publicActions.ts';
 
 let projectId = 'aditermship';
 let serviceAccountJson = '';
 let supabaseUrl = '';
 let supabaseServiceRoleKey = '';
-let allowedOrigins = new Set((Deno.env.get('APP_ALLOWED_ORIGINS') || 'http://localhost:5173,https://aditernship.web.app,https://aditernship.firebaseapp.com').split(',').map((item) => item.trim()).filter(Boolean));
+let allowedOrigins = new Set<string>(DEFAULT_APP_ALLOWED_ORIGINS);
 let db!: FirestoreRest;
 let initializationError: RuntimeConfigurationError | undefined;
 try {

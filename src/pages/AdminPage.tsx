@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { Button, Card, EmptyState, MetricCard, PageHeading, Tag, useToast } from '../components/ui';
 import { useAuth, type AccountRole } from '../lib/AuthContext';
 import { callApi as callAdminApi } from '../lib/api';
-import { isProtectedAdminIdentity } from '../lib/protectedAdmins';
 import { AdminWorkflowQueues } from './AdminWorkflowQueues';
 import { AdminSitePagesPanel } from './AdminSitePagesPanel';
 import { defaultSiteSettings, mergeSiteSettings, type SiteSocialLink, type SocialPlatform } from '../lib/siteSettings';
@@ -77,7 +76,10 @@ function actionError(error: unknown) {
   return message;
 }
 function currentUserLabel(row: Row) { return asString(row.displayName) || asString(row.email) || row.id; }
-function isProtectedAdminRow(row: Row) { return isProtectedAdminIdentity({ email: row.email, emailNormalized: row.emailNormalized, protectedAdmin: row.protectedAdmin }); }
+function isProtectedAdminIdentity(value: { protectedAdmin?: unknown }) { return value.protectedAdmin === true; }
+function isProtectedAdminRow(row: Row, accounts: readonly AdminAccount[]) {
+  return row.protectedAdmin === true || accounts.some((account) => account.uid === row.id && account.protectedAdmin === true);
+}
 
 export function AdminPage() {
   const { configured, loading: authLoading, user, profile, error: authError } = useAuth();
@@ -197,7 +199,7 @@ export function AdminPage() {
       <td><strong>{currentUserLabel(row)}</strong><br /><span className="muted small">{asString(row.email, 'No email')}</span></td>
       <td>{row.id}</td>
       <td>
-        {row.role === 'platformAdmin' ? <Tag tone="accent">{isProtectedAdminRow(row) ? 'Protected full admin' : 'Platform admin · role locked'}</Tag> : isProtectedAdminRow(row) ? <Tag tone="accent">Protected identity · grant admin access above</Tag> : (
+        {row.role === 'platformAdmin' ? <Tag tone="accent">{isProtectedAdminRow(row, adminAccounts) ? 'Protected full admin' : 'Platform admin · role locked'}</Tag> : isProtectedAdminRow(row, adminAccounts) ? <Tag tone="accent">Protected identity · grant admin access above</Tag> : (
           <label className="inline-label" htmlFor={`role-${row.id}`}>
             <span className="sr-only">Role for {currentUserLabel(row)}</span>
             <select id={`role-${row.id}`} value={asString(row.role, 'student')} onChange={(event) => {
@@ -209,7 +211,7 @@ export function AdminPage() {
           </label>
         )}
       </td>
-      <td>{row.role === 'platformAdmin' ? 'Operator-managed' : isProtectedAdminRow(row) ? 'Protected · no in-app affiliation changes' : (() => {
+      <td>{row.role === 'platformAdmin' ? 'Operator-managed' : isProtectedAdminRow(row, adminAccounts) ? 'Protected · no in-app affiliation changes' : (() => {
         const organizations = data.organizations.filter((item) => item.status === 'verified');
         const institutions = data.institutions.filter((item) => item.status === 'verified');
         const organizationId = asString(row.organizationId);
@@ -233,7 +235,7 @@ export function AdminPage() {
         }}><option value="">Choose verified affiliation</option>{allowedKinds.includes('organization') && <optgroup label="Host organisations">{organizations.map((item) => <option key={`organization:${item.id}`} value={`organization:${item.id}`}>{asString(item.name)} · {asString(item.town)}</option>)}</optgroup>}{allowedKinds.includes('institution') && <optgroup label="Institutions">{institutions.map((item) => <option key={`institution:${item.id}`} value={`institution:${item.id}`}>{asString(item.name)} · {asString(item.town)}</option>)}</optgroup>}</select></label>;
       })()}</td>
       <td><Tag tone={row.status === 'active' ? 'success' : 'warning'}>{displayStatus(row.status)}</Tag></td>
-      <td>{isProtectedAdminRow(row)
+      <td>{isProtectedAdminRow(row, adminAccounts)
         ? row.status === 'active'
           ? <Tag tone="accent">Protected</Tag>
           : <Button size="small" variant="secondary" onClick={() => {

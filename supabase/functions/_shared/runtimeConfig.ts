@@ -1,5 +1,10 @@
 export type RuntimeEnv = { get(name: string): string | undefined };
 
+export const DEFAULT_APP_ALLOWED_ORIGINS = [
+  'https://aditernship.web.app',
+  'https://aditernship.firebaseapp.com',
+] as const;
+
 export type AppApiRuntimeConfig = {
   projectId: string;
   serviceAccountJson: string;
@@ -69,7 +74,7 @@ export function loadAppApiRuntimeConfig(env: RuntimeEnv): AppApiRuntimeConfig {
   const supabaseServiceRoleKey = requiredText(env.get('SUPABASE_SERVICE_ROLE_KEY')) || parseSupabaseSecretKeys(requiredText(env.get('SUPABASE_SECRET_KEYS')));
   if (!supabaseServiceRoleKey) throw new RuntimeConfigurationError();
 
-  const allowedOrigins = new Set((env.get('APP_ALLOWED_ORIGINS') || 'http://localhost:5173,https://aditernship.web.app,https://aditernship.firebaseapp.com')
+  const allowedOrigins = new Set((env.get('APP_ALLOWED_ORIGINS') || DEFAULT_APP_ALLOWED_ORIGINS.join(','))
     .split(',').map((item) => item.trim()).filter(Boolean));
   return { projectId, serviceAccountJson, supabaseUrl, supabaseServiceRoleKey, allowedOrigins };
 }
