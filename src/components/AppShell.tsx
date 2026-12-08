@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { NavLink, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../lib/AuthContext';
 import { usePublishedSiteSettings } from '../lib/usePublishedSiteSettings';
@@ -90,10 +90,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const [showBrandIntro, setShowBrandIntro] = useState(true);
+  const [routeTransition, setRouteTransition] = useState(false);
   const [signOutError, setSignOutError] = useState('');
   const { user, profile, signOut } = useAuth();
   const { settings } = usePublishedSiteSettings();
   const location = useLocation();
+  const currentRoute = `${location.pathname}${location.search}${location.hash}`;
+  const previousRoute = useRef(currentRoute);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -120,6 +123,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => { setMobileOpen(false); setOpenMenu(null); }, [location.pathname, location.search]);
 
   useEffect(() => {
+    if (previousRoute.current === currentRoute) return;
+    previousRoute.current = currentRoute;
+    setRouteTransition(true);
+    const timer = window.setTimeout(() => setRouteTransition(false), 360);
+    return () => window.clearTimeout(timer);
+  }, [currentRoute]);
+
+  useEffect(() => {
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const timer = window.setTimeout(() => setShowBrandIntro(false), reduced ? 120 : 4600);
     return () => window.clearTimeout(timer);
@@ -143,6 +154,10 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
         <p>Connecting practical learning</p>
       </div>}
+      <div className={`route-transition${routeTransition ? ' route-transition--visible' : ''}`} role="status" aria-live="polite" aria-label={routeTransition ? 'Loading next page' : undefined}>
+        <span className="route-transition__bar" aria-hidden="true" />
+        <span className="route-transition__label">Loading next page…</span>
+      </div>
       <div className="flag-strip" aria-hidden="true" />
       <header className="site-header reference-header">
         <div className="header-inner">

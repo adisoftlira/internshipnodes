@@ -100,6 +100,14 @@ p { margin: 0; }
 .whatsapp-float svg { width: 30px; height: 30px; flex: 0 0 auto; }
 @keyframes whatsapp-gentle-bounce { 0%, 84%, 100% { transform: translateY(0); } 90% { transform: translateY(-7px); } 96% { transform: translateY(-2px); } }
 
+.route-transition { position: fixed; inset: 0 0 auto; z-index: 120; height: 4px; pointer-events: none; opacity: 0; transition: opacity .16s ease; }
+.route-transition--visible { opacity: 1; }
+.route-transition__bar { display: block; width: 38%; height: 100%; background: linear-gradient(90deg, var(--yellow), var(--red), var(--green)); box-shadow: 0 1px 8px color-mix(in srgb, var(--yellow) 55%, transparent); animation: route-transition-slide .72s ease-in-out infinite; }
+.route-transition__label { position: absolute; top: 12px; left: 50%; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow); font-size: .72rem; font-weight: 700; white-space: nowrap; transform: translate(-50%, -6px); opacity: 0; transition: opacity .16s ease, transform .16s ease; }
+.route-transition--visible .route-transition__label { transform: translate(-50%, 0); opacity: 1; }
+@keyframes route-transition-slide { from { transform: translateX(-110%); } to { transform: translateX(290%); } }
+@media (prefers-reduced-motion: reduce) { .route-transition, .route-transition__label { transition: none; } .route-transition__bar { animation: none; } }
+
 .button { display: inline-flex; justify-content: center; align-items: center; gap: 8px; min-height: 43px; padding: 9px 17px; border: 1.5px solid var(--ink); border-radius: 999px; background: transparent; color: var(--ink); font-size: .9rem; font-weight: 700; line-height: 1.1; text-decoration: none; transition: transform .18s ease, background .18s ease, color .18s ease, border-color .18s ease; }
 .button:hover { transform: translateY(-1px); }
 .button:disabled { cursor: not-allowed; opacity: .45; transform: none; }
