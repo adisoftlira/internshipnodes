@@ -37,6 +37,7 @@ const footerRoutes = [
 export function AppShell({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [showBrandIntro, setShowBrandIntro] = useState(true);
   const [signOutError, setSignOutError] = useState('');
   const { user, profile, signOut } = useAuth();
   const { settings } = usePublishedSiteSettings();
@@ -66,6 +67,12 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useEffect(() => { setMobileOpen(false); }, [location.pathname]);
 
+  useEffect(() => {
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const timer = window.setTimeout(() => setShowBrandIntro(false), reduced ? 450 : 2100);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   const toggleTheme = () => setTheme((current) => current === 'dark' ? 'light' : 'dark');
   async function handleSignOut() {
     setSignOutError('');
@@ -74,11 +81,21 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <>
+      {showBrandIntro && <div className="brand-intro" role="status" aria-label="Loading InternshipNodes" aria-live="polite">
+        <div className="brand-intro__assembly" aria-hidden="true">
+          <span className="brand-intro__piece brand-intro__piece--top" />
+          <span className="brand-intro__piece brand-intro__piece--left" />
+          <span className="brand-intro__piece brand-intro__piece--right" />
+          <span className="brand-intro__piece brand-intro__piece--bottom" />
+          <img className="brand-intro__logo" src="/PolishedInternshipNodeMonogramLogo.png" alt="" />
+        </div>
+        <p>Connecting practical learning</p>
+      </div>}
       <div className="flag-strip" aria-hidden="true" />
       <header className="site-header reference-header">
         <div className="header-inner">
           <Link className="brand" to="/" aria-label={`${settings.brandName} home`}>
-            <span className="reference-logo-mark" aria-hidden="true" />
+            <img className="site-logo-image" src="/PolishedInternshipNodeMonogramLogo.png" alt="" />
             <span className="brand-text">{settings.brandName}<small>{settings.brandSubtitle}</small></span>
           </Link>
           <button className="mobile-menu-button" type="button" aria-expanded={mobileOpen} aria-controls="primary-navigation" onClick={() => setMobileOpen((open) => !open)}><span aria-hidden="true">{mobileOpen ? '×' : '☰'}</span><span className="sr-only">{mobileOpen ? 'Close menu' : 'Open menu'}</span></button>
@@ -103,7 +120,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <main className="site-main"><div className="container">{children}</div></main>
       <footer className="site-footer">
         <div className="site-footer__inner">
-          <div className="site-footer__identity"><span className="brand-mark" aria-hidden="true"><i /><i /><i /><i /></span><div><p className="site-footer__brand">Real work. Real record.</p><p className="site-footer__subtitle">{settings.brandName} · {settings.brandSubtitle}</p></div><p className="site-footer__description">Connecting students, institutions and host organisations through structured practical learning.</p></div>
+          <div className="site-footer__identity"><img className="site-footer__logo" src="/PolishedInternshipNodeMonogramLogo.png" alt="" /><div><p className="site-footer__brand">Real work. Real record.</p><p className="site-footer__subtitle">{settings.brandName} · {settings.brandSubtitle}</p></div><p className="site-footer__description">Connecting students, institutions and host organisations through structured practical learning.</p></div>
           <div className="site-footer__column"><p className="site-footer__eyebrow">Explore</p><nav className="site-footer__links" aria-label="Footer navigation">{footerRoutes.map(([href, label]) => <Link key={href} to={href}>{label}</Link>)}{user && <><Link to="/dashboard">Dashboard</Link><Link to="/profile">Profile</Link><Link to="/notifications">Notifications</Link></>}{profile?.role === 'hostSupervisor' && profile.status === 'active' && <Link to="/organization">Host workspace</Link>}{profile?.role === 'universityCoordinator' && profile.status === 'active' && <Link to="/coordinator">Coordinator workspace</Link>}{profile?.role === 'platformAdmin' && profile.status === 'active' && <Link to="/admin">Administration</Link>}</nav></div>
           <div className="site-footer__column site-footer__connect"><p className="site-footer__eyebrow">Stay connected</p><p className="site-footer__description">Follow the InternshipNodes network for new placements, programme updates, and opportunities.</p>{settings.socialLinks.length > 0 ? <nav className="site-footer__social" aria-label="Social media links">{settings.socialLinks.map((item) => <a key={`${item.platform}-${item.url}`} href={item.url} target="_blank" rel="noopener noreferrer" aria-label={item.label} title={item.label}><SocialMark platform={item.platform} /><span>{item.label}</span></a>)}</nav> : <p className="site-footer__empty">Social links will appear here when published by an administrator.</p>}</div>
         </div>

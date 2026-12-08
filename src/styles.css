@@ -609,3 +609,30 @@ td { padding:14px 12px; border-bottom:1px solid var(--line); }
 .reference-auth-page > .page-heading { padding:56px 52px 20px; }
 .reference-auth-page > .card { border:0; border-radius:0; padding:20px 52px 56px; }
 @media (max-width:900px) { .reference-auth-page { grid-template-columns:1fr; margin:0 -16px !important; } .reference-auth-page::before { min-height:0; padding:36px 24px; } .reference-auth-page > * { grid-column:1; } .reference-auth-page > .page-heading { padding:36px 24px 20px; } .reference-auth-page > .card { padding:20px 24px 48px; } }
+
+/* Supplied monogram logo and opening assembly animation. */
+.site-logo-image { width:42px; height:42px; object-fit:contain; display:block; }
+.site-footer__logo { width:70px; height:70px; object-fit:contain; grid-row:span 2; align-self:start; }
+.brand-intro { position:fixed; inset:0; z-index:100; display:grid; place-items:center; align-content:center; gap:22px; background:var(--paper); color:var(--ink); transition:opacity .55s ease, visibility .55s ease; animation:brand-intro-exit .55s 1.55s forwards; }
+.brand-intro p { margin:0; color:var(--mut); font-size:.76rem; font-weight:700; letter-spacing:.14em; text-transform:uppercase; animation:brand-intro-copy .5s 1s both; }
+.brand-intro__assembly { position:relative; width:min(52vw,280px); aspect-ratio:261 / 241; display:grid; place-items:center; }
+.brand-intro__logo { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; opacity:0; filter:drop-shadow(0 18px 24px rgba(15,58,38,.2)); animation:brand-intro-final .65s 1.12s ease-out forwards; }
+.brand-intro__piece { position:absolute; inset:0; z-index:1; background:url('/PolishedInternshipNodeMonogramLogo.png') center / 100% 100% no-repeat; opacity:1; filter:drop-shadow(0 12px 14px rgba(15,58,38,.18)); }
+.brand-intro__piece--top { clip-path:inset(0 0 58% 0); animation:brand-piece-top .9s .08s cubic-bezier(.2,.8,.2,1) forwards; }
+.brand-intro__piece--left { clip-path:inset(18% 54% 0 0); animation:brand-piece-left .9s .2s cubic-bezier(.2,.8,.2,1) forwards; }
+.brand-intro__piece--right { clip-path:inset(17% 0 0 52%); animation:brand-piece-right .9s .3s cubic-bezier(.2,.8,.2,1) forwards; }
+.brand-intro__piece--bottom { clip-path:inset(62% 0 0 0); animation:brand-piece-bottom .9s .15s cubic-bezier(.2,.8,.2,1) forwards; }
+@keyframes brand-piece-top { from { transform:translateY(-75px) rotate(-5deg); opacity:0; } 45% { opacity:1; } to { transform:translateY(0) rotate(0); opacity:0; } }
+@keyframes brand-piece-left { from { transform:translate(-75px,38px) rotate(-8deg); opacity:0; } 45% { opacity:1; } to { transform:translate(0) rotate(0); opacity:0; } }
+@keyframes brand-piece-right { from { transform:translate(78px,-22px) rotate(8deg); opacity:0; } 45% { opacity:1; } to { transform:translate(0) rotate(0); opacity:0; } }
+@keyframes brand-piece-bottom { from { transform:translateY(70px) rotate(4deg); opacity:0; } 45% { opacity:1; } to { transform:translateY(0) rotate(0); opacity:0; } }
+@keyframes brand-intro-final { from { opacity:0; transform:scale(.84); } to { opacity:1; transform:scale(1); } }
+@keyframes brand-intro-copy { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
+@keyframes brand-intro-exit { to { opacity:0; visibility:hidden; pointer-events:none; } }
+@media (max-width:560px) { .site-logo-image { width:36px; height:36px; } .brand-intro__assembly { width:min(70vw,250px); } }
+@media (prefers-reduced-motion:reduce) {
+  .brand-intro { animation:none; opacity:0; visibility:hidden; pointer-events:none; }
+  .brand-intro__piece { display:none; }
+  .brand-intro__logo { opacity:1; animation:none; }
+  .brand-intro p { animation:none; }
+}
