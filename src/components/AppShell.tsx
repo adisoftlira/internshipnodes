@@ -28,6 +28,12 @@ function getInitialTheme(): Theme {
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
+const footerRoutes = [
+  ['/internships', 'Internships'], ['/deadlines', 'Deadlines'], ['/institutions', 'Institutions'], ['/students', 'Student directory'], ['/insights', 'Insights'],
+  ['/events', 'Events'], ['/resources', 'Resources'], ['/skills', 'Skills'], ['/cv', 'CV guidance'], ['/report', 'Report guidance'], ['/logbook', 'Logbook'],
+  ['/about', 'About'], ['/contact', 'Contact'], ['/privacy', 'Privacy'], ['/terms', 'Terms'],
+] as const;
+
 export function AppShell({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -80,7 +86,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             {profile?.role === 'hostSupervisor' && profile.status === 'active' && <NavLink to="/organization" className={({ isActive }) => isActive ? 'nav-link nav-link--active' : 'nav-link'}>Organization</NavLink>}
             {profile?.role === 'universityCoordinator' && profile.status === 'active' && <NavLink to="/coordinator" className={({ isActive }) => isActive ? 'nav-link nav-link--active' : 'nav-link'}>University workspace</NavLink>}
             <NavLink to="/internships" className={({ isActive }) => isActive ? 'nav-link nav-link--active' : 'nav-link'}>Students</NavLink>
-            <NavLink to="/organization" className={({ isActive }) => isActive ? 'nav-link nav-link--active' : 'nav-link'}>Hosts</NavLink>
+            <NavLink to="/signup" className={({ isActive }) => isActive ? 'nav-link nav-link--active' : 'nav-link'}>Hosts</NavLink>
             <NavLink to="/institutions" className={({ isActive }) => isActive ? 'nav-link nav-link--active' : 'nav-link'}>Universities</NavLink>
             <NavLink to="/about" className={({ isActive }) => isActive ? 'nav-link nav-link--active' : 'nav-link'}>About</NavLink>
           </nav>
@@ -98,7 +104,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <footer className="site-footer">
         <div className="site-footer__inner">
           <div className="site-footer__identity"><span className="brand-mark" aria-hidden="true"><i /><i /><i /><i /></span><div><p className="site-footer__brand">Real work. Real record.</p><p className="site-footer__subtitle">{settings.brandName} · {settings.brandSubtitle}</p></div><p className="site-footer__description">Connecting students, institutions and host organisations through structured practical learning.</p></div>
-          <div className="site-footer__column"><p className="site-footer__eyebrow">Explore</p><nav className="site-footer__links" aria-label="Footer navigation">{settings.navigation.slice(0, 6).map((item) => <Link key={item.href} to={item.href}>{item.label}</Link>)}<Link to="/privacy">Privacy</Link><Link to="/terms">Terms</Link></nav></div>
+          <div className="site-footer__column"><p className="site-footer__eyebrow">Explore</p><nav className="site-footer__links" aria-label="Footer navigation">{footerRoutes.map(([href, label]) => <Link key={href} to={href}>{label}</Link>)}{user && <><Link to="/dashboard">Dashboard</Link><Link to="/profile">Profile</Link><Link to="/notifications">Notifications</Link></>}{profile?.role === 'hostSupervisor' && profile.status === 'active' && <Link to="/organization">Host workspace</Link>}{profile?.role === 'universityCoordinator' && profile.status === 'active' && <Link to="/coordinator">Coordinator workspace</Link>}{profile?.role === 'platformAdmin' && profile.status === 'active' && <Link to="/admin">Administration</Link>}</nav></div>
           <div className="site-footer__column site-footer__connect"><p className="site-footer__eyebrow">Stay connected</p><p className="site-footer__description">Follow the InternshipNodes network for new placements, programme updates, and opportunities.</p>{settings.socialLinks.length > 0 ? <nav className="site-footer__social" aria-label="Social media links">{settings.socialLinks.map((item) => <a key={`${item.platform}-${item.url}`} href={item.url} target="_blank" rel="noopener noreferrer" aria-label={item.label} title={item.label}><SocialMark platform={item.platform} /><span>{item.label}</span></a>)}</nav> : <p className="site-footer__empty">Social links will appear here when published by an administrator.</p>}</div>
         </div>
         <div className="site-footer__bottom"><span>{settings.footerCopyright}</span><span>Built for Uganda’s next generation of professionals.</span></div>
