@@ -796,7 +796,15 @@ const getMyAssessments = onCall(async (request) => {
 });
 
 const getPublicInsights = onCall(async (_request) => {
-  const { records } = await getPublicInternshipListings.run(createInternalRequest(null, {}));
+  const [listingResult, userMetrics, placementMetrics, organizationMetrics, institutionMetrics] = await Promise.all([
+    getPublicInternshipListings.run(createInternalRequest(null, {})),
+    scanAdminCollectionCounts('users'),
+    scanAdminCollectionCounts('placements'),
+    scanAdminCollectionCounts('organizations'),
+    scanAdminCollectionCounts('institutions'),
+  ]);
+  const records = listingResult.records;
+  const placedStudents = await countPlacedStudents();
   const by = (key: 'region' | 'district' | 'discipline' | 'institution') => Object.entries(records.reduce<Record<string, number>>((result, item) => { const label = item[key] || 'Not specified'; result[label] = (result[label] ?? 0) + 1; return result; }, {})).map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count);
   const deadlines = records.filter((item) => item.applicationDeadline).sort((a, b) => String(a.applicationDeadline).localeCompare(String(b.applicationDeadline))).slice(0, 12);
   const trendCounts = records.reduce<Record<string, number>>((result, item) => {
@@ -808,7 +816,25 @@ const getPublicInsights = onCall(async (_request) => {
     return result;
   }, {});
   const trends = Object.entries(trendCounts).sort(([left], [right]) => left.localeCompare(right)).slice(-12).map(([label, count]) => ({ label, count }));
-  return { totals: { placements: records.length, slots: records.reduce((sum, item) => sum + item.slots, 0), regions: new Set(records.map((item) => item.region)).size }, byRegion: by('region'), byDistrict: by('district'), byDiscipline: by('discipline'), byInstitution: by('institution'), deadlines, trends };
+  return {
+    totals: {
+      placements: records.length,
+      slots: records.reduce((sum, item) => sum + item.slots, 0),
+      regions: new Set(records.map((item) => item.region)).size,
+      activeUsers: userMetrics.byStatus.active ?? 0,
+      activeStudents: userMetrics.byRoleStatus['student:active'] ?? 0,
+      placedStudents,
+      completedPlacements: placementMetrics.byStatus.completed ?? 0,
+      verifiedOrganizations: organizationMetrics.byStatus.verified ?? 0,
+      verifiedInstitutions: institutionMetrics.byStatus.verified ?? 0,
+    },
+    byRegion: by('region'),
+    byDistrict: by('district'),
+    byDiscipline: by('discipline'),
+    byInstitution: by('institution'),
+    deadlines,
+    trends,
+  };
 });
 
 const subscribeWeeklyPlacementEmail = onCall(async (request) => {
