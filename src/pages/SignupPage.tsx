@@ -265,8 +265,9 @@ export function SignupPage() {
         </aside>
         <main>
           <div className="signup-paths signup-paths--three" role="group" aria-label="Account type">
-            {roles.map((item) => <button key={item.id} type="button" className={`signup-path${role === item.id ? ' signup-path--active' : ''}`} aria-pressed={role === item.id} onClick={() => chooseRole(item.id)}>{item.label}</button>)}
+            {roles.map((item) => <button key={item.id} type="button" className={`signup-path${role === item.id ? ' signup-path--active' : ''}`} aria-pressed={role === item.id} aria-current={role === item.id ? 'page' : undefined} onClick={() => chooseRole(item.id)}>{item.label}</button>)}
           </div>
+          <p key={role} className="signup-path-status" role="status" aria-live="polite"><strong>Current registration path:</strong> {currentRole.label} · {currentRole.description}</p>
           <div className="prog" aria-label={`Registration progress, step ${Math.min(step + 1, 5)} of 5`}>
             {stepLabels.map((label, index) => <span key={label} className={index <= step ? 'on' : ''} />)}
           </div>
