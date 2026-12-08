@@ -1,22 +1,1298 @@
-/**
- * Phase 1 placeholder.
- *
- * The former application API depended on the legacy Firebase database backend.
- * The fresh Supabase PostgreSQL/R2 implementation is intentionally deferred to
- * a later phase. Keep this deployable endpoint so Hosting and Edge deployment
- * workflows remain valid without exposing fake application data.
- */
-const headers = {
-  'content-type': 'application/json; charset=utf-8',
-  'access-control-allow-origin': '*',
-  'access-control-allow-headers': 'authorization, x-client-info, apikey, content-type',
-  'access-control-allow-methods': 'POST, OPTIONS',
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
+
+type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+type Dict = Record<string, unknown>;
+type Actor = { id: string; email: string; profile: Dict; client: SupabaseClient };
+type Context = { requestId: string; actor: Actor | null; service: () => SupabaseClient };
+
+const MAX_BODY_BYTES = 64 * 1024;
+const DEFAULT_ORIGINS = new Set([
+  'https://aditermship.web.app', 'https://aditermship.firebaseapp.com',
+  'http://localhost:5173', 'http://127.0.0.1:5173',
+]);
+const REGIONS = new Set(['Central', 'Eastern', 'Northern', 'Western']);
+const PROFILE_FIELDS: Record<string, string> = {
+  displayName: 'display_name', phone: 'phone', town: 'town', region: 'region', position: 'position', contactEmail: 'contact_email',
+  course: 'course', studyYear: 'study_year', graduationYear: 'graduation_year', skillsAndInterests: 'skills_and_interests',
+  preferredInternshipField: 'preferred_internship_field', preferredInternshipLocation: 'preferred_internship_location', directoryVisible: 'directory_visible',
+  organizationType: 'organization_type', organizationAddress: 'organization_address', organizationDescription: 'organization_description',
+  organizationWebsite: 'organization_website', organizationOfficialPhone: 'organization_official_phone', organizationRegistrationNumber: 'organization_registration_number',
+  institutionType: 'institution_type', institutionAddress: 'institution_address', department: 'department', institutionWebsite: 'institution_website',
+  officialInstitutionalEmail: 'official_institutional_email', accreditationDetails: 'accreditation_details',
+};
+const CONTENT_TABLES: Record<string, { table: string; fields: string[] }> = {
+  events: { table: 'events', fields: ['id', 'title', 'start_at', 'venue', 'category', 'description', 'status'] },
+  resources: { table: 'resources', fields: ['id', 'title', 'body', 'category', 'status'] },
+  faqs: { table: 'faqs', fields: ['id', 'question', 'answer', 'status'] },
+  templates: { table: 'templates', fields: ['id', 'title', 'body', 'category', 'status'] },
+  news: { table: 'news', fields: ['id', 'title', 'body', 'category', 'status'] },
+  testimonials: { table: 'testimonials', fields: ['id', 'quote', 'author', 'organization', 'status'] },
+};
+const ADMIN_COLLECTIONS: Record<string, { table: string; search?: string; status?: string; region?: string }> = {
+  users: { table: 'profiles', search: 'display_name', status: 'status', region: 'region' },
+  organizations: { table: 'organizations', search: 'name', status: 'status', region: 'region' },
+  institutions: { table: 'institutions', search: 'name', status: 'status', region: 'region' },
+  placementRequests: { table: 'placement_requests', search: 'title_or_field', status: 'status', region: 'region' },
+  internships: { table: 'internship_listings', search: 'title', status: 'status', region: 'region' },
+  applications: { table: 'applications', status: 'status' },
+  placements: { table: 'placements', status: 'status' },
+  logbookEntries: { table: 'logbook_entries', search: 'topic', status: 'status' },
+  enquiries: { table: 'enquiries', search: 'name', status: 'status' },
+  auditLogs: { table: 'audit_logs', search: 'action' },
+  contentReports: { table: 'content_reports', search: 'reason', status: 'status' },
+  supportConversations: { table: 'support_conversations', search: 'subject', status: 'status' },
+  hostPlacementChangeRequests: { table: 'placement_change_requests', status: 'status' },
+};
+const SITE_KEYS = new Set(['home', 'about', 'contact', 'terms', 'privacy', 'cv', 'report']);
+const SITE_FIELDS = new Set(['eyebrow', 'title', 'description', 'body', 'announcement', 'checklist', 'chapters', 'chapterGuidance', 'status']);
+const LISTING_CHANGE_FIELDS: Record<string, string> = {
+  title: 'title', role: 'role', discipline: 'discipline', town: 'town', district: 'district', region: 'region',
+  slotsTotal: 'slots_total', slotsAvailable: 'slots_available', slots: 'slots_available', support: 'support', stipend: 'stipend',
+  durationWeeks: 'duration_weeks', applicationDeadline: 'application_deadline', expectedStartDate: 'expected_start_date',
+  expectedEndDate: 'expected_end_date', description: 'description', requirements: 'requirements',
+  applicationInstructions: 'application_instructions', featured: 'featured', supervisorName: 'supervisor_name',
+  coordinatorVisitWeek: 'coordinator_visit_week', coordinatorVisitPurpose: 'coordinator_visit_purpose',
 };
 
-Deno.serve((request) => {
-  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
-  return new Response(JSON.stringify({
-    error: 'Application data services are unavailable during the Phase 1 backend reset.',
-    code: 'BACKEND_RESET_IN_PROGRESS',
-  }), { status: 503, headers });
-});
+class ApiError extends Error {
+  constructor(readonly status: number, readonly code: string, message: string) { super(message); }
+}
+const fail = (status: number, code: string, message: string): never => { throw new ApiError(status, code, message); };
+const object = (value: unknown, label = 'Request body'): Dict => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) fail(400, 'INVALID_INPUT', `${label} must be a JSON object.`);
+  return value as Dict;
+};
+const text = (value: unknown, name: string, max = 2000, required = true): string => {
+  if (value === undefined || value === null || value === '') {
+    if (required) fail(400, 'INVALID_INPUT', `${name} is required.`);
+    return '';
+  }
+  if (typeof value !== 'string') return fail(400, 'INVALID_INPUT', `${name} must be text.`);
+  const result = value.trim();
+  if (required && !result) fail(400, 'INVALID_INPUT', `${name} is required.`);
+  if (result.length > max) fail(400, 'INVALID_INPUT', `${name} is too long.`);
+  return result;
+};
+const uuid = (value: unknown, name: string): string => {
+  const result = text(value, name, 36);
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(result)) fail(400, 'INVALID_INPUT', `${name} is invalid.`);
+  return result;
+};
+const integer = (value: unknown, name: string, min: number, max: number): number => {
+  const number = typeof value === 'number' ? value : Number(value);
+  if (!Number.isInteger(number) || number < min || number > max) fail(400, 'INVALID_INPUT', `${name} must be a whole number between ${min} and ${max}.`);
+  return number;
+};
+const enumValue = (value: unknown, name: string, values: string[]): string => {
+  const result = text(value, name, 80);
+  if (!values.includes(result)) fail(400, 'INVALID_INPUT', `${name} is not supported.`);
+  return result;
+};
+const email = (value: unknown, name = 'Email'): string => {
+  const result = text(value, name, 320).toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(result)) fail(400, 'INVALID_INPUT', `${name} is invalid.`);
+  return result;
+};
+const parseDate = (value: unknown, name: string, optional = true): string | null => {
+  if (value === '' || value === null || value === undefined) {
+    if (!optional) fail(400, 'INVALID_INPUT', `${name} is required.`);
+    return null;
+  }
+  if (typeof value !== 'string' || Number.isNaN(Date.parse(value))) return fail(400, 'INVALID_INPUT', `${name} must be a valid date.`);
+  return value;
+};
+const ok = (data: unknown, status = 200) => new Response(JSON.stringify({ data }), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
+const failResponse = (error: unknown, requestId: string) => {
+  if (error instanceof ApiError) return new Response(JSON.stringify({ error: error.message, code: error.code, requestId }), { status: error.status, headers: { 'content-type': 'application/json; charset=utf-8' } });
+  const db = error as { code?: string; message?: string };
+  if (db?.code === '23505') return new Response(JSON.stringify({ error: 'This record already exists.', code: 'CONFLICT', requestId }), { status: 409, headers: { 'content-type': 'application/json; charset=utf-8' } });
+  if (db?.code === '42501') return new Response(JSON.stringify({ error: 'Your account is not authorized for this operation.', code: 'FORBIDDEN', requestId }), { status: 403, headers: { 'content-type': 'application/json; charset=utf-8' } });
+  if (db?.code === 'P0002') return new Response(JSON.stringify({ error: 'The requested record is unavailable or no longer in a valid state.', code: 'NOT_FOUND', requestId }), { status: 404, headers: { 'content-type': 'application/json; charset=utf-8' } });
+  if (db?.code === '23503' || db?.code === '23514' || db?.code === '23502' || db?.code === '22P02' || db?.code === '22023') return new Response(JSON.stringify({ error: 'The submitted values do not match an available record or valid state.', code: 'INVALID_INPUT', requestId }), { status: 400, headers: { 'content-type': 'application/json; charset=utf-8' } });
+  console.error(JSON.stringify({ requestId, event: 'app_api_error', code: db?.code ?? 'UNEXPECTED' }));
+  return new Response(JSON.stringify({ error: 'The request could not be completed. Please try again.', code: 'INTERNAL_ERROR', requestId }), { status: 500, headers: { 'content-type': 'application/json; charset=utf-8' } });
+};
+
+function env(name: string, required = true): string {
+  const value = Deno.env.get(name)?.trim();
+  if (!value && required) fail(503, 'SERVICE_NOT_CONFIGURED', 'Application services are not configured.');
+  return value ?? '';
+}
+function client(url: string, key: string, token?: string): SupabaseClient {
+  return createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+  });
+}
+function camel(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(camel);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value as Dict).map(([key, item]) => [key.replace(/_([a-z])/g, (_match, letter: string) => letter.toUpperCase()), camel(item)]));
+}
+function asDict(value: unknown): Dict { return value && typeof value === 'object' && !Array.isArray(value) ? value as Dict : {}; }
+function isMainAdmin(actor: Actor): boolean { return actor.profile.protected_admin === true; }
+function activeRole(actor: Actor, ...roles: string[]): void {
+  if (actor.profile.status !== 'active' || (roles.length && !roles.includes(String(actor.profile.role)))) fail(403, 'FORBIDDEN', 'Your account is not authorized for this operation.');
+}
+function admin(actor: Actor): void { activeRole(actor, 'platformAdmin'); }
+function mainAdmin(actor: Actor): void { admin(actor); if (!isMainAdmin(actor)) fail(403, 'MAIN_ADMIN_REQUIRED', 'This operation requires a Main Administrator.'); }
+function listingDto(row: Dict): Dict {
+  const data = asDict(camel(row));
+  return { ...data, host: data.organizationName ?? data.host ?? '', slots: data.slotsAvailable ?? data.slots ?? 0, institution: data.institutionName ?? '' };
+}
+function profileDto(row: Dict): Dict {
+  const p = asDict(camel(row));
+  return {
+    uid: p.id, supabaseUid: p.id, displayName: p.displayName, email: p.email, phone: p.phone, town: p.town, region: p.region,
+    position: p.position, contactEmail: p.contactEmail, organizationId: p.organizationId, institutionId: p.institutionId,
+    organizationName: p.organizationName ?? p.organizationType ?? '', organizationType: p.organizationType,
+    organizationAddress: p.organizationAddress, organizationDescription: p.organizationDescription, organizationWebsite: p.organizationWebsite,
+    organizationOfficialPhone: p.organizationOfficialPhone, organizationRegistrationNumber: p.organizationRegistrationNumber,
+    internsPerCycle: p.internsPerCycle, namedSupervisorsAvailable: p.namedSupervisorsAvailable, placementAreas: p.placementAreas,
+    institutionName: p.institutionName ?? p.institutionType ?? '', institutionType: p.institutionType, institutionAddress: p.institutionAddress,
+    department: p.department, institutionWebsite: p.institutionWebsite, officialInstitutionalEmail: p.officialInstitutionalEmail,
+    accreditationDetails: p.accreditationDetails, facultiesParticipating: p.facultiesParticipating,
+    studentsExpectedOnPlacement: p.studentsExpectedOnPlacement, course: p.course, studyYear: p.studyYear, graduationYear: p.graduationYear,
+    skillsAndInterests: p.skillsAndInterests, preferredInternshipField: p.preferredInternshipField,
+    preferredInternshipLocation: p.preferredInternshipLocation, role: p.role, status: p.status,
+    protectedAdmin: p.protectedAdmin, createdAt: p.createdAt ?? null,
+    termsAccepted: Boolean(p.termsAcceptedAt), privacyAccepted: Boolean(p.privacyAcceptedAt),
+  };
+}
+function paged(rows: Dict[], offset: number, pageSize: number): { records: unknown[]; nextCursor: string | null; pageSize: number } {
+  const next = rows.length === pageSize ? String(offset + pageSize) : null;
+  return { records: rows.map(camel), nextCursor: next, pageSize };
+}
+function offsetFrom(cursor: unknown): number {
+  if (cursor === undefined || cursor === null || cursor === '') return 0;
+  if (typeof cursor !== 'string' || !/^\d{1,8}$/.test(cursor)) fail(400, 'INVALID_INPUT', 'Pagination cursor is invalid.');
+  const offset = Number(cursor);
+  if (offset > 100000) fail(400, 'INVALID_INPUT', 'Pagination cursor is outside the supported range.');
+  return offset;
+}
+function auditData(action: string, targetType: string, targetId: string | null, before: unknown, after: unknown): Dict {
+  return { action, target_type: targetType, target_id: targetId, before_data: before ?? null, after_data: after ?? null };
+}
+async function audit(ctx: Context, action: string, targetType: string, targetId: string | null, before: unknown, after: unknown): Promise<void> {
+  if (!ctx.actor) return;
+  const { error } = await ctx.service().from('audit_logs').insert({ ...auditData(action, targetType, targetId, before, after), actor_id: ctx.actor.id, request_id: ctx.requestId });
+  if (error) throw error;
+}
+async function notify(ctx: Context, recipientId: string, type: string, title: string, message: string, href?: string): Promise<void> {
+  const { error } = await ctx.service().from('notifications').insert({ recipient_id: recipientId, type, title, message, href: href ?? null });
+  if (error) throw error;
+}
+async function getProfile(db: SupabaseClient, id: string): Promise<Dict> {
+  const { data, error } = await db.from('profiles').select('*').eq('id', id).maybeSingle();
+  if (error) throw error;
+  if (!data) fail(403, 'PROFILE_NOT_FOUND', 'This account is not linked to an InternshipNodes profile.');
+  return data as Dict;
+}
+async function getById(db: SupabaseClient, table: string, id: string, selection = '*'): Promise<Dict> {
+  const { data, error } = await db.from(table).select(selection).eq('id', id).maybeSingle();
+  if (error) throw error;
+  if (!data) return fail(404, 'NOT_FOUND', 'The requested record was not found.');
+  return data as unknown as Dict;
+}
+async function authenticatedActor(request: Request, url: string, anonKey: string): Promise<Actor | null> {
+  const auth = request.headers.get('authorization');
+  if (!auth) return null;
+  const match = /^Bearer\s+([^\s]+)$/i.exec(auth);
+  if (!match) return fail(401, 'UNAUTHENTICATED', 'A valid sign-in is required.');
+  const token = match[1];
+  const db = client(url, anonKey, token);
+  const { data, error } = await db.auth.getUser(token);
+  if (error || !data.user) return fail(401, 'UNAUTHENTICATED', 'Your sign-in could not be verified. Please sign in again.');
+  const user = data.user;
+  const profile = await getProfile(db, user.id);
+  return { id: user.id, email: user.email ?? String(profile.email ?? ''), profile, client: db };
+}
+function settingObject(value: unknown, name: string, keys: string[]): Dict {
+  const result = object(value, name);
+  for (const key of Object.keys(result)) if (!keys.includes(key)) fail(400, 'INVALID_INPUT', `${name} contains an unsupported field.`);
+  return result;
+}
+function settingText(value: unknown, name: string, max: number, required = false): string {
+  const result = text(value, name, max, required);
+  if (result && [...result].some((character) => { const code = character.charCodeAt(0); return code < 32 && code !== 9 && code !== 10 && code !== 13; })) fail(400, 'INVALID_INPUT', `${name} contains unsupported characters.`);
+  return result;
+}
+function settingHref(value: unknown, name: string): string {
+  const href = settingText(value, name, 500, true);
+  if (href.startsWith('/') && !href.startsWith('//')) return href;
+  try { const url = new URL(href); if (url.protocol === 'https:' && url.hostname) return href; } catch { /* rejected below */ }
+  return fail(400, 'INVALID_INPUT', `${name} must be an internal path or an HTTPS URL.`);
+}
+function validateSiteSettings(value: unknown): { settings: Dict; status: string } {
+  const input = settingObject(value, 'Site settings', ['status', 'brandName', 'brandSubtitle', 'navigation', 'home', 'resources', 'legal', 'footerCopyright', 'socialLinks', 'whatsappNumber', 'whatsappMessage']);
+  const status = enumValue(input.status ?? 'draft', 'Settings status', ['draft', 'published', 'archived']);
+  const settings: Dict = {
+    brandName: settingText(input.brandName, 'Brand name', 120, true),
+    brandSubtitle: settingText(input.brandSubtitle, 'Brand subtitle', 180),
+    footerCopyright: settingText(input.footerCopyright, 'Footer copyright', 240),
+    whatsappNumber: settingText(input.whatsappNumber ?? '', 'WhatsApp number', 15),
+    whatsappMessage: settingText(input.whatsappMessage, 'WhatsApp message', 500),
+  };
+  if (settings.whatsappNumber && !/^\d{7,15}$/.test(String(settings.whatsappNumber))) fail(400, 'INVALID_INPUT', 'WhatsApp number must contain 7 to 15 digits.');
+  const navKeys = ['label', 'href'];
+  if (!Array.isArray(input.navigation) || input.navigation.length > 30) fail(400, 'INVALID_INPUT', 'Navigation must be a list of at most 30 links.');
+  const navigationItems = input.navigation as unknown[];
+  settings.navigation = navigationItems.map((item: unknown, index: number) => { const link = settingObject(item, `Navigation link ${index + 1}`, navKeys); return { label: settingText(link.label, 'Navigation label', 80, true), href: settingHref(link.href, 'Navigation link') }; });
+  const homeKeys = ['eyebrow','title','description','primaryCtaLabel','primaryCtaHref','secondaryCtaLabel','secondaryCtaHref','tertiaryCtaLabel','tertiaryCtaHref','toolsEyebrow','toolsTitle','toolsDescription','quickLinks','regionsEyebrow','regionsTitle','regionsDescription','regions'];
+  const homeInput = settingObject(input.home, 'Home settings', homeKeys);
+  const home: Dict = {};
+  for (const key of homeKeys.filter((item) => item !== 'quickLinks' && item !== 'regions')) {
+    const href = key.endsWith('Href'); home[key] = href ? settingHref(homeInput[key], key) : settingText(homeInput[key], key, key === 'description' || key === 'toolsDescription' || key === 'regionsDescription' ? 1000 : 240);
+  }
+  if (!Array.isArray(homeInput.quickLinks) || homeInput.quickLinks.length > 30) fail(400, 'INVALID_INPUT', 'Quick links must contain at most 30 records.');
+  const quickLinkItems = homeInput.quickLinks as unknown[];
+  home.quickLinks = quickLinkItems.map((item: unknown, index: number) => { const link = settingObject(item, `Quick link ${index + 1}`, ['label','href','description']); return { label: settingText(link.label, 'Quick link label', 80, true), href: settingHref(link.href, 'Quick link'), description: settingText(link.description, 'Quick link description', 300) }; });
+  const regionsInput = settingObject(homeInput.regions, 'Region descriptions', [...REGIONS]);
+  const regions: Dict = {};
+  for (const name of REGIONS) { const region = settingObject(regionsInput[name], 'Region description', ['towns','description']); regions[name] = { towns: settingText(region.towns, 'Region towns', 300), description: settingText(region.description, 'Region description', 500) }; }
+  home.regions = regions; settings.home = home;
+  const resourceKeys = ['eyebrow','title','description','faqEyebrow','faqTitle','templatesEyebrow','templatesTitle','templatesDescription','directoryEyebrow','directoryTitle','directoryDescription','directoryBadge'];
+  const resourcesInput = settingObject(input.resources, 'Resource settings', resourceKeys); settings.resources = Object.fromEntries(resourceKeys.map((key) => [key, settingText(resourcesInput[key], key, key.endsWith('Description') ? 1000 : 240)]));
+  const legalInput = settingObject(input.legal, 'Legal pages', ['terms','privacy']); const legal: Dict = {};
+  for (const name of ['terms','privacy']) {
+    const page = settingObject(legalInput[name], `${name} page`, ['eyebrow','title','description','sections']);
+    if (!Array.isArray(page.sections) || page.sections.length > 40) fail(400, 'INVALID_INPUT', 'A legal page can contain at most 40 sections.');
+    const sections = page.sections as unknown[];
+    legal[name] = { eyebrow: settingText(page.eyebrow, 'Legal eyebrow', 120), title: settingText(page.title, 'Legal title', 240, true), description: settingText(page.description, 'Legal description', 1000), sections: sections.map((item: unknown, index: number) => { const section = settingObject(item, `Legal section ${index + 1}`, ['heading','body']); return { heading: settingText(section.heading, 'Legal heading', 240, true), body: settingText(section.body, 'Legal text', 5000, true) }; }) };
+  }
+  settings.legal = legal;
+  const platforms = ['facebook','instagram','linkedin','x','youtube','tiktok','whatsapp','whatsappChannel','telegramChannel','telegramContact','website'];
+  if (!Array.isArray(input.socialLinks) || input.socialLinks.length > 8) fail(400, 'INVALID_INPUT', 'Provide at most eight social links.');
+  const socialLinks = input.socialLinks as unknown[];
+  settings.socialLinks = socialLinks.map((item: unknown, index: number) => { const link = settingObject(item, `Social link ${index + 1}`, ['platform','label','url']); return { platform: enumValue(link.platform, 'Social platform', platforms), label: settingText(link.label, 'Social link label', 60, true), url: (() => { const url = settingText(link.url, 'Social URL', 500, true); try { if (new URL(url).protocol === 'https:') return url; } catch { /* rejected below */ } return fail(400, 'INVALID_INPUT', 'Social links must use HTTPS.'); })() }; });
+  if (JSON.stringify(settings).length > 30000) fail(400, 'INVALID_INPUT', 'Site settings are too large.');
+  return { settings, status };
+}
+
+function allowedOrigins(request: Request): Headers {
+  const origin = request.headers.get('origin') ?? '';
+  const config = Deno.env.get('APP_API_ALLOWED_ORIGINS')?.split(',').map((item) => item.trim()).filter(Boolean);
+  const allowed = config?.length ? new Set(config) : DEFAULT_ORIGINS;
+  const headers = new Headers({
+    'content-type': 'application/json; charset=utf-8',
+    'access-control-allow-methods': 'POST, OPTIONS',
+    'access-control-allow-headers': 'authorization, x-client-info, apikey, content-type, x-request-id',
+    'access-control-max-age': '86400',
+    'vary': 'Origin',
+  });
+  if (!origin || allowed.has(origin)) headers.set('access-control-allow-origin', origin || '*');
+  return headers;
+}
+
+async function runAction(action: string, payload: Dict, ctx: Context): Promise<unknown> {
+  const actor = ctx.actor;
+  const db = actor?.client;
+  const service = ctx.service;
+  const active = (...roles: string[]) => { if (!actor) return fail(401, 'UNAUTHENTICATED', 'Sign in to continue.'); activeRole(actor, ...roles); };
+  const mustAdmin = () => { if (!actor) return fail(401, 'UNAUTHENTICATED', 'Sign in to continue.'); admin(actor); };
+
+  switch (action) {
+    case 'whoAmI': {
+      if (!actor) fail(401, 'UNAUTHENTICATED', 'Sign in to continue.');
+      if (actor!.profile.role === 'student' && actor!.profile.status === 'pending') {
+        const { data: authData } = await db!.auth.getUser();
+        if (authData.user?.email_confirmed_at) {
+          const { error } = await service().from('profiles').update({ status: 'active' }).eq('id', actor!.id).eq('role', 'student').eq('status', 'pending');
+          if (error) throw error;
+          actor!.profile = { ...actor!.profile, status: 'active' };
+          await audit(ctx, 'student_profile_activated', 'profile', actor!.id, { status: 'pending' }, { status: 'active' });
+        }
+      }
+      const [org, institution] = await Promise.all([
+        actor!.profile.organization_id ? service().from('organizations').select('name,status').eq('id', actor!.profile.organization_id).maybeSingle() : Promise.resolve({ data: null }),
+        actor!.profile.institution_id ? service().from('institutions').select('name,status').eq('id', actor!.profile.institution_id).maybeSingle() : Promise.resolve({ data: null }),
+      ]);
+      const joined = { ...actor!.profile, organization_name: org.data?.name, institution_name: institution.data?.name };
+      return { user: { id: actor!.id, email: actor!.email }, profile: profileDto(joined) };
+    }
+    case 'updateMyProfile': {
+      active();
+      const values = object(payload.values ?? payload.data ?? payload, 'Profile values');
+      const role = String(actor!.profile.role);
+      const common = new Set(['displayName', 'phone', 'town', 'region', 'contactEmail']);
+      const studentFields = new Set(['course', 'studyYear', 'graduationYear', 'skillsAndInterests', 'preferredInternshipField', 'preferredInternshipLocation', 'directoryVisible']);
+      const hostFields = new Set(['position', 'organizationType', 'organizationAddress', 'organizationDescription', 'organizationWebsite', 'organizationOfficialPhone', 'organizationRegistrationNumber']);
+      const coordinatorFields = new Set(['position', 'institutionType', 'institutionAddress', 'department', 'institutionWebsite', 'officialInstitutionalEmail', 'accreditationDetails']);
+      const allowed = role === 'student' ? new Set([...common, ...studentFields]) : role === 'hostSupervisor' ? new Set([...common, ...hostFields]) : role === 'universityCoordinator' ? new Set([...common, ...coordinatorFields]) : common;
+      const patch: Dict = {};
+      for (const [key, value] of Object.entries(values)) {
+        if (!allowed.has(key)) fail(400, 'INVALID_INPUT', `Profile field ${key} is not editable for this account.`);
+        const column = PROFILE_FIELDS[key]; if (column) patch[column] = value;
+      }
+      const lengths: Record<string, number> = { display_name: 120, phone: 40, town: 100, contact_email: 320, course: 180, study_year: 40, graduation_year: 10, skills_and_interests: 2000, preferred_internship_field: 180, preferred_internship_location: 180, position: 120, organization_type: 80, organization_address: 300, organization_description: 2000, organization_website: 400, organization_official_phone: 40, organization_registration_number: 120, institution_type: 80, institution_address: 300, department: 180, institution_website: 400, official_institutional_email: 320, accreditation_details: 2000 };
+      for (const [column, max] of Object.entries(lengths)) if (Object.hasOwn(patch, column)) patch[column] = text(patch[column], column.replaceAll('_', ' '), max, column === 'display_name') || null;
+      if (Object.hasOwn(patch, 'region') && patch.region && !REGIONS.has(String(patch.region))) fail(400, 'INVALID_INPUT', 'Region is invalid.');
+      for (const column of ['contact_email', 'official_institutional_email']) if (patch[column]) patch[column] = email(patch[column], column.replaceAll('_', ' '));
+      for (const column of ['organization_website', 'institution_website']) if (patch[column] && !/^https:\/\//i.test(String(patch[column]))) fail(400, 'INVALID_INPUT', 'Organisation and institution websites must use HTTPS.');
+      if (Object.hasOwn(patch, 'directory_visible') && (role !== 'student' || typeof patch.directory_visible !== 'boolean')) fail(400, 'INVALID_INPUT', 'Directory visibility must be a student boolean preference.');
+      if (!Object.keys(patch).length) fail(400, 'INVALID_INPUT', 'No editable profile values were provided.');
+      const { data, error } = await db!.from('profiles').update(patch).eq('id', actor!.id).select('*').single();
+      if (error) throw error;
+      return { profile: profileDto(data as Dict) };
+    }
+    case 'getPublicInternshipListings': {
+      const pageSize = Math.min(integer(payload.pageSize ?? 100, 'Page size', 1, 100), 100);
+      const offset = offsetFrom(payload.cursor);
+      let query = client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY')).from('public_internship_listings').select('*').order('published_at', { ascending: false }).range(offset, offset + pageSize - 1);
+      const region = payload.region ? enumValue(payload.region, 'Region', [...REGIONS]) : '';
+      if (region) query = query.eq('region', region);
+      if (payload.q) {
+        const q = text(payload.q, 'Search', 100).replace(/[^\p{L}\p{N}\s-]/gu, ' ').trim();
+        if (q) query = query.or(`title.ilike.%${q}%,role.ilike.%${q}%,town.ilike.%${q}%,organization_name.ilike.%${q}%`);
+      }
+      const { data, error } = await query;
+      if (error) throw error;
+      const records = (data ?? []).map((row) => listingDto(row as Dict));
+      return { records, nextCursor: records.length === pageSize ? String(offset + pageSize) : null, hasMore: records.length === pageSize, pageSize };
+    }
+    case 'getPublicInternshipDetail': {
+      const listingId = uuid(payload.id, 'Listing ID');
+      const pub = client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY'));
+      const { data, error } = await pub.from('public_internship_listings').select('*').eq('id', listingId).maybeSingle();
+      if (error) throw error;
+      if (!data) fail(404, 'NOT_FOUND', 'This placement is not available.');
+      return { record: listingDto(data as Dict) };
+    }
+    case 'getPublicContent': {
+      const collection = text(payload.collection, 'Content type', 30);
+      const entry = CONTENT_TABLES[collection];
+      if (!entry) fail(400, 'INVALID_INPUT', 'Content type is not supported.');
+      const { data, error } = await client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY')).from(entry.table).select(entry.fields.join(',')).eq('status', 'published').order('created_at', { ascending: false }).limit(100);
+      if (error) throw error;
+      return { records: (data ?? []).map(camel) };
+    }
+    case 'getPublicSitePage': {
+      const key = enumValue(payload.key, 'Page', [...SITE_KEYS]);
+      const { data, error } = await client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY')).from('public_site_pages').select('key,eyebrow,title,description,body,sections').eq('key', key).maybeSingle();
+      if (error) throw error;
+      return { page: data ? { ...asDict(camel(data)), ...flattenSiteData((data as Dict).sections) } : null };
+    }
+    case 'getPublicSiteSettings': {
+      const { data, error } = await client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY')).from('site_settings').select('data').eq('status', 'published').limit(1).maybeSingle();
+      if (error) throw error;
+      return { settings: data?.data ?? null };
+    }
+    case 'getPublicInstitutions': {
+      const pub = client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY'));
+      const [{ data, error }, { data: listings, error: listingsError }] = await Promise.all([
+        pub.from('public_institutions').select('id,name,town,region,website,description').order('name').limit(300),
+        pub.from('public_internship_listings').select('institution_id').not('institution_id', 'is', null).limit(2000),
+      ]);
+      if (error) throw error;
+      if (listingsError && listingsError.code !== '42703') throw listingsError;
+      const counts = new Map<string, number>();
+      for (const row of listings ?? []) { const institutionId = (row as Dict).institution_id; if (institutionId) counts.set(String(institutionId), (counts.get(String(institutionId)) ?? 0) + 1); }
+      return { records: (data ?? []).map((row) => ({ ...asDict(camel(row)), placementCount: counts.get(String((row as Dict).id)) ?? 0 })) };
+    }
+    case 'getPublicInsights': {
+      const { data, error } = await client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY')).from('public_internship_listings').select('id,slots_available,region,district,discipline,institution_name,published_at').limit(5000);
+      if (error) throw error;
+      const rows = (data ?? []) as Dict[];
+      const counts = (key: string) => {
+        const map = new Map<string, number>();
+        for (const row of rows) { const label = String(row[key] ?? '').trim(); if (label) map.set(label, (map.get(label) ?? 0) + 1); }
+        return [...map].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+      };
+      const months = new Map<string, number>();
+      for (const row of rows) { const date = new Date(String(row.published_at ?? '')); if (!Number.isNaN(date.getTime())) { const key = date.toISOString().slice(0, 7); months.set(key, (months.get(key) ?? 0) + 1); } }
+      return { totals: { placements: rows.length, slots: rows.reduce((sum, row) => sum + Number(row.slots_available ?? 0), 0), regions: new Set(rows.map((row) => row.region)).size }, byRegion: counts('region'), byDistrict: counts('district'), byDiscipline: counts('discipline'), byInstitution: counts('institution_name'), trends: [...months].sort(([a], [b]) => a.localeCompare(b)).map(([label, count]) => ({ label, count })) };
+    }
+    case 'getPublicStudentDirectory': {
+      const elevated = service();
+      let query = elevated.from('profiles').select('id,display_name,course,town,region,skills_and_interests').eq('role', 'student').eq('status', 'active').eq('directory_visible', true).order('display_name').limit(200);
+      if (payload.region) query = query.eq('region', enumValue(payload.region, 'Region', [...REGIONS]));
+      const q = payload.q ? text(payload.q, 'Search', 100).replace(/[^\p{L}\p{N}\s-]/gu, ' ').trim() : '';
+      if (q) query = query.or(`display_name.ilike.%${q}%,course.ilike.%${q}%,town.ilike.%${q}%,skills_and_interests.ilike.%${q}%`);
+      const { data, error } = await query;
+      if (error) throw error;
+      const records = (data ?? []).map((row) => {
+        const p = row as Dict;
+        const skills = String(p.skills_and_interests ?? '').split(/[;,\n]/).map((part) => part.trim()).filter(Boolean).slice(0, 20);
+        return { id: p.id, name: p.display_name, course: p.course, town: p.town, region: p.region, skills };
+      });
+      return { records };
+    }
+    case 'subscribeWeeklyPlacementEmail': {
+      const address = email(payload.email);
+      const { error } = await service().from('weekly_email_subscriptions').upsert({ email: address, status: 'active', confirmed_at: new Date().toISOString(), unsubscribed_at: null, source: 'website' }, { onConflict: 'email' });
+      if (error) throw error;
+      return { subscribed: true };
+    }
+    case 'submitEnquiry': {
+      const kind = enumValue(payload.kind, 'Enquiry type', ['contact', 'partnership', 'support', 'other']);
+      const record = { kind, name: text(payload.name, 'Name', 160), email: email(payload.email), institution: text(payload.institution, 'Institution', 180, false) || null, town: text(payload.town, 'Town', 100, false) || null, interest: text(payload.interest, 'Interest', 200, false) || null, message: text(payload.message, 'Message', 5000) };
+      const { data, error } = await client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY')).from('enquiries').insert(record).select('id').single();
+      if (error) throw error;
+      return { id: data.id };
+    }
+    case 'submitContentReport': {
+      const targetType = enumValue(payload.targetType, 'Content type', ['internship', 'organization', 'institution', 'content']);
+      const record = { target_type: targetType, target_id: uuid(payload.targetId, 'Content ID'), reason: text(payload.reason, 'Reason', 160), details: text(payload.details, 'Details', 3000, false) || null, reporter_id: actor?.id ?? null, reporter_email: actor ? actor.email : (payload.email ? email(payload.email) : null) };
+      const { data, error } = await client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY'), actor ? requestToken(ctx) : undefined).from('content_reports').insert(record).select('id').single();
+      if (error) throw error;
+      return { id: data.id };
+    }
+    case 'getMyDashboard': {
+      active();
+      const applications = actor!.profile.role === 'student' ? await db!.from('applications').select('id,internship_id,status,submitted_at,reviewed_at,decision_note').eq('student_id', actor!.id).order('submitted_at', { ascending: false }).limit(100) : { data: [], error: null };
+      if (applications.error) throw applications.error;
+      const ids = [...new Set((applications.data ?? []).map((row) => String((row as Dict).internship_id)))];
+      const listings = ids.length ? await db!.from('public_internship_listings').select('*').in('id', ids) : { data: [], error: null };
+      if (listings.error) throw listings.error;
+      const listById = new Map((listings.data ?? []).map((row) => [String((row as Dict).id), listingDto(row as Dict)]));
+      const mappedApplications = (applications.data ?? []).map((row) => {
+        const app = row as Dict; const listing = listById.get(String(app.internship_id));
+        return { id: app.id, internshipId: app.internship_id, status: app.status, submittedAt: app.submitted_at, createdAt: app.submitted_at, reviewedAt: app.reviewed_at, decisionNote: app.decision_note, internshipTitle: listing?.title ?? '', host: listing?.host ?? '' };
+      });
+      let placementQuery = db!.from('placements').select('id,student_id,internship_id,supervisor_id,institution_id,start_date,end_date,status,assigned_at').order('assigned_at', { ascending: false }).limit(100);
+      if (actor!.profile.role === 'student') placementQuery = placementQuery.eq('student_id', actor!.id);
+      else if (actor!.profile.role === 'hostSupervisor') placementQuery = placementQuery.eq('supervisor_id', actor!.id);
+      else if (actor!.profile.role === 'universityCoordinator') placementQuery = placementQuery.eq('institution_id', actor!.profile.institution_id);
+      else placementQuery = placementQuery.limit(0);
+      const [{ data: placementRows, error: placementError }, { data: notifications, error: notificationError }] = await Promise.all([
+        placementQuery,
+        db!.from('notifications').select('id,type,title,message,href,read_at,created_at').eq('recipient_id', actor!.id).order('created_at', { ascending: false }).limit(10),
+      ]);
+      if (placementError) throw placementError; if (notificationError) throw notificationError;
+      const placed = (placementRows ?? []) as Dict[];
+      const placedListingIds = [...new Set(placed.map((row) => String(row.internship_id)))];
+      const { data: placedListings, error: placedListingError } = placedListingIds.length ? await service().from('internship_listings').select('id,title,role,organization_id').in('id', placedListingIds) : { data: [], error: null };
+      if (placedListingError) throw placedListingError;
+      const placedListingMap = new Map((placedListings ?? []).map((row) => [String((row as Dict).id), row as Dict]));
+      const orgIds = [...new Set((placedListings ?? []).map((row) => String((row as Dict).organization_id)).filter(Boolean))];
+      const { data: orgRows, error: orgError } = orgIds.length ? await service().from('organizations').select('id,name').in('id', orgIds) : { data: [], error: null };
+      if (orgError) throw orgError;
+      const orgMap = new Map((orgRows ?? []).map((row) => [String((row as Dict).id), (row as Dict).name]));
+      const mappedPlacements = placed.map((row) => { const listing = placedListingMap.get(String(row.internship_id)) ?? {}; return { id: row.id, studentUid: row.student_id, supervisorUid: row.supervisor_id, institutionId: row.institution_id, internshipId: row.internship_id, internshipTitle: listing.title ?? listing.role ?? '', host: orgMap.get(String(listing.organization_id)) ?? '', status: row.status, startDate: row.start_date, endDate: row.end_date, createdAt: row.assigned_at }; });
+      return { profile: profileDto(actor!.profile), applications: mappedApplications, placements: mappedPlacements, notifications: (notifications ?? []).map((row) => ({ ...asDict(camel(row)), read: Boolean((row as Dict).read_at) })) };
+    }
+    case 'submitApplication': {
+      active('student');
+      const internshipId = uuid(payload.internshipId, 'Placement ID');
+      const { data, error } = await db!.rpc('apply_for_listing', { p_internship_id: internshipId });
+      if (error) throw error;
+      return { id: typeof data === 'string' ? data : asDict(data).id };
+    }
+    case 'withdrawApplication': {
+      active('student');
+      const applicationId = uuid(payload.applicationId, 'Application ID');
+      const { error } = await db!.rpc('withdraw_application', { p_application_id: applicationId });
+      if (error) throw error;
+      return { id: applicationId, status: 'withdrawn' };
+    }
+    case 'getMyLogbookWorkspace': {
+      active();
+      if (!['student', 'hostSupervisor'].includes(String(actor!.profile.role))) return { role: actor!.profile.role, placements: [], entries: [], affiliation: null };
+      let placementsQuery = db!.from('placements').select('*').order('assigned_at', { ascending: false }).limit(100);
+      if (actor!.profile.role === 'student') placementsQuery = placementsQuery.eq('student_id', actor!.id);
+      else placementsQuery = placementsQuery.eq('supervisor_id', actor!.id);
+      const { data: placementsData, error } = await placementsQuery;
+      if (error) throw error;
+      const placements = (placementsData ?? []) as Dict[];
+      const placementIds = placements.map((row) => String(row.id));
+      const [listingResult, studentResult, entriesResult] = await Promise.all([
+        placementIds.length ? db!.from('internship_listings').select('id,title,role').in('id', [...new Set(placements.map((row) => String(row.internship_id)))]) : Promise.resolve({ data: [], error: null }),
+        actor!.profile.role === 'hostSupervisor' && placementIds.length ? service().from('profiles').select('id,display_name,course').in('id', [...new Set(placements.map((row) => String(row.student_id)))]) : Promise.resolve({ data: [], error: null }),
+        placementIds.length ? db!.from('logbook_entries').select('id,placement_id,student_id,week,date_start,date_end,hours,topic,tasks,result,challenges,lessons,notes,status,submitted_at,reviewed_by,review_note,reviewed_at,created_at,updated_at').in('placement_id', placementIds).order('week').limit(2000) : Promise.resolve({ data: [], error: null }),
+      ]);
+      if (listingResult.error) throw listingResult.error;
+      if (studentResult.error) throw studentResult.error;
+      if (entriesResult.error) throw entriesResult.error;
+      const listingMap = new Map((listingResult.data ?? []).map((row) => [String((row as Dict).id), row as Dict]));
+      const studentMap = new Map((studentResult.data ?? []).map((row) => [String((row as Dict).id), row as Dict]));
+      const resultPlacements = placements.map((p) => {
+        const listing = listingMap.get(String(p.internship_id)) ?? {};
+        const student = studentMap.get(String(p.student_id)) ?? {};
+        return { id: p.id, studentUid: p.student_id, studentName: student.display_name ?? '', studentCourse: student.course ?? '', supervisorUid: p.supervisor_id, status: p.status, internshipTitle: listing.title ?? listing.role ?? '', startDate: p.start_date, endDate: p.end_date, studentCvAvailable: false };
+      });
+      const resultEntries = (entriesResult.data ?? []).map((row) => { const entry = row as Dict; return { ...asDict(camel(entry)), studentUid: entry.student_id }; });
+      let affiliation = null;
+      if (actor!.profile.role === 'hostSupervisor' && actor!.profile.organization_id) {
+        const org = await service().from('organizations').select('id,name,status,town,region,contact_email').eq('id', actor!.profile.organization_id).maybeSingle();
+        if (org.error) throw org.error;
+        affiliation = org.data ? camel(org.data) : null;
+      }
+      return { role: actor!.profile.role, placements: resultPlacements, entries: resultEntries, affiliation, entriesMayBeTruncated: resultEntries.length >= 2000 };
+    }
+    case 'saveLogbookDraft':
+    case 'submitLogbookEntry': {
+      active('student');
+      const placementId = uuid(payload.placementId, 'Placement ID');
+      const week = integer(payload.week, 'Week', 1, 104);
+      const values = { date_start: parseDate(payload.dateStart, 'Start date'), date_end: parseDate(payload.dateEnd, 'End date'), hours: payload.hours === '' ? 0 : Number(payload.hours ?? 0), topic: text(payload.topic, 'Topic', 180), theory: text(payload.theory, 'Theory', 5000, false) || null, tasks: text(payload.tasks, 'Tasks', 10000), result: text(payload.result, 'Result', 5000, false) || null, challenges: text(payload.challenges, 'Challenges', 5000, false) || null, lessons: text(payload.lessons, 'Lessons', 5000, false) || null, notes: text(payload.notes, 'Notes', 5000, false) || null };
+      if (!Number.isFinite(values.hours) || values.hours < 0 || values.hours > 168) fail(400, 'INVALID_INPUT', 'Hours must be between 0 and 168.');
+      const submit = action === 'submitLogbookEntry';
+      if (payload.entryId) {
+        const entryId = uuid(payload.entryId, 'Entry ID');
+        const patch = { ...values, week, status: submit ? 'pending' : undefined, submitted_at: submit ? new Date().toISOString() : undefined };
+        Object.keys(patch).forEach((key) => patch[key as keyof typeof patch] === undefined && delete patch[key as keyof typeof patch]);
+        const { data, error } = await db!.from('logbook_entries').update(patch).eq('id', entryId).eq('student_id', actor!.id).in('status', submit ? ['draft', 'returned'] : ['draft', 'returned']).select('id').maybeSingle();
+        if (error) throw error;
+        if (!data) return fail(409, 'INVALID_STATE', 'This logbook entry can no longer be edited.');
+        return { id: data.id, status: submit ? 'pending' : 'draft' };
+      }
+      const { data, error } = await db!.from('logbook_entries').insert({ ...values, placement_id: placementId, student_id: actor!.id, week, status: submit ? 'pending' : 'draft', submitted_at: submit ? new Date().toISOString() : null }).select('id').single();
+      if (error) throw error;
+      return { id: data.id, status: submit ? 'pending' : 'draft' };
+    }
+    case 'reviewLogbookEntry': {
+      active();
+      const entryId = uuid(payload.entryId, 'Entry ID');
+      const decision = enumValue(payload.decision, 'Decision', ['signed', 'returned']);
+      if (actor!.profile.role === 'platformAdmin' && decision === 'signed') fail(403, 'FORBIDDEN', 'Administrators may return entries but cannot sign on behalf of a supervisor.');
+      if (!['platformAdmin', 'hostSupervisor'].includes(String(actor!.profile.role))) fail(403, 'FORBIDDEN', 'Only the assigned supervisor or an administrator may review entries.');
+      const entry = await getById(service(), 'logbook_entries', entryId);
+      const placement = await getById(service(), 'placements', String(entry.placement_id));
+      if (actor!.profile.role === 'hostSupervisor' && placement.supervisor_id !== actor!.id) fail(403, 'FORBIDDEN', 'This entry is outside your assigned placements.');
+      if (entry.status !== 'pending') fail(409, 'INVALID_STATE', 'Only pending entries can be reviewed.');
+      const note = text(payload.note, 'Review note', 2000, false) || null;
+      const { data: reviewed, error } = await service().from('logbook_entries').update({ status: decision, reviewed_by: actor!.id, reviewed_at: new Date().toISOString(), review_note: note }).eq('id', entryId).eq('status', 'pending').select('id').maybeSingle();
+      if (error) throw error;
+      if (!reviewed) fail(409, 'INVALID_STATE', 'This entry was already reviewed. Reload the logbook and try again.');
+      if (actor!.profile.role === 'hostSupervisor') {
+        const review = await service().from('logbook_reviews').insert({ entry_id: entryId, reviewer_id: actor!.id, decision, note });
+        if (review.error) throw review.error;
+      }
+      await audit(ctx, 'logbook_entry_reviewed', 'logbook_entry', entryId, { status: entry.status }, { status: decision, note });
+      await notify(ctx, String(entry.student_id), `logbook_${decision}`, 'Logbook update', decision === 'signed' ? 'Your weekly logbook entry was signed.' : 'Your weekly logbook entry was returned with feedback.', '/logbook');
+      return { id: entryId, status: decision };
+    }
+    case 'getMySkills': {
+      active('student');
+      const { data, error } = await db!.from('student_skills').select('*').eq('student_id', actor!.id).order('updated_at', { ascending: false }).limit(200);
+      if (error) throw error;
+      return { records: (data ?? []).map((row) => ({ ...asDict(camel(row)), skillId: (row as Dict).id })) };
+    }
+    case 'saveMySkill': {
+      active('student');
+      const skillId = text(payload.skillId, 'Skill ID', 120);
+      const name = text(payload.name, 'Skill name', 160);
+      const practicePercent = integer(payload.practicePercent, 'Practice score', 0, 100);
+      const { data, error } = await db!.from('student_skills').upsert({ student_id: actor!.id, skill_key: skillId.toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 120), name, practice_percent: practicePercent }, { onConflict: 'student_id,skill_key' }).select('*').single();
+      if (error) throw error;
+      return { skill: camel(data) };
+    }
+    case 'addStarterSkills': {
+      active('student');
+      if (!Array.isArray(payload.skills) || payload.skills.length > 30) fail(400, 'INVALID_INPUT', 'Provide up to 30 starter skills.');
+      const skills = payload.skills as unknown[];
+      const rows = skills.map((item: unknown) => { const skill = object(item, 'Skill'); const name = text(skill.name, 'Skill name', 160); const key = text(skill.id ?? name, 'Skill ID', 120).toLowerCase().replace(/[^a-z0-9_-]/g, '-'); return { student_id: actor!.id, skill_key: key, name, practice_percent: 0 }; });
+      const { data, error } = await db!.from('student_skills').upsert(rows, { onConflict: 'student_id,skill_key', ignoreDuplicates: true }).select('*');
+      if (error) throw error;
+      return { records: (data ?? []).map(camel) };
+    }
+    case 'getMyAssessments': {
+      active('student', 'hostSupervisor', 'universityCoordinator', 'platformAdmin');
+      if (actor!.profile.role === 'universityCoordinator') {
+        const institutionId = String(actor!.profile.institution_id ?? '');
+        const affiliation = institutionId ? await service().from('institutions').select('status').eq('id', institutionId).maybeSingle() : { data: null, error: null };
+        if (affiliation.error) throw affiliation.error; if (affiliation.data?.status !== 'verified') fail(403, 'AFFILIATION_REQUIRED', 'Coordinator access requires a verified institution.');
+      }
+      const { data, error } = await db!.from('assessments').select('*').order('due_date', { ascending: true }).limit(200);
+      if (error) throw error;
+      const rows = (data ?? []) as Dict[]; const placementIds = [...new Set(rows.map((row) => String(row.placement_id)))];
+      const studentIds = [...new Set(rows.map((row) => String(row.student_id)))];
+      const [{ data: placements, error: placementsError }, { data: students, error: studentsError }] = await Promise.all([
+        placementIds.length ? service().from('placements').select('id,internship_id').in('id', placementIds) : { data: [], error: null },
+        studentIds.length ? service().from('profiles').select('id,display_name').in('id', studentIds) : { data: [], error: null },
+      ]);
+      if (placementsError) throw placementsError; if (studentsError) throw studentsError;
+      const listingIds = [...new Set((placements ?? []).map((row) => String((row as Dict).internship_id)))];
+      const { data: listings, error: listingError } = listingIds.length ? await service().from('internship_listings').select('id,title,role').in('id', listingIds) : { data: [], error: null };
+      if (listingError) throw listingError;
+      const placementMap = new Map((placements ?? []).map((row) => [String((row as Dict).id), String((row as Dict).internship_id)]));
+      const listingMap = new Map((listings ?? []).map((row) => [String((row as Dict).id), row as Dict]));
+      const studentMap = new Map((students ?? []).map((row) => [String((row as Dict).id), String((row as Dict).display_name ?? '')]));
+      return { records: rows.map((row) => { const listing = listingMap.get(placementMap.get(String(row.placement_id)) ?? '') ?? {}; return { ...asDict(camel(row)), studentName: studentMap.get(String(row.student_id)) ?? '', placementTitle: listing.title ?? listing.role ?? '', overdue: Boolean(row.due_date && new Date(String(row.due_date)) < new Date() && !['completed', 'signed'].includes(String(row.status))) }; }) };
+    }
+    case 'getMyNotifications': {
+      active();
+      const { data, error } = await db!.from('notifications').select('id,type,title,message,href,read_at,created_at').eq('recipient_id', actor!.id).order('created_at', { ascending: false }).limit(100);
+      if (error) throw error;
+      return { records: (data ?? []).map((row) => ({ ...asDict(camel(row)), read: Boolean((row as Dict).read_at) })) };
+    }
+    case 'markNotificationRead': {
+      active();
+      const notificationId = uuid(payload.notificationId, 'Notification ID');
+      const { data, error } = await db!.from('notifications').update({ read_at: new Date().toISOString() }).eq('id', notificationId).eq('recipient_id', actor!.id).select('id').maybeSingle();
+      if (error) throw error;
+      if (!data) fail(404, 'NOT_FOUND', 'Notification not found.');
+      return { id: notificationId, read: true };
+    }
+    case 'submitPlacementRequest': {
+      active('hostSupervisor');
+      if (!actor!.profile.organization_id) fail(403, 'AFFILIATION_REQUIRED', 'Your account must be linked to a host organisation.');
+      const payloadRow = {
+        organization_id: actor!.profile.organization_id, submitted_by: actor!.id, title_or_field: text(payload.titleOrField, 'Placement field', 180),
+        interns_required: integer(payload.internsRequired, 'Interns required', 1, 1000), required_programs_skills: text(payload.requiredProgramsSkills, 'Programs or skills', 3000, false) || null,
+        town: text(payload.town, 'Town', 100), region: enumValue(payload.region, 'Region', [...REGIONS]), duration_weeks: integer(payload.durationWeeks, 'Duration', 1, 104),
+        expected_start_date: parseDate(payload.expectedStartDate, 'Expected start date'), application_deadline: parseDate(payload.applicationDeadline, 'Application deadline'),
+        compensation: text(payload.compensation, 'Compensation', 500, false) || null, supervisor_name: text(payload.supervisorName, 'Supervisor name', 160),
+        supervisor_email: email(payload.supervisorEmail, 'Supervisor email'), supervisor_phone: text(payload.supervisorPhone, 'Supervisor phone', 40, false) || null,
+        additional_requirements: text(payload.additionalRequirements, 'Additional requirements', 3000, false) || null,
+      };
+      const requestId = payload.requestId ? uuid(payload.requestId, 'Request ID') : null;
+      if (requestId) {
+        const { data, error } = await db!.from('placement_requests').update({ ...payloadRow, status: 'pending', review_note: null, reviewed_by: null, reviewed_at: null }).eq('id', requestId).eq('submitted_by', actor!.id).in('status', ['pending', 'changesRequested']).select('id').maybeSingle();
+        if (error) throw error;
+        if (!data) return fail(409, 'INVALID_STATE', 'This request cannot be resubmitted.');
+        return { id: data.id, status: 'pending' };
+      }
+      const { data, error } = await db!.from('placement_requests').insert(payloadRow).select('id').single();
+      if (error) throw error;
+      return { id: data.id, status: 'pending' };
+    }
+    case 'getMyPlacementRequests': {
+      active('hostSupervisor');
+      const { data, error } = await db!.from('placement_requests').select('*,organizations(name)').eq('organization_id', actor!.profile.organization_id).order('created_at', { ascending: false }).limit(100);
+      if (error) throw error;
+      return { records: (data ?? []).map((row) => ({ ...asDict(camel(row)), organizationName: asDict((row as Dict).organizations).name })) };
+    }
+    case 'getMyPublishedListings': {
+      active('hostSupervisor');
+      const { data, error } = await db!.from('internship_listings').select('*').eq('organization_id', actor!.profile.organization_id).eq('status', 'published').order('published_at', { ascending: false }).limit(100);
+      if (error) throw error;
+      return { listings: (data ?? []).map(listingDto) };
+    }
+    case 'createPlacementChangeRequest': {
+      active('hostSupervisor');
+      const listingId = uuid(payload.listingId, 'Listing ID');
+      const changes = object(payload.changes, 'Proposed changes');
+      const normalized: Dict = {};
+      for (const [key, value] of Object.entries(changes)) {
+        const column = LISTING_CHANGE_FIELDS[key];
+        if (!column || ['slots_total', 'slots_available'].includes(column)) fail(400, 'INVALID_INPUT', `The field ${key} cannot be proposed through this workflow.`);
+        if (column === 'region') normalized[column] = enumValue(value, key, [...REGIONS]);
+        else if (column === 'duration_weeks') normalized[column] = value === null ? null : integer(value, key, 1, 104);
+        else if (['application_deadline', 'expected_start_date', 'expected_end_date'].includes(column)) normalized[column] = parseDate(value, key, true);
+        else if (column === 'featured') fail(400, 'INVALID_INPUT', 'Featured status cannot be changed through host proposals.');
+        else {
+          const required = ['title', 'role', 'town', 'description'].includes(column);
+          const max = column === 'description' || column === 'requirements' || column === 'application_instructions' ? 10000 : 1000;
+          const normalizedText = text(value, key, max, required);
+          if (['title', 'role', 'town'].includes(column) && normalizedText.length < 2 || column === 'description' && normalizedText.length < 10) fail(400, 'INVALID_INPUT', `${key} is too short.`);
+          normalized[column] = normalizedText || null;
+        }
+      }
+      if (!Object.keys(normalized).length || Object.keys(normalized).length > 30) fail(400, 'INVALID_INPUT', 'Provide between 1 and 30 supported changes.');
+      if (normalized.expected_end_date && normalized.expected_start_date && String(normalized.expected_end_date) < String(normalized.expected_start_date)) fail(400, 'INVALID_INPUT', 'The end date cannot be before the start date.');
+      const listing = await getById(db!, 'internship_listings', listingId, 'id,organization_id,status');
+      if (listing.organization_id !== actor!.profile.organization_id || listing.status !== 'published') fail(403, 'FORBIDDEN', 'You may request changes only for a published listing in your organisation.');
+      const { data, error } = await db!.from('placement_change_requests').insert({ listing_id: listingId, organization_id: actor!.profile.organization_id, submitted_by: actor!.id, changes: normalized, status: 'pending' }).select('id').single();
+      if (error) throw error;
+      return { id: data.id };
+    }
+    case 'getMyPlacementChangeRequests': {
+      active('hostSupervisor');
+      const { data, error } = await db!.from('placement_change_requests').select('*').eq('organization_id', actor!.profile.organization_id).order('created_at', { ascending: false }).limit(100);
+      if (error) throw error;
+      return { records: (data ?? []).map(camel) };
+    }
+    case 'createSkillEndorsement': {
+      active('hostSupervisor');
+      const hostOrg = await service().from('organizations').select('status').eq('id', actor!.profile.organization_id).maybeSingle();
+      if (hostOrg.error) throw hostOrg.error; if (hostOrg.data?.status !== 'verified') fail(403, 'AFFILIATION_REQUIRED', 'Host access requires a verified organisation.');
+      const placementId = uuid(payload.placementId, 'Placement ID'); const studentUid = uuid(payload.studentUid, 'Student ID'); const skillId = uuid(payload.skillId, 'Skill ID');
+      const placement = await getById(service(), 'placements', placementId);
+      if (placement.supervisor_id !== actor!.id || placement.student_id !== studentUid || placement.status !== 'active' || placement.organization_id !== actor!.profile.organization_id) fail(403, 'FORBIDDEN', 'You may endorse skills only for students in your active assigned placements.');
+      const skill = await getById(service(), 'student_skills', skillId);
+      if (skill.student_id !== studentUid) fail(403, 'FORBIDDEN', 'This skill does not belong to the assigned student.');
+      const { data, error } = await service().from('skill_endorsements').insert({ skill_id: skillId, placement_id: placementId, student_id: studentUid, supervisor_id: actor!.id, note: text(payload.note, 'Endorsement note', 2000) }).select('id').single();
+      if (error) throw error;
+      return { id: data.id };
+    }
+    case 'getMySkillWorkspace': {
+      active('hostSupervisor');
+      const hostOrg = await service().from('organizations').select('status').eq('id', actor!.profile.organization_id).maybeSingle();
+      if (hostOrg.error) throw hostOrg.error; if (hostOrg.data?.status !== 'verified') fail(403, 'AFFILIATION_REQUIRED', 'Host access requires a verified organisation.');
+      const { data: placements, error: placementError } = await service().from('placements').select('id,student_id,internship_id').eq('supervisor_id', actor!.id).eq('status', 'active').limit(500);
+      if (placementError) throw placementError;
+      const placementIds = (placements ?? []).map((row) => String((row as Dict).id));
+      if (!placementIds.length) return { records: [] };
+      const studentIds = [...new Set((placements ?? []).map((row) => String((row as Dict).student_id)))];
+      const [{ data: skills, error }, { data: endorsements, error: endorsementError }, { data: students, error: studentError }] = await Promise.all([
+        service().from('student_skills').select('*').in('student_id', studentIds).limit(500),
+        service().from('skill_endorsements').select('skill_id,placement_id').in('placement_id', placementIds).eq('supervisor_id', actor!.id).limit(1000),
+        service().from('profiles').select('id,display_name').in('id', studentIds),
+      ]);
+      if (error) throw error; if (endorsementError) throw endorsementError; if (studentError) throw studentError;
+      const studentMap = new Map((students ?? []).map((row) => [String((row as Dict).id), (row as Dict).display_name]));
+      return { records: (skills ?? []).flatMap((row) => {
+        const skill = row as Dict; const studentId = String(skill.student_id);
+        return (placements ?? []).filter((placement) => String((placement as Dict).student_id) === studentId).map((placement) => ({ studentUid: studentId, studentName: studentMap.get(studentId), placementId: (placement as Dict).id, placementTitle: '', skillId: skill.id, name: skill.name, practicePercent: skill.practice_percent, endorsedForPlacement: (endorsements ?? []).some((e) => String((e as Dict).skill_id) === String(skill.id) && String((e as Dict).placement_id) === String((placement as Dict).id)) }));
+      }) };
+    }
+    case 'getMyCoordinatorWorkspace': {
+      active('universityCoordinator');
+      const institutionId = String(actor!.profile.institution_id ?? '');
+      if (!institutionId) fail(403, 'AFFILIATION_REQUIRED', 'Your account is not linked to an institution.');
+      const { data: institution, error: institutionError } = await service().from('institutions').select('id,name,town,region,contact_email,status').eq('id', institutionId).maybeSingle();
+      if (institutionError) throw institutionError;
+      if (!institution || institution.status !== 'verified') fail(403, 'AFFILIATION_REQUIRED', 'Coordinator access requires a verified institution.');
+      const pageSize = Math.min(integer(payload.pageSize ?? 20, 'Page size', 1, 50), 50);
+      const offset = offsetFrom(payload.cursor);
+      const filters = asDict(payload.filters);
+      const status = filters.status ? enumValue(filters.status, 'Placement status', ['active', 'completed']) : '';
+      const course = filters.course ? text(filters.course, 'Course filter', 120, false) : '';
+      const overdueFilter = filters.overdue ? enumValue(filters.overdue, 'Overdue filter', ['any', 'yes', 'no', 'unknown']) : 'any';
+      const from = filters.from ? parseDate(filters.from, 'From date', false)! : '';
+      const to = filters.to ? parseDate(filters.to, 'To date', false)! : '';
+      if (from && to && Date.parse(from) > Date.parse(to)) fail(400, 'INVALID_INPUT', 'The report start date must not be after the end date.');
+      let query = service().from('placements').select('id,student_id,internship_id,organization_id,supervisor_id,institution_id,start_date,end_date,status,assigned_at').eq('institution_id', institutionId).order('assigned_at', { ascending: false }).range(offset, offset + pageSize - 1);
+      if (status) query = query.eq('status', status);
+      if (from) query = query.not('end_date', 'is', null).gte('end_date', from.slice(0, 10));
+      if (to) query = query.not('start_date', 'is', null).lte('start_date', to.slice(0, 10));
+      const { data, error } = await query;
+      if (error) throw error;
+      const placementRows = (data ?? []) as Dict[];
+      const studentIds = [...new Set(placementRows.map((row) => String(row.student_id)))];
+      const listingIds = [...new Set(placementRows.map((row) => String(row.internship_id)))];
+      const [{ data: students, error: studentError }, { data: listings, error: listingError }, logPages, skillPages] = await Promise.all([
+        studentIds.length ? service().from('profiles').select('id,display_name,course,study_year,region').in('id', studentIds) : Promise.resolve({ data: [], error: null }),
+        listingIds.length ? service().from('internship_listings').select('id,title,role,organization_id,institution_id').in('id', listingIds) : Promise.resolve({ data: [], error: null }),
+        Promise.all(placementRows.map((placement) => service().from('logbook_entries').select('id,placement_id,status,week,hours,topic,submitted_at,created_at').eq('placement_id', placement.id).order('week').limit(105))),
+        Promise.all(studentIds.map((studentId) => service().from('student_skills').select('id,student_id,name,practice_percent,updated_at').eq('student_id', studentId).order('updated_at', { ascending: false }).limit(11))),
+      ]);
+      if (studentError) throw studentError; if (listingError) throw listingError;
+      for (const result of logPages) if (result.error) throw result.error;
+      for (const result of skillPages) if (result.error) throw result.error;
+      const studentMap = new Map((students ?? []).map((row) => [String((row as Dict).id), row as Dict]));
+      const listingMap = new Map((listings ?? []).map((row) => [String((row as Dict).id), row as Dict]));
+      const logMap = new Map<string, Dict[]>();
+      for (let i = 0; i < placementRows.length; i++) logMap.set(String(placementRows[i].id), ((logPages[i].data ?? []) as Dict[]));
+      const skillsByStudent = new Map<string, Dict[]>();
+      for (let i = 0; i < studentIds.length; i++) skillsByStudent.set(studentIds[i], (skillPages[i].data ?? []) as Dict[]);
+      const skillIds = [...new Set([...skillsByStudent.values()].flat().map((skill) => String(skill.id)))];
+      const placementIds = placementRows.map((placement) => String(placement.id));
+      const { data: endorsements, error: endorsementError } = placementIds.length && skillIds.length
+        ? await service().from('skill_endorsements').select('id,skill_id,placement_id,supervisor_id,note,created_at').in('placement_id', placementIds).in('skill_id', skillIds).order('created_at', { ascending: false }).limit(2000)
+        : { data: [], error: null };
+      if (endorsementError) throw endorsementError;
+      const endorsementMap = new Map<string, Dict[]>();
+      for (const item of (endorsements ?? []) as Dict[]) { const key = `${item.placement_id}:${item.skill_id}`; endorsementMap.set(key, [...(endorsementMap.get(key) ?? []), item]); }
+      const now = Date.now();
+      const summaries = placementRows.map((placement) => {
+        const student = studentMap.get(String(placement.student_id)) ?? {};
+        const listing = listingMap.get(String(placement.internship_id)) ?? {};
+        const logs = logMap.get(String(placement.id)) ?? [];
+        const statusCounts: Record<string, number> = { draft: 0, pending: 0, returned: 0, signed: 0, other: 0 };
+        const weeksByStatus: Record<string, Set<number>> = { draft: new Set(), pending: new Set(), returned: new Set(), signed: new Set() };
+        for (const entry of logs) { const key = ['draft', 'pending', 'returned', 'signed'].includes(String(entry.status)) ? String(entry.status) : 'other'; statusCounts[key] = (statusCounts[key] ?? 0) + 1; if (key !== 'other' && Number.isInteger(Number(entry.week))) weeksByStatus[key].add(Number(entry.week)); }
+        const submitted = logs.filter((entry) => entry.submitted_at || entry.created_at).sort((a, b) => String(b.submitted_at ?? b.created_at).localeCompare(String(a.submitted_at ?? a.created_at)));
+        const latest = submitted[0];
+        const summaryComplete = logs.length < 105;
+        let overdueState: 'overdue' | 'current' | 'unknown' = 'current'; let overdueDays: number | null = null;
+        if (placement.status === 'active' && !summaryComplete) overdueState = 'unknown';
+        else if (placement.status === 'active' && !placement.start_date) overdueState = 'unknown';
+        else if (placement.status === 'active') {
+          const elapsedDays = Math.floor((now - Date.parse(`${String(placement.start_date).slice(0, 10)}T00:00:00Z`)) / 86400000);
+          if (!Number.isFinite(elapsedDays)) overdueState = 'unknown';
+          else if (elapsedDays >= 7) {
+            const expectedWeek = Math.min(104, Math.floor(elapsedDays / 7));
+            const submittedWeeks = new Set(logs.filter((entry) => ['pending', 'returned', 'signed'].includes(String(entry.status))).map((entry) => Number(entry.week)));
+            let missingWeek = 0; for (let week = 1; week <= expectedWeek; week++) if (!submittedWeeks.has(week)) { missingWeek = week; break; }
+            if (missingWeek) { overdueState = 'overdue'; overdueDays = Math.max(0, elapsedDays - missingWeek * 7); }
+          }
+        }
+        if (overdueFilter === 'yes' && overdueState !== 'overdue' || overdueFilter === 'no' && overdueState !== 'current' || overdueFilter === 'unknown' && overdueState !== 'unknown') return null;
+        const allSkills = skillsByStudent.get(String(placement.student_id)) ?? [];
+        const skills = allSkills.slice(0, 10).map((skill) => {
+          const rows = endorsementMap.get(`${placement.id}:${skill.id}`) ?? [];
+          return { id: skill.id, name: skill.name, practicePercent: skill.practice_percent, endorsementCount: rows.length, endorsements: rows.slice(0, 10).map((item) => ({ id: item.id, supervisorUid: item.supervisor_id, note: item.note, createdAt: item.created_at })), mayBeTruncated: false, endorsementsMayBeTruncated: rows.length >= 10 };
+        });
+        return { id: placement.id, studentUid: placement.student_id, studentName: student.display_name ?? '', course: student.course ?? '', studyYear: student.study_year ?? '', studentRegion: student.region ?? '', supervisorUid: placement.supervisor_id, status: placement.status, internshipTitle: listing.title ?? listing.role ?? '', organizationId: listing.organization_id, organizationName: '', startDate: placement.start_date, endDate: placement.end_date, logbookEntries: logs.length, logbookStatusCounts: statusCounts, uniqueWeeksByStatus: Object.fromEntries(Object.entries(weeksByStatus).map(([key, values]) => [key, values.size])), totalHours: logs.reduce((sum, entry) => sum + Number(entry.hours ?? 0), 0), latestEntry: latest ? { id: latest.id, topic: latest.topic, week: latest.week, status: latest.status, submittedAt: latest.submitted_at ?? latest.created_at } : null, lastLogbookAt: latest?.submitted_at ?? latest?.created_at ?? null, overdue: overdueState === 'overdue', overdueState, overdueDays, logbookSummaryComplete: summaryComplete, logbookSummaryLimit: 104, skills, skillsMayBeTruncated: allSkills.length > 10, skillsSummaryLimit: 10 };
+      }).filter((item): item is NonNullable<typeof item> => item !== null);
+      const orgIds = [...new Set(placementRows.map((row) => String(listingMap.get(String(row.internship_id))?.organization_id ?? '')).filter(Boolean))];
+      const { data: organizations, error: organizationError } = orgIds.length ? await service().from('organizations').select('id,name').in('id', orgIds) : { data: [], error: null };
+      if (organizationError) throw organizationError;
+      const orgMap = new Map((organizations ?? []).map((row) => [String((row as Dict).id), String((row as Dict).name ?? '')]));
+      for (const item of summaries) item.organizationName = orgMap.get(String(item.organizationId)) ?? '';
+      const filtered = course ? summaries.filter((item) => String(item.course ?? '').toLocaleLowerCase().includes(course.toLocaleLowerCase())) : summaries;
+      const normalizedFilters = { status, course, overdue: overdueFilter, from, to };
+      return { institution: camel(institution), placements: filtered, nextCursor: placementRows.length === pageSize ? String(offset + pageSize) : null, hasMore: placementRows.length === pageSize, scanned: placementRows.length, filters: normalizedFilters, limits: { pageSize, placementPageSize: pageSize, placementScanSize: pageSize, logbookSummaryEntries: 104, skillsSummary: 10, endorsementsPerSkill: 10 } };
+    }
+    case 'getMyCoordinatorVisits': {
+      active('universityCoordinator');
+      const institutionId = String(actor!.profile.institution_id ?? ''); const offset = offsetFrom(payload.cursor); const limit = 25;
+      const { data: institution, error: institutionError } = await service().from('institutions').select('status').eq('id', institutionId).maybeSingle();
+      if (institutionError) throw institutionError; if (institution?.status !== 'verified') fail(403, 'AFFILIATION_REQUIRED', 'Coordinator access requires a verified institution.');
+      const { data, error } = await service().from('coordinator_visits').select('*').eq('institution_id', institutionId).order('visit_at', { ascending: false }).range(offset, offset + limit - 1);
+      if (error) throw error;
+      const visits = (data ?? []) as Dict[]; const placementIds = [...new Set(visits.map((visit) => String(visit.placement_id)))];
+      const { data: placements, error: placementsError } = placementIds.length ? await service().from('placements').select('id,student_id,internship_id').in('id', placementIds).eq('institution_id', institutionId) : { data: [], error: null };
+      if (placementsError) throw placementsError;
+      const placementRows = (placements ?? []) as Dict[]; const studentIds = [...new Set(placementRows.map((row) => String(row.student_id)))]; const listingIds = [...new Set(placementRows.map((row) => String(row.internship_id)))];
+      const [{ data: students, error: studentError }, { data: listings, error: listingError }] = await Promise.all([
+        studentIds.length ? service().from('profiles').select('id,display_name,course').in('id', studentIds) : Promise.resolve({ data: [], error: null }),
+        listingIds.length ? service().from('internship_listings').select('id,title,role').in('id', listingIds) : Promise.resolve({ data: [], error: null }),
+      ]);
+      if (studentError) throw studentError; if (listingError) throw listingError;
+      const placementMap = new Map(placementRows.map((row) => [String(row.id), row])); const studentMap = new Map((students ?? []).map((row) => [String((row as Dict).id), row as Dict])); const listingMap = new Map((listings ?? []).map((row) => [String((row as Dict).id), row as Dict]));
+      const mapped = visits.map((visit) => { const placement = placementMap.get(String(visit.placement_id)) ?? {}; const student = studentMap.get(String(placement.student_id)) ?? {}; const listing = listingMap.get(String(placement.internship_id)) ?? {}; return { ...asDict(camel(visit)), placementId: visit.placement_id, studentUid: placement.student_id ?? '', studentName: student.display_name ?? '', course: student.course ?? '', internshipTitle: listing.title ?? listing.role ?? '' }; });
+      return { visits: mapped, nextCursor: visits.length === limit ? String(offset + limit) : null, hasMore: visits.length === limit, scanned: visits.length, limit };
+    }
+    case 'getMyCoordinatorPlacementDetails': {
+      active('universityCoordinator');
+      const placementId = uuid(payload.placementId, 'Placement ID'); const p = await getById(service(), 'placements', placementId);
+      if (p.institution_id !== actor!.profile.institution_id) fail(403, 'FORBIDDEN', 'This placement is outside your institution.');
+      const { data: institution, error: institutionError } = await service().from('institutions').select('status').eq('id', p.institution_id).maybeSingle();
+      if (institutionError) throw institutionError; if (institution?.status !== 'verified') fail(403, 'AFFILIATION_REQUIRED', 'Coordinator access requires a verified institution.');
+      const [{ data: student, error: studentError }, { data: listing, error: listingError }] = await Promise.all([
+        service().from('profiles').select('display_name,course,study_year').eq('id', p.student_id).maybeSingle(),
+        service().from('internship_listings').select('title,role').eq('id', p.internship_id).maybeSingle(),
+      ]);
+      if (studentError) throw studentError; if (listingError) throw listingError;
+      const logOffset = offsetFrom(payload.logbookCursor); const skillOffset = offsetFrom(payload.skillCursor);
+      const [logs, skills] = await Promise.all([
+        payload.includeLogbooks === false ? Promise.resolve({ data: [], error: null }) : service().from('logbook_entries').select('id,placement_id,student_id,week,hours,topic,status,submitted_at,created_at').eq('placement_id', placementId).order('week').range(logOffset, logOffset + 24),
+        payload.includeSkills === false ? Promise.resolve({ data: [], error: null }) : service().from('student_skills').select('id,student_id,name,practice_percent,updated_at').eq('student_id', p.student_id).order('updated_at', { ascending: false }).range(skillOffset, skillOffset + 9),
+      ]);
+      if (logs.error) throw logs.error; if (skills.error) throw skills.error;
+      const skillsData = (skills.data ?? []) as Dict[]; const skillIds = skillsData.map((row) => String(row.id));
+      const { data: endorsements, error: endorsementError } = skillIds.length ? await service().from('skill_endorsements').select('id,skill_id,supervisor_id,note,created_at').eq('placement_id', placementId).in('skill_id', skillIds).order('created_at', { ascending: false }).limit(250) : { data: [], error: null };
+      if (endorsementError) throw endorsementError;
+      const endorsementMap = new Map<string, Dict[]>(); for (const row of (endorsements ?? []) as Dict[]) endorsementMap.set(String(row.skill_id), [...(endorsementMap.get(String(row.skill_id)) ?? []), row]);
+      const logRows = (logs.data ?? []) as Dict[]; const logHasMore = logRows.length === 25; const skillHasMore = skillsData.length === 10;
+      return { placement: { id: placementId, studentUid: p.student_id, studentName: student?.display_name, studentCourse: student?.course, studentStudyYear: student?.study_year, internshipTitle: listing?.title ?? listing?.role, status: p.status, startDate: p.start_date, endDate: p.end_date }, logbooks: logRows.map((row) => ({ ...asDict(camel(row)), submittedAt: row.submitted_at ?? row.created_at })), skills: skillsData.map((row) => { const related = endorsementMap.get(String(row.id)) ?? []; return { ...asDict(camel(row)), skillId: row.id, endorsementCount: related.length, endorsements: related.slice(0, 10).map((entry) => ({ id: entry.id, supervisorUid: entry.supervisor_id, note: entry.note, createdAt: entry.created_at })), mayBeTruncated: false, endorsementsMayBeTruncated: related.length >= 10 }; }), nextLogbookCursor: logHasMore ? String(logOffset + 25) : null, hasMoreLogbooks: logHasMore, nextSkillCursor: skillHasMore ? String(skillOffset + 10) : null, hasMoreSkills: skillHasMore, limits: { logbooksPerPage: 25, skillsPerPage: 10, endorsementsPerSkill: 10 } };
+    }
+    case 'getMyCoordinatorSkillEndorsements': {
+      active('universityCoordinator'); const placementId = uuid(payload.placementId, 'Placement ID'); const skillId = uuid(payload.skillId, 'Skill ID');
+      const affiliation = await service().from('institutions').select('status').eq('id', actor!.profile.institution_id).maybeSingle();
+      if (affiliation.error) throw affiliation.error; if (affiliation.data?.status !== 'verified') fail(403, 'AFFILIATION_REQUIRED', 'Coordinator access requires a verified institution.');
+      const placement = await getById(service(), 'placements', placementId); if (placement.institution_id !== actor!.profile.institution_id) fail(403, 'FORBIDDEN', 'This placement is outside your institution.');
+      const skill = await getById(service(), 'student_skills', skillId); if (skill.student_id !== placement.student_id) fail(404, 'NOT_FOUND', 'Skill is unavailable for this placement.');
+      const offset = offsetFrom(payload.cursor); const { data, error } = await service().from('skill_endorsements').select('*').eq('placement_id', placementId).eq('skill_id', skillId).order('created_at', { ascending: false }).range(offset, offset + 24);
+      if (error) throw error;
+      const rows = (data ?? []) as Dict[];
+      return { endorsements: rows.map((row) => ({ ...asDict(camel(row)), supervisorUid: row.supervisor_id })), nextCursor: rows.length === 25 ? String(offset + 25) : null, hasMore: rows.length === 25 };
+    }
+    case 'saveCoordinatorVisit': {
+      active('universityCoordinator'); const placementId = uuid(payload.placementId, 'Placement ID'); const placement = await getById(service(), 'placements', placementId);
+      const affiliation = await service().from('institutions').select('status').eq('id', actor!.profile.institution_id).maybeSingle();
+      if (affiliation.error) throw affiliation.error; if (affiliation.data?.status !== 'verified') fail(403, 'AFFILIATION_REQUIRED', 'Coordinator access requires a verified institution.');
+      if (placement.institution_id !== actor!.profile.institution_id) fail(403, 'FORBIDDEN', 'This placement is outside your institution.');
+      const visitAt = parseDate(payload.visitAt, 'Visit date', false)!;
+      const visitStatus = enumValue(payload.status ?? 'planned', 'Visit status', ['planned', 'completed', 'cancelled']);
+      const notes = text(payload.notes, 'Visit notes', 3000, false) || null;
+      if (visitStatus === 'completed' && !notes) fail(400, 'INVALID_INPUT', 'Completed visits require notes.');
+      const { data, error } = await db!.from('coordinator_visits').insert({ placement_id: placementId, institution_id: actor!.profile.institution_id, coordinator_id: actor!.id, visit_at: visitAt, purpose: text(payload.purpose, 'Visit purpose', 1000), notes, status: visitStatus }).select('id').single();
+      if (error) throw error; return { id: data.id };
+    }
+    case 'getMySupportConversations': {
+      active('hostSupervisor'); const { data, error } = await db!.from('support_conversations').select('*').eq('host_id', actor!.id).order('updated_at', { ascending: false }).limit(100);
+      if (error) throw error; return { conversations: (data ?? []).map((row) => ({ ...asDict(camel(row)), hostUid: (row as Dict).host_id })) };
+    }
+    case 'getSupportConversation': {
+      active('hostSupervisor', 'platformAdmin'); const conversationId = uuid(payload.id, 'Conversation ID');
+      const conversation = await getById(db!, 'support_conversations', conversationId);
+      if (actor!.profile.role === 'hostSupervisor' && conversation.host_id !== actor!.id) fail(403, 'FORBIDDEN', 'This conversation is not available to your account.');
+      const { data, error } = await db!.from('support_messages').select('*').eq('conversation_id', conversationId).order('created_at').limit(300);
+      if (error) throw error; return { messages: (data ?? []).map(camel) };
+    }
+    case 'createHostSupportConversation': {
+      active('hostSupervisor'); const subject = text(payload.subject, 'Subject', 240); const message = text(payload.message, 'Message', 5000);
+      const { data: conversation, error } = await db!.from('support_conversations').insert({ host_id: actor!.id, subject, status: 'open' }).select('id').single();
+      if (error) throw error;
+      const inserted = await db!.from('support_messages').insert({ conversation_id: conversation.id, sender_id: actor!.id, sender_role: 'hostSupervisor', message });
+      if (inserted.error) throw inserted.error; return { id: conversation.id };
+    }
+    case 'replySupportConversation': {
+      active('hostSupervisor', 'platformAdmin'); const conversationId = uuid(payload.id, 'Conversation ID'); const message = text(payload.message, 'Message', 5000);
+      const conversation = await getById(db!, 'support_conversations', conversationId);
+      if (actor!.profile.role === 'hostSupervisor' && conversation.host_id !== actor!.id) fail(403, 'FORBIDDEN', 'This conversation is not available to your account.');
+      const senderRole = actor!.profile.role === 'platformAdmin' ? 'platformAdmin' : 'hostSupervisor';
+      const { data, error } = await db!.from('support_messages').insert({ conversation_id: conversationId, sender_id: actor!.id, sender_role: senderRole, message }).select('id').single();
+      if (error) throw error;
+      let conversationUpdate = service().from('support_conversations').update({ status: senderRole === 'platformAdmin' ? 'waitingForHost' : 'waitingForAdmin' }).eq('id', conversationId);
+      if (senderRole === 'hostSupervisor') conversationUpdate = conversationUpdate.eq('host_id', actor!.id);
+      const updated = await conversationUpdate.select('id').maybeSingle();
+      if (updated.error) throw updated.error; if (!updated.data) fail(409, 'INVALID_STATE', 'The conversation could not be updated.');
+      return { id: data.id };
+    }
+    case 'dashboard': return adminDashboard(ctx);
+    case 'adminQueryRecords': return adminQuery(payload, ctx);
+    case 'getAdminSitePages': {
+      mustAdmin(); const { data, error } = await service().from('site_pages').select('*').order('key'); if (error) throw error;
+      return { pages: [...SITE_KEYS].map((key) => { const page = (data ?? []).find((row) => String((row as Dict).key) === key) as Dict | undefined; return { key, page: page ? { ...asDict(camel(page)), ...flattenSiteData(page.sections) } : null }; }) };
+    }
+    case 'saveSitePage': {
+      mustAdmin(); const key = enumValue(payload.key, 'Page', [...SITE_KEYS]); const data = object(payload.data, 'Page data');
+      for (const field of Object.keys(data)) if (!SITE_FIELDS.has(field)) fail(400, 'INVALID_INPUT', `Page field ${field} is not supported.`);
+      const title = text(data.title, 'Page title', 240); const status = enumValue(data.status ?? 'draft', 'Page status', ['draft', 'published', 'archived']);
+      const extras = Object.fromEntries(['announcement', 'checklist', 'chapters', 'chapterGuidance'].filter((field) => typeof data[field] === 'string').map((field) => [field, String(data[field]).slice(0, 10000)]));
+      const sections = Object.entries(extras).map(([name, value]) => ({ key: name, value }));
+      const row = { key, eyebrow: text(data.eyebrow, 'Eyebrow', 120, false) || null, title, description: text(data.description, 'Description', 1000, false) || null, body: text(data.body, 'Page body', 10000, false) || null, sections, status, updated_by: actor!.id };
+      const existing = await service().from('site_pages').select('key').eq('key', key).maybeSingle(); if (existing.error) throw existing.error;
+      const result = existing.data ? await service().from('site_pages').update(row).eq('key', key).select('*').single() : await service().from('site_pages').insert(row).select('*').single();
+      if (result.error) throw result.error; await audit(ctx, 'site_page_saved', 'site_page', key, null, { status });
+      return { page: { ...asDict(camel(result.data)), ...extras } };
+    }
+    case 'saveSiteSettings': {
+      mustAdmin(); const { settings, status } = validateSiteSettings(payload.data);
+      const { data: saved, error } = await service().rpc('admin_save_site_settings', { p_actor: actor!.id, p_data: settings, p_status: status });
+      if (error) throw error; return { id: typeof saved === 'string' ? saved : asDict(saved).id, status };
+    }
+    case 'savePublicContent': {
+      mustAdmin(); const collection = text(payload.collection, 'Content type', 40); const config = CONTENT_TABLES[collection]; if (!config) fail(400, 'INVALID_INPUT', 'Content type is not supported.');
+      const input = object(payload.data, 'Content data'); const row: Dict = {};
+      const requiredByTable: Record<string, string[]> = { events: ['title', 'start_at', 'venue', 'category'], resources: ['title', 'body'], faqs: ['question', 'answer'], templates: ['title', 'body'], news: ['title', 'body'], testimonials: ['quote', 'author'] };
+      for (const field of config.fields) {
+        if (field === 'id') continue;
+        const camelName = field.replace(/_([a-z])/g, (_m, letter: string) => letter.toUpperCase());
+        const value = input[camelName] ?? input[field];
+        if (field === 'status') row.status = enumValue(value ?? 'draft', 'Content status', ['draft', 'published', 'archived']);
+        else if (value !== undefined) {
+          const required = requiredByTable[collection].includes(field);
+          row[field] = field === 'start_at' ? parseDate(value, 'Event date', required) : text(value, camelName, field === 'body' || field === 'answer' || field === 'description' ? 10000 : 1000, required) || (required ? '' : null);
+        }
+      }
+      for (const required of requiredByTable[collection]) if (!row[required]) fail(400, 'INVALID_INPUT', `Content field ${required} is required.`);
+      const contentId = payload.id ? uuid(payload.id, 'Content ID') : null;
+      if (row.status === 'published') row.published_at = new Date().toISOString();
+      const result = contentId ? await service().from(config.table).update(row).eq('id', contentId).select('*').maybeSingle() : await service().from(config.table).insert({ ...row, created_by: actor!.id }).select('*').single();
+      if (contentId && result.data === null && !result.error) fail(404, 'NOT_FOUND', 'The requested content was not found.');
+      if (result.error) throw result.error; await audit(ctx, 'public_content_saved', collection, String((result.data as Dict).id), null, { status: row.status }); return { record: camel(result.data) };
+    }
+    case 'deletePublicContent': {
+      mustAdmin(); const collection = text(payload.collection, 'Content type', 40); const config = CONTENT_TABLES[collection]; if (!config) fail(400, 'INVALID_INPUT', 'Content type is not supported.');
+      const contentId = uuid(payload.id, 'Content ID'); const { data, error } = await service().from(config.table).delete().eq('id', contentId).select('id').maybeSingle(); if (error) throw error; if (!data) fail(404, 'NOT_FOUND', 'The requested content was not found.'); await audit(ctx, 'public_content_deleted', collection, contentId, null, null); return { id: contentId };
+    }
+    case 'saveNetworkRecord': {
+      mustAdmin(); const kind = enumValue(payload.kind, 'Network type', ['organization', 'institution']); const table = kind === 'organization' ? 'organizations' : 'institutions'; const data = object(payload.data, 'Network record');
+      const type = text(data.type, 'Type', 80, false);
+      const row: Dict = { name: text(data.name, 'Name', 180), type: type.length >= 2 ? type : 'other', town: text(data.town, 'Town', 100), region: enumValue(data.region, 'Region', [...REGIONS]), contact_email: data.contactEmail ? email(data.contactEmail, 'Contact email') : null, status: enumValue(data.status ?? 'pending', 'Status', ['pending', 'verified', 'rejected', 'archived']) };
+      if (data.website) row.website = text(data.website, 'Website', 400);
+      if (row.website && !/^https:\/\//i.test(String(row.website))) fail(400, 'INVALID_INPUT', 'Website must use HTTPS.');
+      if (data.description !== undefined) row.description = text(data.description, 'Description', 2000, false) || null;
+      if (data.address !== undefined) row.address = text(data.address, 'Address', 300, false) || null;
+      if (data.verificationNote !== undefined) row.verification_note = text(data.verificationNote, 'Verification note', 1500, false) || null;
+      if (kind === 'organization') {
+        if (data.officialPhone !== undefined) row.official_phone = text(data.officialPhone, 'Official phone', 40, false) || null;
+        if (data.registrationNumber !== undefined) row.registration_number = text(data.registrationNumber, 'Registration number', 120, false) || null;
+      } else {
+        if (data.officialEmail) row.official_email = email(data.officialEmail, 'Official email');
+        if (data.accreditationDetails !== undefined) row.accreditation_details = text(data.accreditationDetails, 'Accreditation details', 2000, false) || null;
+      }
+      if (row.status === 'verified') { row.verified_by = actor!.id; row.verified_at = new Date().toISOString(); }
+      else { row.verified_by = null; row.verified_at = null; }
+      const recordId = payload.id ? uuid(payload.id, 'Network record ID') : null;
+      const result = recordId ? await service().from(table).update(row).eq('id', recordId).select('*').maybeSingle() : await service().from(table).insert({ ...row, created_by: actor!.id }).select('*').single();
+      if (recordId && !result.data && !result.error) fail(404, 'NOT_FOUND', 'The requested affiliation was not found.');
+      if (result.error) throw result.error; await audit(ctx, 'network_record_saved', kind, String((result.data as Dict).id), null, { status: row.status }); return { record: camel(result.data) };
+    }
+    case 'saveInternship': {
+      mustAdmin(); const data = object(payload.data, 'Listing data'); const organizationId = uuid(data.organizationId, 'Organisation ID');
+      const status = enumValue(data.status ?? 'draft', 'Listing status', ['draft', 'published', 'archived']);
+      const listingId = payload.id ? uuid(payload.id, 'Listing ID') : null;
+      const prior = listingId ? await service().from('internship_listings').select('organization_id,slots_total,slots_available,created_by,status').eq('id', listingId).maybeSingle() : { data: null, error: null };
+      if (prior.error) throw prior.error;
+      if (listingId && !prior.data) fail(404, 'NOT_FOUND', 'The requested placement was not found.');
+      const priorRow = prior.data as Dict | null;
+      if (priorRow && priorRow.organization_id !== organizationId) fail(409, 'INVALID_STATE', 'A placement cannot be moved to another organisation after creation.');
+      const reserved = priorRow ? Number(priorRow.slots_total) - Number(priorRow.slots_available) : 0;
+      const requestedAvailable = data.slotsAvailable !== undefined ? integer(data.slotsAvailable, 'Available slots', 0, 1000) : data.slots !== undefined ? integer(data.slots, 'Available slots', 0, 1000) : data.slotsTotal !== undefined ? integer(data.slotsTotal, 'Total slots', 1, 1000) : 1;
+      const total = data.slotsTotal === undefined ? requestedAvailable + reserved : integer(data.slotsTotal, 'Total slots', 1, 1000);
+      if (total > 1000) fail(400, 'INVALID_INPUT', 'The total number of placement slots cannot exceed 1,000.');
+      if (total < reserved) fail(409, 'INVALID_STATE', 'The total capacity cannot be lower than reserved applications.');
+      const available = data.slotsAvailable !== undefined ? integer(data.slotsAvailable, 'Available slots', 0, total - reserved) : data.slotsTotal !== undefined && data.slots === undefined ? total - reserved : integer(data.slots ?? requestedAvailable, 'Available slots', 0, total - reserved);
+      const row: Dict = { title: text(data.title, 'Title', 180), role: text(data.role, 'Role', 180), discipline: text(data.discipline, 'Discipline', 180, false) || null, organization_id: organizationId, town: text(data.town, 'Town', 100), region: enumValue(data.region, 'Region', [...REGIONS]), slots_total: total, slots_available: available, support: text(data.support, 'Support', 300, false) || null, stipend: text(data.stipend, 'Stipend', 300, false) || null, duration_weeks: data.durationWeeks ? integer(data.durationWeeks, 'Duration', 1, 104) : null, application_deadline: parseDate(data.applicationDeadline, 'Application deadline'), expected_start_date: parseDate(data.expectedStartDate, 'Start date'), expected_end_date: parseDate(data.expectedEndDate, 'End date'), supervisor_name: text(data.supervisorName, 'Supervisor name', 120, false) || null, coordinator_visit_week: text(data.coordinatorVisitWeek, 'Visit week', 40, false) || null, coordinator_visit_purpose: text(data.coordinatorVisitPurpose, 'Visit purpose', 240, false) || null, description: text(data.description, 'Description', 10000), requirements: text(data.requirements, 'Requirements', 5000, false) || null, application_instructions: text(data.applicationInstructions, 'Application instructions', 5000, false) || null, featured: data.featured === true, status };
+      const { data: org, error: orgError } = await service().from('organizations').select('status').eq('id', organizationId).maybeSingle(); if (orgError) throw orgError;
+      if (!org) return fail(400, 'INVALID_INPUT', 'Select an available host organisation.');
+      if (status === 'published' && org.status !== 'verified') fail(409, 'INVALID_STATE', 'Listings can be published only for verified organisations.');
+      if (status === 'published') { row.published_at = new Date().toISOString(); row.published_by = actor!.id; row.archived_at = null; }
+      else if (status === 'draft') { row.published_at = null; row.published_by = null; row.archived_at = null; }
+      else row.archived_at = new Date().toISOString();
+      let result;
+      if (listingId && priorRow) result = await service().from('internship_listings').update(row).eq('id', listingId).eq('slots_total', priorRow.slots_total).eq('slots_available', priorRow.slots_available).select('*').maybeSingle();
+      else result = await service().from('internship_listings').insert({ ...row, created_by: actor!.id }).select('*').single();
+      if (result.error) throw result.error;
+      if (!result.data) fail(409, 'INVALID_STATE', 'Placement capacity changed while you were editing. Reload and try again.');
+      await audit(ctx, 'internship_saved', 'internship_listing', String((result.data as Dict).id), priorRow, { status, slotsTotal: total, slotsAvailable: available }); return { record: listingDto(result.data as Dict) };
+    }
+    case 'deleteInternship': {
+      mustAdmin(); const listingId = uuid(payload.id, 'Listing ID'); const { data, error } = await service().from('internship_listings').delete().eq('id', listingId).select('id').maybeSingle(); if (error) throw error; if (!data) fail(404, 'NOT_FOUND', 'The requested placement was not found.'); await audit(ctx, 'internship_deleted', 'internship_listing', listingId, null, null); return { id: listingId };
+    }
+    case 'reviewPlacementRequest': {
+      mustAdmin(); const requestId = uuid(payload.requestId, 'Request ID'); const status = enumValue(payload.status, 'Review status', ['underReview', 'changesRequested', 'rejected', 'approved']); const note = text(payload.note, 'Review note', 1500, false);
+      const { data, error } = await service().rpc('admin_review_placement_request', { p_actor: actor!.id, p_request_id: requestId, p_status: status, p_note: note }); if (error) throw error; return { id: requestId, status, listingId: asDict(data).listing_id ?? null };
+    }
+    case 'publishPlacementRequest': {
+      mustAdmin(); const requestId = uuid(payload.requestId, 'Request ID'); const { data, error } = await service().rpc('admin_publish_placement_request', { p_actor: actor!.id, p_request_id: requestId }); if (error) throw error; return { id: requestId, status: 'published', listingId: asDict(data).listing_id ?? null };
+    }
+    case 'reviewApplication': {
+      mustAdmin(); const applicationId = uuid(payload.applicationId, 'Application ID'); const status = enumValue(payload.status, 'Application status', ['underReview', 'shortlisted', 'accepted', 'rejected']); const note = text(payload.note, 'Review note', 1000, false);
+      const { error } = await service().rpc('admin_review_application', { p_actor: actor!.id, p_application_id: applicationId, p_status: status, p_note: note }); if (error) throw error; return { id: applicationId, status };
+    }
+    case 'reviewPlacementChangeRequest': {
+      mustAdmin(); const changeId = uuid(payload.id, 'Change request ID'); const decision = enumValue(payload.decision, 'Decision', ['approved', 'rejected']); const change = await getById(service(), 'placement_change_requests', changeId);
+      if (change.status !== 'pending') fail(409, 'INVALID_STATE', 'This change request has already been reviewed.');
+      const { data, error } = await service().from('placement_change_requests').update({ status: decision, review_note: text(payload.note, 'Review note', 1500, false) || null, reviewed_by: actor!.id, reviewed_at: new Date().toISOString() }).eq('id', changeId).eq('status', 'pending').select('id').maybeSingle(); if (error) throw error;
+      if (!data) fail(409, 'INVALID_STATE', 'This change request has already been reviewed.');
+      await audit(ctx, 'placement_change_reviewed', 'placement_change_request', changeId, { status: 'pending' }, { status: decision }); return { id: changeId, status: decision };
+    }
+    case 'publishPlacementChangeRequest': {
+      mustAdmin(); const changeId = uuid(payload.id, 'Change request ID'); const { error } = await service().rpc('admin_publish_placement_change_request', { p_actor: actor!.id, p_change_request_id: changeId }); if (error) throw error; return { id: changeId, status: 'published' };
+    }
+    case 'setUserRole': {
+      mustAdmin(); const targetId = uuid(payload.uid, 'User ID'); const role = enumValue(payload.role, 'Role', ['student', 'hostSupervisor', 'universityCoordinator']); if (targetId === actor!.id) fail(403, 'FORBIDDEN', 'You cannot change your own role.');
+      const target = await getById(service(), 'profiles', targetId); if (target.role === 'platformAdmin' || target.protected_admin) fail(403, 'FORBIDDEN', 'Administrator profiles are operator-managed.');
+      const patch: Dict = { role, institution_id: null, organization_id: null };
+      if (role === 'hostSupervisor') { if (!target.organization_id) fail(409, 'AFFILIATION_REQUIRED', 'Link a verified host organisation before assigning the host role.'); const affiliation = await getById(service(), 'organizations', String(target.organization_id)); if (affiliation.status !== 'verified') fail(409, 'AFFILIATION_REQUIRED', 'Link a verified host organisation before assigning the host role.'); patch.organization_id = target.organization_id; }
+      if (role === 'universityCoordinator') { if (!target.institution_id) fail(409, 'AFFILIATION_REQUIRED', 'Link a verified institution before assigning the coordinator role.'); const affiliation = await getById(service(), 'institutions', String(target.institution_id)); if (affiliation.status !== 'verified') fail(409, 'AFFILIATION_REQUIRED', 'Link a verified institution before assigning the coordinator role.'); patch.institution_id = target.institution_id; }
+      const { error } = await service().from('profiles').update(patch).eq('id', targetId); if (error) throw error; await audit(ctx, 'user_role_changed', 'profile', targetId, { role: target.role }, { role }); return { id: targetId, role };
+    }
+    case 'setUserAffiliation': {
+      mustAdmin(); const targetId = uuid(payload.uid, 'User ID'); const kind = enumValue(payload.kind, 'Affiliation type', ['organization', 'institution']); const affiliationId = uuid(payload.affiliationId, 'Affiliation ID');
+      const target = await getById(service(), 'profiles', targetId); if (target.role === 'platformAdmin' || target.protected_admin) fail(403, 'FORBIDDEN', 'Administrator profiles are operator-managed.');
+      if ((kind === 'organization' && target.role !== 'hostSupervisor') || (kind === 'institution' && target.role !== 'universityCoordinator')) fail(409, 'INVALID_STATE', 'Affiliation type does not match this account role.');
+      const affiliation = await getById(service(), kind === 'organization' ? 'organizations' : 'institutions', affiliationId); if (affiliation.status !== 'verified') fail(409, 'INVALID_STATE', 'Accounts may be linked only to verified affiliations.');
+      const patch = kind === 'organization' ? { organization_id: affiliationId, institution_id: null } : { institution_id: affiliationId, organization_id: null };
+      const { error } = await service().from('profiles').update(patch).eq('id', targetId); if (error) throw error; await audit(ctx, 'user_affiliation_changed', 'profile', targetId, null, { kind, affiliationId }); return { id: targetId, kind, affiliationId };
+    }
+    case 'setAccountStatus': {
+      mustAdmin(); const targetId = uuid(payload.uid, 'User ID'); const status = enumValue(payload.status, 'Account status', ['active', 'suspended']); const target = await getById(service(), 'profiles', targetId);
+      if (targetId === actor!.id) fail(403, 'FORBIDDEN', 'You cannot change your own account status.');
+      if (target.protected_admin && (status !== 'active' || !isMainAdmin(actor!))) fail(403, 'FORBIDDEN', 'Only a Main Administrator may reactivate a protected administrator.');
+      if (target.role === 'platformAdmin' && !isMainAdmin(actor!)) fail(403, 'MAIN_ADMIN_REQUIRED', 'Main Administrator access is required to manage administrator status.');
+      const { error } = await service().from('profiles').update({ status }).eq('id', targetId); if (error) throw error; await audit(ctx, 'account_status_changed', 'profile', targetId, { status: target.status }, { status }); return { id: targetId, status };
+    }
+    case 'setAdminAccess': {
+      if (!actor) return fail(401, 'UNAUTHENTICATED', 'Sign in to continue.'); mainAdmin(actor); const targetId = uuid(payload.uid, 'User ID'); const grant = payload.admin === true;
+      if (targetId === actor.id) fail(403, 'FORBIDDEN', 'You cannot change your own administrator access.');
+      const target = await getById(service(), 'profiles', targetId); if (target.protected_admin) fail(403, 'FORBIDDEN', 'Protected administrator identities cannot be changed here.');
+      if (grant) {
+        const { data: authUser, error: authError } = await service().auth.admin.getUserById(targetId); if (authError || !authUser.user?.email_confirmed_at) fail(409, 'EMAIL_UNVERIFIED', 'The account must have a confirmed email before administrator access is granted.');
+        const { error } = await service().from('profiles').update({ role: 'platformAdmin', status: 'active', protected_admin: false, organization_id: null, institution_id: null }).eq('id', targetId); if (error) throw error;
+      } else {
+        if (target.role !== 'platformAdmin') fail(409, 'INVALID_STATE', 'This account is not an administrator.');
+        const { error } = await service().from('profiles').update({ role: 'student', protected_admin: false, organization_id: null, institution_id: null }).eq('id', targetId); if (error) throw error;
+      }
+      await audit(ctx, grant ? 'administrator_granted' : 'administrator_revoked', 'profile', targetId, { role: target.role }, { role: grant ? 'platformAdmin' : 'student' }); return { uid: targetId, admin: grant };
+    }
+    case 'reviewRegistration': {
+      mustAdmin(); const targetId = uuid(payload.uid, 'User ID'); const decision = enumValue(payload.decision, 'Decision', ['approved', 'rejected']); const target = await getById(service(), 'profiles', targetId);
+      if (!['hostSupervisor', 'universityCoordinator'].includes(String(target.role)) || target.status !== 'pending') fail(409, 'INVALID_STATE', 'This registration is not awaiting review.');
+      let affiliationTable = ''; let affiliationId = '';
+      if (target.role === 'hostSupervisor') { affiliationTable = 'organizations'; affiliationId = String(target.organization_id ?? ''); }
+      else { affiliationTable = 'institutions'; affiliationId = String(target.institution_id ?? ''); }
+      if (decision === 'approved') {
+        if (!affiliationId) fail(409, 'AFFILIATION_REQUIRED', 'A pending affiliation record must be reviewed and linked first.');
+        const affiliation = await getById(service(), affiliationTable, affiliationId); if (affiliation.status !== 'verified') fail(409, 'AFFILIATION_REQUIRED', 'Verify the linked affiliation before activating this account.');
+      }
+      const { error } = await service().from('profiles').update({ status: decision === 'approved' ? 'active' : 'rejected' }).eq('id', targetId); if (error) throw error;
+      await audit(ctx, 'registration_reviewed', 'profile', targetId, { status: target.status }, { status: decision === 'approved' ? 'active' : 'rejected' }); return { id: targetId, status: decision === 'approved' ? 'active' : 'rejected' };
+    }
+    case 'assignPlacementSupervisor': {
+      mustAdmin(); const placementId = uuid(payload.placementId, 'Placement ID'); const supervisorUid = uuid(payload.supervisorUid, 'Supervisor ID'); const p = await getById(service(), 'placements', placementId); const supervisor = await getById(service(), 'profiles', supervisorUid);
+      if (supervisor.role !== 'hostSupervisor' || supervisor.status !== 'active' || supervisor.organization_id !== p.organization_id) fail(409, 'INVALID_STATE', 'The supervisor must be active and linked to the placement’s host organisation.');
+      const org = await getById(service(), 'organizations', String(p.organization_id)); if (org.status !== 'verified') fail(409, 'INVALID_STATE', 'The host organisation is not verified.');
+      const { error } = await service().from('placements').update({ supervisor_id: supervisorUid }).eq('id', placementId); if (error) throw error;
+      await audit(ctx, 'placement_supervisor_assigned', 'placement', placementId, { supervisorId: p.supervisor_id }, { supervisorId: supervisorUid }); return { id: placementId, supervisorUid };
+    }
+    case 'setPlacementStatus': {
+      mustAdmin(); const placementId = uuid(payload.placementId, 'Placement ID'); const status = enumValue(payload.status, 'Placement status', ['completed', 'cancelled', 'archived']); const p = await getById(service(), 'placements', placementId);
+      const { error } = await service().from('placements').update({ status, completed_at: status === 'completed' ? new Date().toISOString() : null, archived_at: status === 'archived' ? new Date().toISOString() : null }).eq('id', placementId); if (error) throw error;
+      await audit(ctx, 'placement_status_changed', 'placement', placementId, { status: p.status }, { status }); return { id: placementId, status };
+    }
+    case 'resolveEnquiry': {
+      mustAdmin(); const enquiryId = uuid(payload.id, 'Enquiry ID'); const status = enumValue(payload.status, 'Enquiry status', ['new', 'inProgress', 'resolved']);
+      const prior = await getById(service(), 'enquiries', enquiryId);
+      if (prior.status === 'closed') fail(409, 'INVALID_STATE', 'Closed enquiries cannot be reopened.');
+      const patch = { status, resolved_by: status === 'resolved' ? actor!.id : null, resolved_at: status === 'resolved' ? new Date().toISOString() : null };
+      const { data, error } = await service().from('enquiries').update(patch).eq('id', enquiryId).eq('status', prior.status).select('id').maybeSingle();
+      if (error) throw error; if (!data) fail(409, 'INVALID_STATE', 'This enquiry changed while it was being updated. Reload and try again.');
+      await audit(ctx, 'enquiry_status_changed', 'enquiry', enquiryId, { status: prior.status }, { status }); return { id: enquiryId, status };
+    }
+    case 'reviewContentReport': {
+      mustAdmin(); const reportId = uuid(payload.id, 'Report ID'); const status = enumValue(payload.status, 'Report status', ['underReview', 'dismissed', 'actionTaken']); const report = await getById(service(), 'content_reports', reportId);
+      if (!['new', 'underReview'].includes(String(report.status))) fail(409, 'INVALID_STATE', 'This content report has already been resolved.');
+      if (status === 'actionTaken') {
+        const type = String(report.target_type);
+        const targetId = String(report.target_id);
+        const mapping: Record<string, { table: string; patch: Dict }> = {
+          internship: { table: 'internship_listings', patch: { status: 'archived', archived_at: new Date().toISOString() } },
+          organization: { table: 'organizations', patch: { status: 'archived' } },
+          institution: { table: 'institutions', patch: { status: 'archived' } },
+        };
+        const configured = mapping[type];
+        const candidates = configured ? [configured] : type === 'content' ? Object.values(CONTENT_TABLES).map(({ table }) => ({ table, patch: { status: 'archived' } })) : [];
+        let archived = false;
+        for (const candidate of candidates) {
+          const found = await service().from(candidate.table).select('id').eq('id', targetId).maybeSingle();
+          if (found.error) throw found.error;
+          if (!found.data) continue;
+          const updated = await service().from(candidate.table).update(candidate.patch).eq('id', targetId).select('id').maybeSingle();
+          if (updated.error) throw updated.error;
+          archived = Boolean(updated.data);
+          break;
+        }
+        if (!archived) fail(404, 'NOT_FOUND', 'The reported content is no longer available.');
+      }
+      const { data, error } = await service().from('content_reports').update({ status, reviewed_by: actor!.id, reviewed_at: new Date().toISOString() }).eq('id', reportId).eq('status', report.status).select('id').maybeSingle(); if (error) throw error;
+      if (!data) fail(409, 'INVALID_STATE', 'This content report has already been resolved.');
+      await audit(ctx, 'content_report_reviewed', 'content_report', reportId, { status: report.status }, { status }); return { id: reportId, status };
+    }
+    case 'getLogbookAttachmentDownload':
+    case 'createLogbookAttachmentUpload':
+    case 'completeLogbookAttachmentUpload':
+    case 'createProfileUpload':
+    case 'completeProfileUpload':
+    case 'createProfileDownload':
+      return fail(501, 'FILE_STORAGE_PHASE4', 'Private file upload and download are not available until Phase 4 storage is configured. No file was uploaded or authorized.');
+    default: fail(404, 'UNKNOWN_ACTION', 'This application operation is not supported.');
+  }
+}
+
+function flattenSiteData(value: unknown): Dict {
+  const allowed = ['announcement', 'checklist', 'chapters', 'chapterGuidance'];
+  const sections = Array.isArray(value)
+    ? Object.fromEntries(value.filter((item) => item && typeof item === 'object' && !Array.isArray(item)).map((item) => [String((item as Dict).key), (item as Dict).value]))
+    : asDict(value);
+  return Object.fromEntries(allowed.filter((key) => typeof sections[key] === 'string').map((key) => [key, sections[key]]));
+}
+function requestToken(ctx: Context): string | undefined { return (ctx as Context & { token?: string }).token; }
+
+async function adminDashboard(ctx: Context): Promise<unknown> {
+  if (!ctx.actor) return fail(401, 'UNAUTHENTICATED', 'Sign in to continue.'); admin(ctx.actor);
+  const db = ctx.service();
+  const groups: Record<string, string> = { users: 'profiles', organizations: 'organizations', institutions: 'institutions', internships: 'internship_listings', placementRequests: 'placement_requests', applications: 'applications', placements: 'placements', logbookEntries: 'logbook_entries', enquiries: 'enquiries' };
+  const snapshots: Record<string, Dict[]> = {};
+  const metrics: Dict = {};
+  await Promise.all(Object.entries(groups).map(async ([key, table]) => {
+    const { data, error, count } = await db.from(table).select('*', { count: 'exact' }).order('created_at', { ascending: false }).limit(key === 'users' ? 200 : 500);
+    if (error) throw error;
+    const rows = (data ?? []) as Dict[]; snapshots[key] = rows;
+    const byStatus: Record<string, number> = {}; const byRole: Record<string, number> = {};
+    for (const row of rows) { if (row.status) byStatus[String(row.status)] = (byStatus[String(row.status)] ?? 0) + 1; if (row.role) byRole[String(row.role)] = (byRole[String(row.role)] ?? 0) + 1; }
+    metrics[key === 'internships' ? 'internships' : key] = { total: count ?? rows.length, byStatus, byRole, ...(key === 'internships' ? { availableSlots: rows.filter((row) => row.status === 'published').reduce((sum, row) => sum + Number(row.slots_available ?? 0), 0) } : {}) };
+  }));
+  const tables = ['events', 'resources', 'faqs', 'templates', 'news', 'testimonials', 'audit_logs', 'student_skills'];
+  const extra: Record<string, Dict[]> = {};
+  await Promise.all(tables.map(async (table) => { const { data, error } = await db.from(table).select('*').order(table === 'audit_logs' ? 'created_at' : 'updated_at', { ascending: false }).limit(table === 'audit_logs' ? 100 : 500); if (error) throw error; extra[table] = (data ?? []) as Dict[]; }));
+  const [{ data: currentSettings, error: settingsError }, { data: skillEndorsements, error: skillEndorsementError }] = await Promise.all([
+    db.from('site_settings').select('id,data,status,updated_at').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
+    db.from('skill_endorsements').select('skill_id,placement_id,supervisor_id,note,created_at').order('created_at', { ascending: false }).limit(2000),
+  ]);
+  if (settingsError) throw settingsError; if (skillEndorsementError) throw skillEndorsementError;
+  const siteSettings = currentSettings ? { ...asDict(currentSettings.data), status: currentSettings.status } : null;
+  const endorsementsBySkill = new Map<string, Dict[]>();
+  for (const endorsement of (skillEndorsements ?? []) as Dict[]) endorsementsBySkill.set(String(endorsement.skill_id), [...(endorsementsBySkill.get(String(endorsement.skill_id)) ?? []), endorsement]);
+  const [orgs, institutions, userRows, listingRows, appRows, placementRows, logRows, skillRows, enquiryRows] = [snapshots.organizations ?? [], snapshots.institutions ?? [], snapshots.users ?? [], snapshots.internships ?? [], snapshots.applications ?? [], snapshots.placements ?? [], snapshots.logbookEntries ?? [], extra.student_skills ?? [], snapshots.enquiries ?? []];
+  const enrichedProfiles = await Promise.all(userRows.map(async (profile) => {
+    const [org, inst] = await Promise.all([
+      profile.organization_id ? db.from('organizations').select('name,status').eq('id', profile.organization_id).maybeSingle() : Promise.resolve({ data: null }),
+      profile.institution_id ? db.from('institutions').select('name,status').eq('id', profile.institution_id).maybeSingle() : Promise.resolve({ data: null }),
+    ]);
+    return { ...asDict(camel(profile)), organizationName: org.data?.name, organizationStatus: org.data?.status, institutionName: inst.data?.name, institutionStatus: inst.data?.status };
+  }));
+  const listingView = listingRows.map((row) => ({ ...asDict(camel(row)), host: orgs.find((org) => org.id === row.organization_id)?.name ?? '', slots: row.slots_available }));
+  const appView = await Promise.all(appRows.map(async (row) => {
+    const student = await db.from('profiles').select('display_name').eq('id', row.student_id).maybeSingle();
+    const listing = listingRows.find((item) => item.id === row.internship_id);
+    return { ...asDict(camel(row)), studentName: student.data?.display_name, studentUid: row.student_id, internshipTitle: listing?.title, internshipId: row.internship_id, createdAt: row.submitted_at };
+  }));
+  const placementView = placementRows.map((row) => ({ ...asDict(camel(row)), studentUid: row.student_id, supervisorUid: row.supervisor_id, internshipTitle: listingRows.find((item) => item.id === row.internship_id)?.title }));
+  const applicationsByStatus = asDict(asDict(metrics.applications).byStatus);
+  const userMetric = asDict(metrics.users); userMetric.students = snapshots.users?.filter((row) => row.role === 'student').length ?? 0;
+  const activePlaced = new Set(placementRows.filter((row) => ['active', 'completed'].includes(String(row.status))).map((row) => String(row.student_id))).size;
+  userMetric.placedStudents = activePlaced; userMetric.seekingStudents = Math.max(0, Number(userMetric.students) - activePlaced);
+  const recordsByTable: Record<string, Dict[]> = { ...snapshots, organizations: orgs, institutions, internship_listings: listingRows };
+  const accountsPage = await db.auth.admin.listUsers({ page: 1, perPage: 1000 });
+  if (accountsPage.error) throw accountsPage.error;
+  const accountRows = (accountsPage.data.users ?? []).map((user) => {
+    const p = userRows.find((row) => row.id === user.id) ?? {};
+    return { uid: user.id, email: user.email ?? '', displayName: p.display_name ?? '', emailVerified: Boolean(user.email_confirmed_at), isAdmin: p.role === 'platformAdmin', protectedAdmin: p.protected_admin === true, profileRole: p.role ?? null, status: p.status ?? 'pending', createdAt: p.created_at ?? user.created_at };
+  });
+  return { data: { users: enrichedProfiles, internships: listingView, applications: appView, placements: placementView, logbookEntries: logRows.map((row) => ({ ...asDict(camel(row)), studentUid: row.student_id })), events: (extra.events ?? []).map(camel), resources: (extra.resources ?? []).map(camel), faqs: (extra.faqs ?? []).map(camel), news: (extra.news ?? []).map(camel), testimonials: (extra.testimonials ?? []).map(camel), templates: (extra.templates ?? []).map(camel), enquiries: enquiryRows.map(camel), auditLogs: (extra.audit_logs ?? []).map(camel), organizations: orgs.map(camel), institutions: institutions.map(camel), placementRequests: (snapshots.placementRequests ?? []).map((row) => ({ ...asDict(camel(row)), organizationName: orgs.find((org) => org.id === row.organization_id)?.name })), skills: skillRows.map((row) => ({ ...asDict(camel(row)), studentUid: row.student_id, skillId: row.id, endorsements: (endorsementsBySkill.get(String(row.id)) ?? []).slice(0, 20).map((endorsement) => ({ placementId: endorsement.placement_id, supervisorUid: endorsement.supervisor_id, note: endorsement.note, createdAt: endorsement.created_at })) })), siteSettings, metrics: { ...metrics, users: userMetric, applications: { ...asDict(metrics.applications), byStatus: applicationsByStatus }, placements: metrics.placements, logbookEntries: metrics.logbookEntries, enquiries: metrics.enquiries, organizations: metrics.organizations, institutions: metrics.institutions, placementRequests: metrics.placementRequests, internships: metrics.internships } }, accounts: accountRows, scanned: Object.fromEntries(Object.entries(recordsByTable).map(([key, value]) => [key, value.length])) };
+}
+
+async function adminQuery(payload: Dict, ctx: Context): Promise<unknown> {
+  if (!ctx.actor) return fail(401, 'UNAUTHENTICATED', 'Sign in to continue.'); admin(ctx.actor);
+  const collection = text(payload.collection, 'Collection', 60); const spec = ADMIN_COLLECTIONS[collection]; if (!spec) fail(400, 'INVALID_INPUT', 'This administrator collection is not supported.');
+  const pageSize = Math.min(integer(payload.pageSize ?? 25, 'Page size', 1, 100), 100); const offset = offsetFrom(payload.cursor);
+  let query = ctx.service().from(spec.table).select('*').order('created_at', { ascending: false }).range(offset, offset + pageSize - 1);
+  if (payload.status && spec.status) query = query.eq(spec.status, text(payload.status, 'Status', 40));
+  if (payload.region && spec.region) query = query.eq(spec.region, enumValue(payload.region, 'Region', [...REGIONS]));
+  if (payload.from) query = query.gte('created_at', parseDate(payload.from, 'From date', false)!);
+  if (payload.to) query = query.lte('created_at', parseDate(payload.to, 'To date', false)!);
+  if (payload.q && spec.search) { const q = text(payload.q, 'Search', 120).replace(/[%_,()]/g, ' ').trim(); if (q) query = query.ilike(spec.search, `%${q}%`); }
+  const { data, error } = await query; if (error) throw error;
+  const rows = (data ?? []) as Dict[];
+  const converted = await Promise.all(rows.map(async (row) => {
+    const result = asDict(camel(row));
+    if (collection === 'supportConversations') result.hostUid = row.host_id;
+    if (collection === 'hostPlacementChangeRequests') { result.listingId = row.listing_id; result.organizationId = row.organization_id; }
+    if (collection === 'placementRequests') result.organizationName = (await ctx.service().from('organizations').select('name').eq('id', row.organization_id).maybeSingle()).data?.name;
+    if (collection === 'internships') { result.host = (await ctx.service().from('organizations').select('name').eq('id', row.organization_id).maybeSingle()).data?.name ?? ''; result.slots = row.slots_total; }
+    if (collection === 'users') { result.uid = row.id; }
+    return result;
+  }));
+  return { ...paged(converted, offset, pageSize), scanned: converted.length, bounded: offset + converted.length >= 100000 };
+}
+
+async function readLimitedBody(request: Request): Promise<string> {
+  if (!request.body) return '';
+  const reader = request.body.getReader(); const chunks: Uint8Array[] = []; let total = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_BODY_BYTES) { await reader.cancel(); fail(413, 'REQUEST_TOO_LARGE', 'The request exceeds the allowed size.'); }
+      chunks.push(value);
+    }
+  } finally { reader.releaseLock(); }
+  const bytes = new Uint8Array(total); let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return new TextDecoder().decode(bytes);
+}
+
+async function handle(request: Request): Promise<Response> {
+  const requestId = request.headers.get('x-request-id')?.slice(0, 100) || crypto.randomUUID();
+  const cors = allowedOrigins(request);
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+  if (request.method !== 'POST') { const response = failResponse(new ApiError(405, 'METHOD_NOT_ALLOWED', 'Use POST for application API requests.'), requestId); cors.forEach((value, key) => response.headers.set(key, value)); return response; }
+  if (!/^application\/json(?:;|$)/i.test(request.headers.get('content-type') ?? '')) { const response = failResponse(new ApiError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Send a JSON request body.'), requestId); cors.forEach((value, key) => response.headers.set(key, value)); return response; }
+  const origin = request.headers.get('origin');
+  if (origin && !cors.has('access-control-allow-origin')) { const response = failResponse(new ApiError(403, 'ORIGIN_NOT_ALLOWED', 'This origin is not allowed.'), requestId); cors.forEach((value, key) => response.headers.set(key, value)); return response; }
+  const contentLength = Number(request.headers.get('content-length') ?? 0);
+  if (contentLength > MAX_BODY_BYTES) { const response = failResponse(new ApiError(413, 'REQUEST_TOO_LARGE', 'The request exceeds the allowed size.'), requestId); cors.forEach((value, key) => response.headers.set(key, value)); return response; }
+  let bodyText = '';
+  try { bodyText = await readLimitedBody(request); }
+  catch (error) { const response = failResponse(error, requestId); cors.forEach((value, key) => response.headers.set(key, value)); return response; }
+  let payload: Dict;
+  try { payload = object(JSON.parse(bodyText)); }
+  catch (error) { const response = failResponse(error instanceof ApiError ? error : new ApiError(400, 'INVALID_JSON', 'The request body must be valid JSON.'), requestId); cors.forEach((value, key) => response.headers.set(key, value)); return response; }
+  let response: Response;
+  try {
+    const url = env('SUPABASE_URL'); const anonKey = env('SUPABASE_ANON_KEY');
+    const authorization = request.headers.get('authorization');
+    const token = authorization?.match(/^Bearer\s+([^\s]+)$/i)?.[1];
+    const actor = await authenticatedActor(request, url, anonKey);
+    let serviceClient: SupabaseClient | null = null;
+    const context: Context & { token?: string } = {
+      requestId, actor, token,
+      service: () => {
+        if (serviceClient) return serviceClient;
+        const key = env('SUPABASE_SERVICE_ROLE_KEY');
+        serviceClient = client(url, key);
+        return serviceClient;
+      },
+    };
+    const action = text(payload.action, 'Action', 80);
+    const data = await runAction(action, payload, context);
+    response = ok(data);
+  } catch (error) { response = failResponse(error, requestId); }
+  cors.forEach((value, key) => response.headers.set(key, value));
+  response.headers.set('x-request-id', requestId);
+  response.headers.set('cache-control', 'no-store');
+  response.headers.set('x-content-type-options', 'nosniff');
+  return response;
+}
+
+Deno.serve(handle);

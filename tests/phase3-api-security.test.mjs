@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+
+const root = new URL('../', import.meta.url);
+const api = await readFile(new URL('supabase/functions/app-api/index.ts', root), 'utf8');
+const migration = await readFile(new URL('supabase/migrations/20261208234000_phase3_api_security.sql', root), 'utf8');
+const schema = await readFile(new URL('supabase/migrations/20261208230000_initial_application_schema.sql', root), 'utf8');
+const browserApi = await readFile(new URL('src/lib/api.ts', root), 'utf8');
+const contains = (source, pattern, message) => assert.ok(pattern.test(source), message);
+
+test('JWT identity and role come from verified Auth and the trusted profiles row', () => {
+  contains(api, /auth\.getUser\(token\)/, 'security invariant failed');
+  contains(api, /getProfile\(db, user\.id\)/, 'security invariant failed');
+  contains(api, /activeRole\(actor, \.\.\.roles\)/, 'security invariant failed');
+  assert.doesNotMatch(api, /payload\.(?:userId|uid|role|isAdmin)\s*\|\|/);
+});
+
+test('service-role use is isolated to server-side function code and privileged calls require actor checks', () => {
+  contains(api, /env\('SUPABASE_SERVICE_ROLE_KEY'\)/, 'service-role secret must be read in the Edge Function');
+  contains(migration, /admin_save_site_settings[\s\S]*?p_actor uuid[\s\S]*?role = 'platformAdmin' and status = 'active'/, 'security invariant failed');
+  contains(migration, /admin_review_application[\s\S]*?role = 'platformAdmin' and status = 'active'/, 'security invariant failed');
+  contains(migration, /grant execute on function public\.admin_review_application[\s\S]*?to service_role/, 'security invariant failed');
+  assert.doesNotMatch(browserApi, /SERVICE_ROLE|service_role|SUPABASE_SERVICE_ROLE_KEY/);
+});
+
+test('ordinary admins cannot mint or mutate protected administrator identities', () => {
+  contains(migration, /profiles_protected_admin_role_check[\s\S]*?not protected_admin or role = 'platformAdmin'/, 'protected-admin constraint must be one-way');
+  contains(migration, /create or replace function public\.is_main_admin\(\)/, 'Main Admin helper is required');
+  contains(migration, /Only a Main Administrator may manage administrator identities/, 'ordinary admins must not manage admin identities');
+  contains(api, /case 'setAdminAccess':[\s\S]*?mainAdmin\(actor\)/, 'administrator grants must require Main Admin');
+});
+
+test('hosts cannot publish listings or apply change requests without administrative approval', () => {
+  contains(api, /case 'submitPlacementRequest':[\s\S]*?active\('hostSupervisor'\)/, 'security invariant failed');
+  contains(api, /case 'createPlacementChangeRequest':[\s\S]*?active\('hostSupervisor'\)/, 'security invariant failed');
+  contains(api, /case 'saveInternship':[\s\S]*?mustAdmin\(\)/, 'security invariant failed');
+  contains(api, /admin_publish_placement_change_request/, 'security invariant failed');
+  assert.match(migration, /only an approved change request may be published/i);
+  contains(migration, /create or replace function public\.admin_publish_placement_request/, 'security invariant failed');
+});
+
+test('application submission and withdrawal enforce student ownership and reserve capacity transactionally', () => {
+  contains(api, /case 'submitApplication':[\s\S]*?active\('student'\)[\s\S]*?rpc\('apply_for_listing'/, 'security invariant failed');
+  contains(api, /case 'withdrawApplication':[\s\S]*?active\('student'\)[\s\S]*?rpc\('withdraw_application'/, 'security invariant failed');
+  contains(migration, /for update;[\s\S]*?insert into public\.applications[\s\S]*?slots_available = slots_available - 1/, 'security invariant failed');
+  contains(migration, /where id = p_application_id and student_id = v_user for update/, 'security invariant failed');
+  contains(migration, /revoke insert, update on public\.applications from authenticated/, 'security invariant failed');
+});
+
+test('logbook writes are owner-scoped and review uses compare-and-set to prevent duplicate decisions', () => {
+  contains(api, /update\(patch\)\.eq\('id', entryId\)\.eq\('student_id', actor!\.id\)\.in\('status', submit \? \['draft', 'returned'\] : \['draft', 'returned'\]\)/, 'security invariant failed');
+  contains(api, /update\(\{ status: decision[\s\S]*?\.eq\('status', 'pending'\)/, 'security invariant failed');
+  contains(migration, /logbook_owner_or_related_select[\s\S]*?p\.supervisor_id = h\.id/, 'security invariant failed');
+});
+
+test('logbook and coordinator RLS permit the connected workflows only for active owners and verified institutions', () => {
+  contains(migration, /logbook_student_insert[\s\S]*?status in \('draft', 'pending'\)[\s\S]*?p\.student_id = auth\.uid\(\)/, 'students may insert only their own active-placement entries');
+  contains(migration, /logbook_student_update[\s\S]*?status in \('draft', 'returned'\)[\s\S]*?status in \('draft', 'returned', 'pending'\)/, 'student updates must remain in permitted logbook states');
+  contains(migration, /visits_coordinator_insert[\s\S]*?i\.status = 'verified'[\s\S]*?p\.institution_id = c\.institution_id/, 'coordinator visits must be institution-scoped');
+});
+
+test('assessment writes are disabled until a field-safe, placement-scoped write workflow exists', () => {
+  contains(migration, /drop policy if exists assessments_assessor_update/, 'security invariant failed');
+  contains(migration, /revoke update on public\.assessments from authenticated/, 'security invariant failed');
+  contains(migration, /assessments_related_select[\s\S]*?i\.status = 'verified'/, 'security invariant failed');
+  assert.doesNotMatch(api, /case ['"](?:save|update|review)Assessment/);
+});
+
+test('support conversations and messages are limited to active participants', () => {
+  contains(migration, /revoke update on public\.support_conversations from authenticated/, 'security invariant failed');
+  contains(migration, /support_conversations_participant_select[\s\S]*?role = 'hostSupervisor' and h\.status = 'active'/, 'security invariant failed');
+  contains(migration, /support_messages_participant_insert[\s\S]*?sender_id = auth\.uid\(\)/, 'security invariant failed');
+  contains(api, /if \(actor!\.profile\.role === 'hostSupervisor' && conversation\.host_id !== actor!\.id\) fail\(403/, 'security invariant failed');
+});
+
+test('notifications are recipient-scoped and content validation rejects unsafe or unsupported values', () => {
+  contains(api, /from\('notifications'\)\.select[\s\S]*?eq\('recipient_id', actor!\.id\)/, 'security invariant failed');
+  contains(api, /eq\('id', notificationId\)\.eq\('recipient_id', actor!\.id\)/, 'security invariant failed');
+  contains(api, /const MAX_BODY_BYTES = 64 \* 1024/, 'security invariant failed');
+  contains(api, /readLimitedBody\(request\)/, 'security invariant failed');
+  contains(api, /application\\\/json/, 'security invariant failed');
+  contains(api, /UNSUPPORTED_MEDIA_TYPE/, 'security invariant failed');
+  contains(api, /replace\(\/\[%_,\(\)\]/, 'security invariant failed');
+});
+
+test('public base-table grants expose only reviewed columns and private table mutations remain protected', () => {
+  contains(migration, /revoke select on public\.organizations, public\.institutions from anon, authenticated/, 'security invariant failed');
+  contains(migration, /grant select \(id, name, town, region, website, description, status\) on public\.organizations, public\.institutions to anon, authenticated/, 'security invariant failed');
+  contains(migration, /revoke select on public\.events, public\.resources, public\.faqs, public\.templates, public\.news, public\.testimonials, public\.site_pages, public\.site_settings from anon, authenticated/, 'security invariant failed');
+  contains(schema, /grant select on public\.organizations, public\.institutions, public\.internship_listings, public\.events/, 'security invariant failed');
+  contains(migration, /grant select \(id, title, role, discipline,[\s\S]*?to anon/, 'security invariant failed');
+});
+
+test('file workflows remain explicit Phase 4 errors and saved events are not falsely persisted', () => {
+  contains(api, /FILE_STORAGE_PHASE4/, 'security invariant failed');
+  contains(api, /No file was uploaded or authorized/, 'security invariant failed');
+  assert.doesNotMatch(api, /saved_events|event_bookmarks/);
+});
+
+test('the Phase 2 policy count is documented from actual declarations', () => {
+  assert.equal([...schema.matchAll(/^create policy\s/igm)].length, 81);
+});

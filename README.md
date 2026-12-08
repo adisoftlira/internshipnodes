@@ -1,10 +1,6 @@
 # InternshipNodes Uganda
 
-InternshipNodes Uganda is a React application hosted on Firebase Hosting. Supabase Auth remains the identity provider for students, host supervisors, university coordinators, and administrators.
-
-Phase 1 removes the former Firebase database and Cloud Functions implementation. This is a clean backend reset, not a data migration. No legacy records, collections, documents, files, or compatibility adapters are being preserved.
-
-The `app-api` Supabase Edge Function is currently a deployable placeholder. It returns an explicit `503` response while the fresh Supabase PostgreSQL, Cloudflare R2, and secure server-side operations are designed in later phases. Frontend pages and authentication interfaces remain unchanged; data-backed workflows are temporarily unavailable rather than simulated.
+InternshipNodes Uganda is a React application hosted on Firebase Hosting. Supabase Auth provides identity, PostgreSQL stores application data, and the `app-api` Supabase Edge Function serves validated application workflows. Firebase remains for Hosting only; the removed Firebase database and Cloud Functions are not restored or migrated.
 
 ## Local development
 
@@ -16,7 +12,7 @@ cp .env.example .env.local
 pnpm dev
 ```
 
-Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env.local`. These are browser-safe values. `VITE_SUPABASE_APP_API_URL` is optional and defaults to `${VITE_SUPABASE_URL}/functions/v1/app-api`.
+Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env.local`. These values are browser-safe. `VITE_SUPABASE_APP_API_URL` is optional and defaults to `${VITE_SUPABASE_URL}/functions/v1/app-api`.
 
 ## Validation
 
@@ -27,18 +23,12 @@ pnpm test:database-schema
 pnpm test:security-bundle
 ```
 
-The static database test checks migration coverage and security invariants without requiring a local PostgreSQL server. Full RLS and trigger tests require applying the migration to a Supabase project.
+The database and API security tests inspect the checked-in schema and function sources. They do not execute PostgreSQL RLS or RPCs. Run integration tests against a disposable Supabase/PostgreSQL environment before production release.
 
-## Hosting and release
+## Backend and release
 
-Firebase is retained only for the static website. The Hosting site is `aditernship` in Firebase project `aditermship`, configured through `.firebaserc` and `firebase.json`. The existing pull-request and main-branch GitHub Actions workflows remain in place.
+Phase 2 defines the PostgreSQL tables, relationships, constraints, triggers, views, and initial RLS policies. Phase 3 adds the API, runtime validation, JWT verification, role and ownership checks, transactional application and publication workflows, notification and audit operations, and tighter public column grants. See [`supabase/DATABASE_SCHEMA.md`](supabase/DATABASE_SCHEMA.md) for schema and policy details, [`supabase/functions/README.md`](supabase/functions/README.md) for the API contract, and [`SUPABASE_SETUP.md`](SUPABASE_SETUP.md) for configuration and release steps.
 
-The production workflow still verifies `SUPABASE_ACCESS_TOKEN`, builds the frontend with `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, and the optional API URL, deploys the placeholder `app-api` Edge Function, and deploys the static build with `FIREBASE_SERVICE_ACCOUNT_ADITERMSHIP`. No Hosting credentials were removed.
+The production GitHub Actions job deploys the Edge Function and Firebase Hosting only after repository variable `SUPABASE_PHASE3_MIGRATION_APPLIED=true` is set. Apply and verify the Phase 3 migration on the intended Supabase project before setting that variable. The function requires `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, and optional `APP_API_ALLOWED_ORIGINS` in Supabase Edge Function configuration. Never expose the service-role key to frontend code.
 
-The Supabase Auth integration remains in `src/lib/supabase.ts` and `src/lib/AuthContext.tsx`. Keep `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, and the existing deployment configuration. Never place service credentials in frontend variables or the browser bundle.
-
-## Backend phases
-
-Phase 2 defines the fresh PostgreSQL schema, RLS policies, profile bootstrap, public projections, and private file metadata. It does not migrate Firestore data, recreate Firestore compatibility, rewrite the API, or configure Cloudflare R2. See [`supabase/DATABASE_SCHEMA.md`](supabase/DATABASE_SCHEMA.md) for the database workflow.
-
-Phase 3 will replace the `app-api` placeholder with secure server-side operations over this schema. Phase 4 will connect private file metadata to Cloudflare R2.
+Uploads and downloads remain Phase 4 work. CV, profile document, and logbook attachment actions return a clear unavailable response; no storage bucket, Supabase Storage integration, or Cloudflare R2 is configured in Phase 3.

@@ -1,6 +1,6 @@
 # Supabase setup
 
-Supabase Auth is the identity provider for the existing React frontend. The Phase 1 cleanup keeps the browser configuration and authentication flows in place while removing the former data backend.
+Supabase Auth remains the identity provider for the React frontend. PostgreSQL stores application data, and the `app-api` Edge Function handles the existing data workflows.
 
 ## Browser configuration
 
@@ -11,24 +11,55 @@ VITE_SUPABASE_PUBLISHABLE_KEY=<publishable-key>
 # VITE_SUPABASE_APP_API_URL=http://127.0.0.1:54321/functions/v1/app-api
 ```
 
-The URL and publishable key are safe for browser use. Do not put a service-role key, secret key, storage credential, or other server credential in React code, a `VITE_` variable, Git, or browser storage.
+The URL and publishable key are browser-safe. Never put a service-role key, secret key, storage credential, or other server credential in React code, a `VITE_` variable, Git, or browser storage.
 
-## Current Edge Function state
+## Edge Function configuration
 
-`supabase/functions/app-api/index.ts` is a deployable Phase 1 placeholder. It does not authenticate users, read application data, or write application data. It returns a clear `503` response until the fresh PostgreSQL API is implemented. Frontend authentication remains configured, but authenticated data-backed workflows are intentionally unavailable during this phase.
+Set the following in Supabase Edge Function secrets or project environment variables:
 
-## Deployment
+```text
+SUPABASE_URL=https://<project-ref>.supabase.co
+SUPABASE_ANON_KEY=<publishable-or-anon-key>
+SUPABASE_SERVICE_ROLE_KEY=<server-only-key>
+APP_API_ALLOWED_ORIGINS=https://aditermship.web.app,https://aditermship.firebaseapp.com
+```
 
-The existing main-branch workflow keeps `SUPABASE_ACCESS_TOKEN` for Edge Function deployment and retains Firebase Hosting deployment afterward. The workflow uses Supabase project ref `stgxmbocnxpchndpdutr` and Firebase project `aditermship`. The Hosting credential `FIREBASE_SERVICE_ACCOUNT_ADITERMSHIP` remains required by GitHub Actions.
+`APP_API_ALLOWED_ORIGINS` is optional. The function defaults to those Firebase origins and local Vite origins. The service-role key must remain in Supabase secrets. It is used only after the API verifies the Supabase Auth JWT and checks trusted profile, role, ownership, and affiliation records. `verify_jwt = false` in `supabase/config.toml` because `app-api` validates the access token with Supabase Auth `getUser(token)` itself.
 
-Phase 1 removes the obsolete Edge Function credentials `FIREBASE_SERVICE_ACCOUNT_JSON` and `FIREBASE_PROJECT_ID` from the application code. Operators should remove those secrets from the Supabase project separately. This workspace does not read or change remote secret values.
+## Schema and migration release order
 
-## Phase 2 database foundation
+Phase 2 creates the initial PostgreSQL schema. Phase 3 adds scoped public column grants, corrected RLS policies, transaction RPCs, and supporting constraints in `supabase/migrations/20261208234000_phase3_api_security.sql`.
 
-Phase 2 adds the fresh PostgreSQL schema and RLS policies in [`supabase/DATABASE_SCHEMA.md`](supabase/DATABASE_SCHEMA.md). It does not migrate legacy data, recreate legacy collections, rewrite the placeholder API, or configure Cloudflare R2.
+Inspect the selected project’s migration history and production data first. Back up production data, confirm Phase 2 is recorded as applied, then apply Phase 3 with the normal Supabase migration process. Never run `supabase db reset` against a shared or production project.
 
-This sandbox has no Supabase CLI, Docker, or PostgreSQL server, so the migration has not been applied or executed locally. After selecting the target project, inspect its migration state, apply the migration with `supabase db push`, and generate types from the linked database with `supabase gen types typescript --linked > src/lib/database.types.ts`. Do not use `supabase db reset` against a shared or production project.
+```bash
+supabase link --project-ref <project-ref>
+supabase migration list
+supabase db push
+```
 
-## Later backend phases
+The repository’s configured remote project reference is `stgxmbocnxpchndpdutr`, but this sandbox has no Supabase CLI, project credentials, Docker, or PostgreSQL server. No migration has been applied remotely from this task. Do not set the release gate until the migration is confirmed in the intended project.
 
-Phase 3 will replace the placeholder API with secure server-side operations. Phase 4 will introduce Cloudflare R2 and signed private-file access.
+## Function and Hosting deployment
+
+The GitHub Actions production job deploys both the Edge Function and Firebase Hosting. It now requires repository variable `SUPABASE_PHASE3_MIGRATION_APPLIED=true`. Apply and verify the Phase 3 migration first. Then set that variable and rerun the production workflow. This prevents a source push from deploying the new function or frontend against a database that still has only Phase 2.
+
+The workflow expects `SUPABASE_ACCESS_TOKEN`, `VITE_SUPABASE_URL`, and `VITE_SUPABASE_PUBLISHABLE_KEY`. Firebase Hosting continues to use `FIREBASE_SERVICE_ACCOUNT_ADITERMSHIP`; Firebase remains the static hosting provider only. Do not restore `FIREBASE_SERVICE_ACCOUNT_JSON` or `FIREBASE_PROJECT_ID` in Edge Function configuration.
+
+## Validation
+
+Run:
+
+```bash
+/home/ubuntu/.deno/bin/deno check supabase/functions/app-api/index.ts
+pnpm test:database-schema
+pnpm typecheck
+pnpm build
+pnpm test:security-bundle
+```
+
+The static tests inspect Phase 2 and Phase 3 schema/security contracts. They do not execute PostgreSQL policies or transactions. RLS integration tests require a disposable Supabase/PostgreSQL environment and seeded Auth users.
+
+## Phase 4 file workflows
+
+Uploads, downloads, profile documents, CVs, and logbook attachments return a clear `FILE_STORAGE_PHASE4` error. This phase does not configure Supabase Storage or Cloudflare R2 and does not transfer files. Phase 4 must implement private object access, signed requests, ownership checks, metadata completion, validation, and storage-specific tests before those workflows are enabled.

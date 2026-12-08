@@ -26,5 +26,5 @@ additional_redirect_urls = ["http://localhost:5173"]
 enable_signup = true
 
 [functions.app-api]
-# Phase 1 deploys a placeholder while the fresh application API is designed.
+# The handler verifies Supabase Auth JWTs with auth.getUser(token).
 verify_jwt = false

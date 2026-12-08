@@ -1,44 +1,59 @@
-# Phase 2 database foundation
+# InternshipNodes database schema and security
 
-The migration in `migrations/20261208230000_initial_application_schema.sql` creates the fresh InternshipNodes PostgreSQL foundation. It is designed from the current frontend entities and workflows, not from the removed backend's storage shape. It does not migrate records or create compatibility adapters.
+The Phase 2 migration `migrations/20261208230000_initial_application_schema.sql` creates the PostgreSQL foundation. Phase 3 extends its RLS and grants through `migrations/20261208234000_phase3_api_security.sql`. The database schema is the source of truth for Edge Function fields.
 
-## Schema areas
+## Tables and relationships
 
-The schema contains authenticated profiles linked to `auth.users`, verified organisations and institutions, administrator-owned internship listings, host placement requests and change requests, student applications, assigned placements, logbook entries and review history, skills and endorsements, coordinator visits, notifications, assessments, public content, site pages and settings, enquiries, support conversations and messages, content reports, append-only audit logs, weekly email subscriptions, and private file metadata for the later R2 integration.
+The schema includes `profiles` linked to `auth.users`; `organizations` and `institutions`; `internship_listings`; host `placement_requests` and `placement_change_requests`; student `applications`; assigned `placements`; `logbook_entries` and `logbook_reviews`; `student_skills` and `skill_endorsements`; `coordinator_visits`; `assessments`; `notifications`; public `events`, `resources`, `faqs`, `templates`, `news`, `testimonials`, `site_pages`, and `site_settings`; `enquiries`; `support_conversations` and `support_messages`; `content_reports`; `audit_logs`; `weekly_email_subscriptions`; and private file metadata tables `profile_files` and `logbook_attachments`.
 
-The frontend currently keeps CV/report drafts and saved event bookmarks in browser storage. Those are not database tables. Event content is stored, but there is no RSVP or attendee table because the current UI does not implement registration.
+Foreign keys connect applications to students and listings, placements to accepted applications and students/listings/organizations/institutions, logbooks to placements, skills to students, endorsements to skills/placements, and visits and assessments to placements. Unique constraints prevent duplicate applications and duplicate student skill keys. Triggers maintain update timestamps, bootstrap a profile for a new Auth user, protect profile privilege fields, and make audit records append-only. Check constraints enforce enumerated states, regions, capacities, and required values.
 
-## Security model
+CV/report drafts and saved-event bookmarks remain browser-local. Event content exists, but there is no RSVP or attendee table. There is no general user-to-user messaging table; support conversations are for host/admin support only.
 
-Every application table has Row Level Security enabled. Public access is limited to verified organisations and institutions, published listings, published content, published site pages, and the published site settings projection. Private profiles, applications, placements, logbooks, files, support messages, enquiries, reports, and audit records are not publicly readable.
+The Phase 2 migration contains 81 literal `CREATE POLICY` declarations. The Phase 3 migration replaces selected policies to correct authorization or scope. This count is based on the checked-in migration text, rather than an inherited estimate.
 
-Profiles are created by an `auth.users` trigger. Signup metadata is treated as untrusted input. The trigger allows only the three public registration roles and always creates a pending profile. It cannot create a platform administrator or set protected administrator state.
+## Row-level security and trusted roles
 
-Hosts may submit placement requests and change requests. They cannot insert or publish public listings. Listing creation, publication, application review, placement creation, role changes, affiliation verification, and protected administrative operations are reserved for trusted operations. The Phase 3 Edge API must implement those transitions with audit records and transaction boundaries.
+RLS is enabled across the application tables. Public visitors may read only published content and public projections. Private profiles, applications, placements, logbooks, files, support messages, enquiries, reports, and audit records are not anonymously readable.
 
-The profile privilege trigger blocks ordinary users from changing roles, statuses, protected administrator state, or affiliations. It permits trusted `service_role` operations and active platform administrators. Public projections omit contact details, private notes, internal review fields, and file object keys.
+The Auth trigger treats signup metadata as untrusted. It accepts only the public registration roles (`student`, `hostSupervisor`, `universityCoordinator`), creates profiles in a pending state, and cannot create an administrator. User identity comes from the verified JWT and `auth.uid()`. Privileged API permissions come from the trusted `profiles` row, not browser-supplied role or ownership fields.
 
-## Applying the migration
+Hosts may submit placement and change requests. Only administrators can approve and publish listings or apply approved changes. Students may apply to public listings through a transaction that locks the listing, creates the application, and decrements capacity together. Withdrawal returns a reserved slot in the same transaction. Direct application inserts and updates are revoked.
 
-The repository does not contain a remote database migration history, and this sandbox has no Supabase CLI, Docker, or PostgreSQL server. The migration has therefore not been applied to any remote project.
+Students can access their own private records. Hosts are restricted to placements and applications at their organization, including supervisor assignment for sensitive placement records. Coordinators must belong to a verified institution and are limited to its placements, logbooks, visits, skills, and assessments. Support messages require a conversation participant. Ordinary administrators cannot grant administrator access; the protected Main Administrator-only route handles that operation.
 
-When a target Supabase project is selected, inspect its migration state and database objects first. Then apply the migration through the normal Supabase migration workflow, for example:
+Assessments are read-only in the current frontend. Phase 3 removes authenticated assessor update access until a field-safe, placement-scoped write workflow exists.
+
+## Public column grants
+
+Phase 2 grants broad table-level `SELECT` on several content and organization tables. Phase 3 revokes those grants for `anon` and `authenticated`, then grants only reviewed public columns. The public listings view remains filtered to published listings and verified organizations. Anonymous access to private fields such as contact addresses, internal notes, creator IDs, file object keys, and review data is not part of the public contract.
+
+Privileged API operations use the Edge Function service-role key only after server-side authorization. The key is never sent to the browser. Ordinary user-scoped reads and writes continue to rely on RLS.
+
+## Applying migrations
+
+Inspect the target project and migration history before applying changes. Back up production data and confirm that Phase 2 is present. Then apply Phase 3 with the supported migration workflow:
 
 ```bash
 supabase link --project-ref <project-ref>
+supabase migration list
 supabase db push
 ```
 
-Do not run destructive reset commands against a shared or production project. After applying the migration, generate database types from the actual target database:
+Do not use destructive reset commands against a shared or production project. The checked-in local `supabase/config.toml` names a local development project; it does not prove the remote schema state. This task’s environment has no Supabase CLI, Docker, PostgreSQL server, or project credentials, so no remote migration or RLS integration test was executed.
+
+Generate database types from the applied target schema before committing generated types:
 
 ```bash
 supabase gen types typescript --linked > src/lib/database.types.ts
 ```
 
-The generated file should be committed only after it has been produced from the applied schema. Phase 3 should use those generated types at the API boundary.
+## Phase 3 API and tests
 
-## Phase 3 handoff
+The Edge Function contract, action permissions, request/response format, required secrets, and migration-first deployment instructions are documented in [`functions/README.md`](functions/README.md). Runtime validation, JWT verification, role checks, bounded JSON requests, CORS, pagination, fixed filters, safe error responses, and explicit service-role checks are implemented in `functions/app-api/index.ts`.
 
-The existing `supabase/functions/app-api/index.ts` remains a 503 placeholder. Phase 3 must replace it with secure operations that use the tables and RLS boundaries above. It must not add direct browser writes for privileged workflows. The API should implement profile activation and affiliation review, listing publication, atomic application/slot handling, placement creation, logbook transitions, private file authorization, notifications, content management, support moderation, and audit logging.
+Static tests run with `pnpm test:database-schema` and `pnpm test:security-bundle`. The security tests inspect auth, role and ownership boundaries, application slot RPCs, logbook review compare-and-set, assessment mutation removal, support participants, notification scoping, public column grants, request limits, and the Phase 4 file boundary. These are source/schema regression tests. They do not substitute for running policies and transactions against PostgreSQL.
 
-Phase 4 will connect the private file metadata tables to Cloudflare R2. No R2 bucket or credential is configured by this migration.
+## Phase 4 file storage
+
+The metadata tables are present, but actual file transfer is not implemented. Upload/download actions return `FILE_STORAGE_PHASE4`. Phase 3 adds no Supabase Storage buckets, R2 integration, signed URLs, or storage credentials. Phase 4 must define private object ownership and access, upload completion, size/type checks, retention, and integration tests before enabling those features.

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
@@ -8,12 +8,13 @@ const repositoryRoot = fileURLToPath(new URL('../', import.meta.url));
 const assetsDirectory = join(repositoryRoot, 'dist/assets');
 const javascriptFiles = readdirSync(assetsDirectory).filter((file) => file.endsWith('.js'));
 const browserBundle = javascriptFiles.map((file) => readFileSync(join(assetsDirectory, file), 'utf8')).join('\n');
+const edgeFunction = readFileSync(join(repositoryRoot, 'supabase/functions/app-api/index.ts'), 'utf8');
 
-
-test('the Phase 1 Edge Function remains a deployable placeholder', () => {
-  const edgeFunction = join(repositoryRoot, 'supabase/functions/app-api/index.ts');
-  assert.equal(existsSync(edgeFunction), true);
-  assert.match(readFileSync(edgeFunction, 'utf8'), /BACKEND_RESET_IN_PROGRESS/);
+test('the app-api function implements authenticated routing instead of the Phase 1 placeholder', () => {
+  assert.match(edgeFunction, /Deno\.serve\(handle\)/);
+  assert.match(edgeFunction, /auth\.getUser\(token\)/);
+  assert.match(edgeFunction, /case 'submitApplication'/);
+  assert.doesNotMatch(edgeFunction, /BACKEND_RESET_IN_PROGRESS/);
 });
 
 test('server-only credential markers are not embedded in browser JavaScript', () => {
