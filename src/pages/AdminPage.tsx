@@ -461,14 +461,14 @@ export function AdminPage() {
   }
 
   const sectionContent: Record<Section, () => React.ReactNode> = { overview: renderOverview, reports: renderReports, hostWorkflows: () => <AdminWorkflowQueues />, placementRequests: renderPlacementRequests, internships: renderInternships, operations: renderOperations, users: renderUsers, partners: renderPartners, skills: renderSkills, content: renderContent, sitePages: () => <AdminSitePagesPanel />, siteSettings: renderSiteSettings, enquiries: renderEnquiries, audit: renderAudit };
-  return <>
-    <PageHeading eyebrow="Platform administration · Uganda" title="Admin dashboard" description={`Signed in as ${verifiedAdmin?.email || user?.email || 'authorized administrator'}. Manage publishing and platform workflows from one protected workspace.`} action={<Button size="small" variant="secondary" onClick={() => void reload()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh data'}</Button>} />
+  return <div className="shell admin-shell">
+    <aside className="side" aria-label="Administration"><p className="k" style={{ margin: '0 16px 12px' }}>Admin workspace</p><p className="muted small" style={{ margin: '0 16px 16px' }}>{verifiedAdmin?.email || user?.email || 'Authorized administrator'}</p>{sections.map((item) => <button key={item.id} type="button" aria-pressed={section === item.id} onClick={() => { setSection(item.id); setSearch(''); setActionErrorText(''); }}>{item.label}</button>)}<Button size="small" variant="secondary" style={{ margin: '18px 16px 0' }} onClick={() => void reload()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh data'}</Button></aside>
+    <main className="admin-main"><div className="reference-dashboard-heading"><div><span className="k">Platform administration · Uganda</span><h1 style={{ marginTop: 12 }}>Keep the network <em>moving</em>.</h1><p className="muted">Review records, publish approved opportunities, and maintain the platform from one protected workspace.</p></div><Tag tone="accent">Authorized admin</Tag></div>
     <div className="admin-security-banner"><span className="admin-security-dot" aria-hidden="true" /><p><strong>Admin controls</strong><span>Only authorized administrators can change accounts and listings.</span></p></div>
-    <nav className="admin-nav" aria-label="Admin sections">{sections.map((item) => <button key={item.id} type="button" aria-current={section === item.id ? 'page' : undefined} className={section === item.id ? 'admin-nav__link admin-nav__link--active' : 'admin-nav__link'} onClick={() => { setSection(item.id); setSearch(''); setActionErrorText(''); }}>{item.label}</button>)}</nav>
     {loading && <p role="status" aria-live="polite" className="form-hint">Loading the latest admin records…</p>}
     {loadError && <Card role="alert" className="form-alert"><strong>Could not load admin records.</strong><p>{loadError}</p><Button size="small" style={{ marginTop: 8 }} onClick={() => void reload()}>Try again</Button></Card>}
     {actionErrorText && <Card role="alert" className="form-alert admin-action-error"><strong>Action not completed</strong><p>{actionErrorText}</p><Button size="small" variant="quiet" onClick={() => setActionErrorText('')}>Dismiss</Button></Card>}
     {sectionContent[section]()}
-    <p className="form-hint section">Headline statistics use database-wide counts. List views load the latest 100 records per collection; search applies to that loaded set.</p>
-  </>;
+    <p className="form-hint section">Headline statistics use database-wide counts. List views load the latest 100 records per collection; search applies to that loaded set.</p></main>
+  </div>;
 }

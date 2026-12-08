@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { Button, Card, EmptyState, MetricCard, PageHeading, Tag, useToast } from '../components/ui';
+import { Button, Card, EmptyState, PageHeading, Tag, useToast } from '../components/ui';
 import { useAuth } from '../lib/AuthContext';
 import { HostWorkflowPanels } from './HostWorkflowPanels';
 import { callApi } from '../lib/api';
@@ -120,19 +120,15 @@ export function OrganizationDashboardPage() {
   for (const entry of currentWorkspace.entries) entryCounts.set(entry.placementId, (entryCounts.get(entry.placementId) ?? 0) + 1);
   const verified = currentWorkspace.affiliation?.status === 'verified';
 
-  return <>
-    <PageHeading eyebrow="Host organisation · internship placements" title="Organization dashboard" description="Manage placement requests, follow your assigned interns, endorse practical skills, and review submitted logbooks." action={<Link className="button button--primary" to="/logbook">Review logbooks</Link>} />
+  return <div className="reference-workspace">
+    <div className="reference-dashboard-heading"><div><span className="k">Host workspace · <Tag tone="success">{verified ? 'Verified' : 'Pending verification'}</Tag></span><h1 style={{ marginTop: 12 }}>{currentWorkspace.affiliation?.name || profile.organizationName || 'Your organisation'}</h1><p className="muted">Manage approved placement requests, assigned interns, logbook review, and practical skill endorsements.</p></div><Link className="button button--primary" to="/logbook">Review logbooks →</Link></div>
     {currentLoading && <p className="form-hint section" role="status" aria-live="polite">Loading your organisation and assigned placements…</p>}
     {currentError && <p className="form-alert section" role="alert">{currentError} <Button size="small" onClick={() => setRetry((value) => value + 1)}>Try again</Button></p>}
     <Card className="notice-card"><div className="cluster cluster--between"><div><p className="strong">{currentWorkspace.affiliation?.name ?? profile.organizationName ?? 'Your organisation'}</p><p className="muted small">{currentWorkspace.affiliation?.town ?? profile.town ?? '—'} · {currentWorkspace.affiliation?.region ?? profile.region ?? '—'} · {currentWorkspace.affiliation?.contactEmail ?? profile.contactEmail ?? profile.email}</p><p className="muted small">You can access only your organisation and placements assigned to your supervisor account. Public listings are published by administrators after request review.</p></div><div className="cluster"><Tag tone={statusTone(currentWorkspace.affiliation?.status ?? 'pending')}>{formatStatus(currentWorkspace.affiliation?.status ?? 'verification status unavailable')}</Tag>{verified && <Link className="button button--secondary button--small" to="/profile">Edit organisation profile</Link>}<Link className="button button--secondary button--small" to="/notifications">Notifications</Link></div></div>{!verified && <p className="form-hint" style={{ marginTop: 10 }}>An administrator must verify your organisation before placement requests, supervision, or shared-organisation profile edits are available. Contact the platform team if you need a pending or rejected organisation record corrected.</p>}</Card>
     {formError && <p className="form-alert section" role="alert">{formError}</p>}
 
-    <section className="section grid" aria-label="Host placement summary">
-      <MetricCard label="Assigned placements" value={currentWorkspace.placements.length} note="Only placements assigned to your account" />
-      <MetricCard label="In progress" value={currentWorkspace.placements.filter((placement) => placement.status === 'active').length} note="Currently underway" />
-      <MetricCard label="Completed" value={currentWorkspace.placements.filter((placement) => placement.status === 'completed').length} note="Marked complete" />
-      <MetricCard label="Awaiting review" value={pendingEntries.length} note="Weekly logbook entries" />
-    </section>
+    <div className="next"><div><span className="k" style={{ color: '#13211a' }}>Your next action</span><h3 style={{ marginTop: 8 }}>{pendingEntries.length ? `${pendingEntries.length} logbook ${pendingEntries.length === 1 ? 'entry needs' : 'entries need'} your review.` : verified ? 'Request interns when you are ready.' : 'Complete organisation verification before requesting interns.'}</h3><p>{pendingEntries.length ? 'Only entries from placements assigned to your supervisor account are shown.' : 'Public listings remain administrator-approved and published.'}</p></div><Link className="button" style={{ background: '#13211a', color: '#fff' }} to={pendingEntries.length ? '/logbook' : '#host-placement-request-form'}>{pendingEntries.length ? 'Open review queue →' : 'Request interns →'}</Link></div>
+    <div className="ticker" aria-label="Host workspace metrics"><div><b>{currentWorkspace.placements.length}</b><span>Assigned placements</span></div><div><b>{currentWorkspace.placements.filter((placement) => placement.status === 'active').length}</b><span>In progress</span></div><div><b>{currentWorkspace.placements.filter((placement) => placement.status === 'completed').length}</b><span>Completed</span></div><div><b>{pendingEntries.length}</b><span>Awaiting review</span></div></div>
 
     <section className="section"><div className="section-heading"><div><h2>Assigned interns and placement progress</h2><p className="muted small">Only placements assigned to your supervisor account are shown.</p></div></div><Card>{currentWorkspace.placements.length ? <div className="table-wrap"><table><thead><tr><th>Student and programme</th><th>Placement</th><th>Logbook entries</th><th>Status</th></tr></thead><tbody>{currentWorkspace.placements.map((placement) => <tr key={placement.id}><td><strong>{placement.studentName || 'Student'}</strong><br /><span className="muted small">{placement.studentCourse || 'Programme not listed'}</span></td><td>{placement.internshipTitle || 'Field placement'}<br /><span className="muted small">{formatDate(placement.startDate)} – {formatDate(placement.endDate)}</span></td><td>{entryCounts.get(placement.id) ?? 0}</td><td><Tag tone={statusTone(placement.status)}>{formatStatus(placement.status || 'unknown')}</Tag></td></tr>)}</tbody></table></div> : <EmptyState title={currentLoading ? 'Loading placements' : currentError ? 'Placement records unavailable' : 'No assigned placements yet'}>{currentLoading ? 'Your placement records will appear here.' : currentError ? 'Try loading the workspace again to check for assigned placements.' : verified ? 'Placements appear here after an administrator assigns a student to your supervisor account.' : 'Placements will be available after your organisation is verified.'}</EmptyState>}</Card></section>
 
@@ -161,5 +157,5 @@ export function OrganizationDashboardPage() {
 
     <HostWorkflowPanels />
     <Card className="notice-card section"><p className="strong">Need help with your host account?</p><p className="muted small">Contact the InternshipNodes team about verification, supervisor assignment, or placement requests.</p><div className="cluster" style={{ marginTop: 10 }}><Link className="button button--secondary button--small" to="/resources#connect-heading">Contact the team</Link><Link className="button button--secondary button--small" to="/notifications">Open notifications</Link></div></Card>
-  </>;
+  </div>;
 }

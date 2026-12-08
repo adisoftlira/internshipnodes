@@ -636,3 +636,67 @@ td { padding:14px 12px; border-bottom:1px solid var(--line); }
   .brand-intro__logo { opacity:1; animation:none; }
   .brand-intro p { animation:none; }
 }
+
+/* Route-specific compositions from the supplied prototype. */
+.reference-auth-page { display:block; margin:0 -24px !important; max-width:none !important; min-height:calc(100vh - 68px); }
+.reference-auth-page::before { display:none; }
+.reference-auth { display:grid; grid-template-columns:1fr 1.2fr; min-height:calc(100vh - 68px); }
+.reference-auth > aside { background:var(--g2); color:var(--on); padding:64px 52px; position:relative; overflow:hidden; }
+.reference-auth > aside h1 { margin:16px 0 24px; font-size:clamp(2.6rem,5vw,4.8rem); }
+.reference-auth > aside .lead { max-width:38ch; color:#cfe3d6; margin:20px 0 28px; }
+.reference-auth > aside .plain { padding:0; margin:0; list-style:none; }
+.reference-auth > aside .plain li { margin:16px 0; color:#cfe3d6; display:flex; gap:12px; }
+.reference-auth > aside .plain li::before { content:'✓'; color:var(--sun); font-weight:700; }
+.auth-footnote { position:absolute; bottom:52px; color:#9fb8a8; font-size:.9rem; }
+.auth-footnote a { color:var(--sun); }
+.reference-auth > main { padding:56px 52px; max-width:760px; }
+.reference-auth > main h2 { font-size:clamp(1.9rem,4vw,3rem); }
+.reference-form { display:grid; gap:18px; margin-top:20px; }
+.reference-form-intro { border-left:4px solid var(--sun); }
+.reference-form-intro h2,.reference-form-section h2 { font-size:1.65rem; }
+.reference-form-section { display:grid; gap:16px; }
+.reference-form .ban { margin:0; }
+.reference-placement { padding-top:28px; }
+.placement-host { margin-top:8px; color:var(--mut); font-size:1.1rem; }
+.reference-placement .reference-copy { max-width:68ch; }
+.reference-placement .reference-copy h2 { font-size:1.5rem; margin-bottom:10px; }
+.reference-placement .reference-copy p { color:var(--mut); }
+.reference-apply { top:90px; }
+.reference-dashboard-heading { display:flex; align-items:end; justify-content:space-between; gap:24px; flex-wrap:wrap; padding:36px 0 28px; }
+.reference-dashboard-heading h1 { font-size:clamp(2.6rem,6vw,5rem); }
+.reference-dashboard-heading > div:first-child p { margin-top:12px; max-width:58ch; }
+.reference-dashboard .next,.reference-workspace .next { margin-bottom:20px; }
+.reference-workspace { padding-top:0; }
+.reference-workspace > .notice-card { margin-top:18px; }
+.reference-workspace .ticker { margin:24px 0 10px; }
+.reference-workspace .section { scroll-margin-top:90px; }
+.g3 { align-items:start; }
+.pad .button { margin-top:4px; }
+.ring svg { max-width:100%; }
+.admin-shell { display:grid; grid-template-columns:230px minmax(0,1fr); gap:48px; padding:40px 0; }
+.admin-shell .side { min-width:0; }
+.admin-shell .side button { display:block; width:100%; text-align:left; padding:12px 16px; border:0; border-radius:12px; background:transparent; color:var(--mut); font:500 .95rem 'DM Sans'; cursor:pointer; }
+.admin-shell .side button:hover,.admin-shell .side button[aria-pressed=true] { background:var(--ink); color:var(--paper); }
+.admin-main { min-width:0; }
+.admin-main .reference-dashboard-heading { padding-top:0; }
+@media (max-width:900px) {
+  .reference-auth-page { margin:0 -16px !important; }
+  .reference-auth { grid-template-columns:1fr; }
+  .reference-auth > aside { padding:36px 24px; }
+  .auth-footnote { position:static; margin-top:32px; }
+  .reference-auth > main { padding:36px 24px 56px; }
+  .admin-shell { grid-template-columns:1fr; gap:18px; padding-top:24px; }
+  .admin-shell .side { display:flex; gap:4px; overflow-x:auto; }
+  .admin-shell .side p,.admin-shell .side .button { display:none; }
+  .admin-shell .side button { width:auto; white-space:nowrap; }
+}
+@media (max-width:560px) {
+  .reference-auth > aside h1 { font-size:3rem; }
+  .reference-auth > main { padding-inline:16px; }
+  .reference-auth-page { margin-inline:-16px !important; }
+  .reference-placement { padding-top:18px; }
+  .reference-dashboard-heading { padding-top:24px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .reference-auth *, .reference-placement *, .reference-dashboard *, .reference-workspace *, .admin-shell * { transition:none !important; animation:none !important; }
+}
