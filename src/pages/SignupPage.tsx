@@ -13,13 +13,178 @@ const roles: { id: RegistrationRole; label: string; description: string }[] = [
   { id: 'hostSupervisor', label: 'Host organisation', description: 'Register as the person supervising interns at your organisation.' },
   { id: 'universityCoordinator', label: 'University', description: 'Coordinate placements for your institution.' },
 ];
-function friendlySignupError(error: unknown) { const message = error instanceof Error ? error.message : ''; if (/already registered|already exists|duplicate/i.test(message)) return 'An account may already exist for this email. Try signing in or resetting the password.'; if (/terms|privacy|acceptance/i.test(message)) return 'Accept the Terms of Service and Privacy Policy to continue.'; if (/signup.*disabled|signups.*not allowed/i.test(message)) return 'Registration is temporarily unavailable. Please try again later.'; if (/password.*(at least|short|minimum)/i.test(message)) return 'Choose a password that meets the minimum length requirement.'; if (/invalid.*email|email.*invalid/i.test(message)) return 'Enter a valid email address.'; if (/too many requests|rate limit/i.test(message)) return 'There have been too many attempts. Wait a little and try again.'; return 'We could not complete registration. Check your details and try again.'; }
-function passwordScore(password: string) { return [password.length >= 8, /[a-z]/.test(password), /[A-Z]/.test(password), /\d/.test(password), /[^A-Za-z0-9]/.test(password)].filter(Boolean).length; }
+
+function friendlySignupError(error: unknown) {
+  const message = error instanceof Error ? error.message : '';
+  if (/already registered|already exists|duplicate/i.test(message)) return 'An account may already exist for this email. Try signing in or resetting the password.';
+  if (/terms|privacy|acceptance/i.test(message)) return 'Accept the Terms of Service and Privacy Policy to continue.';
+  if (/signup.*disabled|signups.*not allowed/i.test(message)) return 'Registration is temporarily unavailable. Please try again later.';
+  if (/password.*(at least|short|minimum)/i.test(message)) return 'Choose a password that meets the minimum length requirement.';
+  if (/invalid.*email|email.*invalid/i.test(message)) return 'Enter a valid email address.';
+  if (/too many requests|rate limit/i.test(message)) return 'There have been too many attempts. Wait a little and try again.';
+  return 'We could not complete registration. Check your details and try again.';
+}
+
+function passwordScore(password: string) {
+  return [password.length >= 8, /[a-z]/.test(password), /[A-Z]/.test(password), /\d/.test(password), /[^A-Za-z0-9]/.test(password)].filter(Boolean).length;
+}
 
 export function SignupPage() {
-  const [searchParams] = useSearchParams(); const requestedRole = searchParams.get('role'); const initialRole: RegistrationRole = requestedRole === 'hostSupervisor' || requestedRole === 'universityCoordinator' ? requestedRole : 'student';
-  const [role, setRole] = useState<RegistrationRole>(initialRole); const [fullName, setFullName] = useState(''); const [email, setEmail] = useState(''); const [phone, setPhone] = useState(''); const [town, setTown] = useState(''); const [region, setRegion] = useState('Central'); const [position, setPosition] = useState(''); const [affiliationName, setAffiliationName] = useState(''); const [contactEmail, setContactEmail] = useState(''); const [institutionName, setInstitutionName] = useState(''); const [course, setCourse] = useState(''); const [studyYear, setStudyYear] = useState(''); const [graduationYear, setGraduationYear] = useState(''); const [organizationType, setOrganizationType] = useState('company'); const [organizationAddress, setOrganizationAddress] = useState(''); const [organizationDescription, setOrganizationDescription] = useState(''); const [organizationWebsite, setOrganizationWebsite] = useState(''); const [organizationOfficialPhone, setOrganizationOfficialPhone] = useState(''); const [institutionType, setInstitutionType] = useState('university'); const [institutionAddress, setInstitutionAddress] = useState(''); const [department, setDepartment] = useState(''); const [institutionWebsite, setInstitutionWebsite] = useState(''); const [officialInstitutionalEmail, setOfficialInstitutionalEmail] = useState(''); const [password, setPassword] = useState(''); const [confirmPassword, setConfirmPassword] = useState(''); const [showPassword, setShowPassword] = useState(false); const [showConfirm, setShowConfirm] = useState(false); const [termsAccepted, setTermsAccepted] = useState(false); const [privacyAccepted, setPrivacyAccepted] = useState(false); const [pending, setPending] = useState(false); const [error, setError] = useState(''); const [message, setMessage] = useState(''); const { configured, loading, user, profile } = useAuth(); const navigate = useNavigate(); const score = useMemo(() => passwordScore(password), [password]); const currentRole = roles.find((item) => item.id === role)!;
-  async function submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setError(''); setMessage(''); if (!supabase) { setError('Account registration is temporarily unavailable. Please try again later.'); return; } if (password !== confirmPassword) { setError('The passwords do not match.'); return; } if (score < 4) { setError('Use at least 8 characters with uppercase, lowercase, a number, and a symbol.'); return; } if (!termsAccepted || !privacyAccepted) { setError('Accept the Terms of Service and Privacy Policy to continue.'); return; } setPending(true); try { const metadata: Record<string, unknown> = { registration_role: role, display_name: fullName.trim(), phone: phone.trim(), town: town.trim(), region, terms_accepted: termsAccepted, privacy_accepted: privacyAccepted }; if (role === 'student') Object.assign(metadata, { institution_name: institutionName.trim(), course: course.trim(), study_year: studyYear, graduation_year: graduationYear.trim() }); else Object.assign(metadata, { position: position.trim(), contact_email: contactEmail.trim(), ...(role === 'hostSupervisor' ? { organization_name: affiliationName.trim(), organization_type: organizationType, organization_address: organizationAddress.trim(), organization_description: organizationDescription.trim(), organization_website: organizationWebsite.trim(), organization_official_phone: organizationOfficialPhone.trim() } : { institution_name: affiliationName.trim(), institution_type: institutionType, institution_address: institutionAddress.trim(), department: department.trim(), institution_website: institutionWebsite.trim(), official_institutional_email: officialInstitutionalEmail.trim() }) }); const { data, error: signupError } = await supabase.auth.signUp({ email: email.trim(), password, options: { data: metadata, emailRedirectTo: `${window.location.origin}/auth/callback` } }); if (signupError) throw signupError; if (!data.session?.access_token) { setMessage(role === 'student' ? 'Account created. Check your inbox and confirm your email before signing in.' : 'Registration received. Confirm your email first; an administrator will review your affiliation before access is activated.'); return; } try { const result = await callApi<WhoAmI>('whoAmI', {}, data.session.access_token); if (result.profile.status !== 'active') { setMessage('Your email is confirmed. Your registration is pending administrator review.'); return; } setMessage('Your account is ready. Opening your dashboard…'); navigate(result.profile.role === 'platformAdmin' ? '/admin' : '/dashboard', { replace: true }); } catch { setMessage('Your account was created. Confirm your email, then sign in to continue.'); } } catch (cause) { setError(friendlySignupError(cause)); } finally { setPending(false); } }
-  const input = (label: string, value: string, setValue: (value: string) => void, props: Record<string, string> = {}) => <label>{label}<input required value={value} onChange={(event) => setValue(event.target.value)} {...props} /></label>;
-  return <div className="reference-auth-page"><div className="auth reference-auth"><aside><span className="k" style={{ color: 'var(--sun)' }}>Join Internship Node</span><h1>Your workspace in <em style={{ color: 'var(--sun)' }}>two minutes</em>.</h1><p className="lead">A verified account gives you a clear path from opportunity to completed practical learning.</p><ul className="plain"><li>Your profile helps hosts match you to relevant placements.</li><li>You decide which information can be visible in the directory.</li><li>Hosts and universities are reviewed before privileged access is enabled.</li></ul><p className="auth-footnote">{user ? `You are already signed in${profile?.displayName ? ` as ${profile.displayName}` : ""}.` : <>Already registered? <Link to="/login">Sign in</Link></>}</p></aside><main><div className="seg" role="group" aria-label="Account type">{roles.map((item) => <button key={item.id} type="button" aria-pressed={role === item.id} onClick={() => { setRole(item.id); setError(''); setMessage(''); }}>{item.label}</button>)}</div><div className="prog" aria-label="Registration progress"><span className="on" /><span className="on" /><span className="on" /><span className="on" /><span /></div><p className="k">Step 4 of 5 · {currentRole.label} account</p><form className="reference-form" onSubmit={submit} noValidate><div className="card reference-form-intro"><h2>Let’s start with you</h2><p className="hint">{currentRole.description} Fields are used for account setup and authorization; they are not public by default.</p></div><div className="card reference-form-section"><div className="form-row">{input('Full name', fullName, setFullName, { autoComplete: 'name', maxLength: '120' })}{input('Email address', email, setEmail, { type: 'email', autoComplete: 'email', maxLength: '254' })}</div><div className="form-row">{input('Phone number', phone, setPhone, { type: 'tel', autoComplete: 'tel', maxLength: '40' })}{input('Town or district', town, setTown, { maxLength: '100' })}</div><label>Uganda region<select value={region} onChange={(event) => setRegion(event.target.value)}>{['Central', 'Eastern', 'Northern', 'Western'].map((item) => <option key={item}>{item}</option>)}</select></label>{role === 'student' ? <><div className="form-row">{input('University or college/institution name', institutionName, setInstitutionName, { maxLength: '180' })}{input('Course or programme of study', course, setCourse, { maxLength: '180' })}</div><div className="form-row"><label>Current year of study<select required value={studyYear} onChange={(event) => setStudyYear(event.target.value)}><option value="">Choose year</option>{['Year 1', 'Year 2', 'Year 3', 'Year 4', 'Year 5+', 'Other'].map((item) => <option key={item}>{item}</option>)}</select></label>{input('Expected graduation year (optional)', graduationYear, setGraduationYear, { inputMode: 'numeric', maxLength: '4' })}</div></> : <><div className="form-row">{input(role === 'hostSupervisor' ? 'Host organisation name' : 'University or institution name', affiliationName, setAffiliationName, { maxLength: '180' })}{input('Your position', position, setPosition, { maxLength: '120' })}</div>{input('Organisation or institution contact email', contactEmail, setContactEmail, { type: 'email', maxLength: '254' })}{role === 'hostSupervisor' ? <><div className="form-row"><label>Organisation type<select value={organizationType} onChange={(event) => setOrganizationType(event.target.value)}>{['company', 'NGO', 'government agency', 'school', 'hospital', 'other'].map((item) => <option key={item}>{item}</option>)}</select></label>{input('Physical address', organizationAddress, setOrganizationAddress, { maxLength: '300' })}</div><label>Organisation description (optional)<textarea value={organizationDescription} onChange={(event) => setOrganizationDescription(event.target.value)} maxLength={2000} /></label><div className="form-row">{input('Website (optional)', organizationWebsite, setOrganizationWebsite, { type: 'url', placeholder: 'https://' })}{input('Official phone (optional)', organizationOfficialPhone, setOrganizationOfficialPhone, { type: 'tel' })}</div></> : <><div className="form-row"><label>Institution type<select value={institutionType} onChange={(event) => setInstitutionType(event.target.value)}>{['university', 'college', 'vocational institution', 'other'].map((item) => <option key={item}>{item}</option>)}</select></label>{input('Physical address', institutionAddress, setInstitutionAddress, { maxLength: '300' })}</div>{input('Department or faculty', department, setDepartment, { maxLength: '180' })}<div className="form-row">{input('Official website (optional)', institutionWebsite, setInstitutionWebsite, { type: 'url', placeholder: 'https://' })}{input('Official institutional email (optional)', officialInstitutionalEmail, setOfficialInstitutionalEmail, { type: 'email' })}</div></>}</>}</div><div className="card reference-form-section"><h2>Secure your account</h2><div className="form-row"><label>Password<div className="input-with-action"><input required minLength={8} type={showPassword ? 'text' : 'password'} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} /><button type="button" className="input-action" onClick={() => setShowPassword((value) => !value)}>{showPassword ? 'Hide' : 'Show'}</button></div><span className="password-strength"><span style={{ width: `${score * 20}%` }} /></span><span className="hint">Use 8+ characters with uppercase, lowercase, a number, and a symbol.</span></label><label>Confirm password<div className="input-with-action"><input required minLength={8} type={showConfirm ? 'text' : 'password'} autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /><button type="button" className="input-action" onClick={() => setShowConfirm((value) => !value)}>{showConfirm ? 'Hide' : 'Show'}</button></div></label></div><label className="check-row"><input type="checkbox" checked={termsAccepted} onChange={(event) => setTermsAccepted(event.target.checked)} required /><span>I accept the <Link to="/terms" target="_blank">Terms of Service</Link>.</span></label><label className="check-row"><input type="checkbox" checked={privacyAccepted} onChange={(event) => setPrivacyAccepted(event.target.checked)} required /><span>I have read the <Link to="/privacy" target="_blank">Privacy Policy</Link>.</span></label></div>{error && <p className="ban" role="alert">{error}</p>}{message && <p className="ban" role="status">{message}</p>}<div className="cluster cluster--between"><Link className="button button--quiet" to="/">Back</Link><Button type="submit" variant="primary" disabled={pending || loading || !configured}>{pending ? 'Creating account…' : `Create ${role === 'student' ? 'student' : 'registration'} account`}</Button></div><p className="form-hint">Administrator access is never created through public registration. Staff and coordinator access is enabled only after trusted administrator review.</p></form></main></div></div>;
+  const [searchParams] = useSearchParams();
+  const requestedRole = searchParams.get('role');
+  const initialRole: RegistrationRole = requestedRole === 'hostSupervisor' || requestedRole === 'universityCoordinator' ? requestedRole : 'student';
+  const [role, setRole] = useState<RegistrationRole>(initialRole);
+  const [step, setStep] = useState(0);
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [town, setTown] = useState('');
+  const [region, setRegion] = useState('Central');
+  const [position, setPosition] = useState('');
+  const [affiliationName, setAffiliationName] = useState('');
+  const [contactEmail, setContactEmail] = useState('');
+  const [institutionName, setInstitutionName] = useState('');
+  const [course, setCourse] = useState('');
+  const [studyYear, setStudyYear] = useState('');
+  const [graduationYear, setGraduationYear] = useState('');
+  const [organizationType, setOrganizationType] = useState('company');
+  const [organizationAddress, setOrganizationAddress] = useState('');
+  const [organizationDescription, setOrganizationDescription] = useState('');
+  const [organizationWebsite, setOrganizationWebsite] = useState('');
+  const [organizationOfficialPhone, setOrganizationOfficialPhone] = useState('');
+  const [institutionType, setInstitutionType] = useState('university');
+  const [institutionAddress, setInstitutionAddress] = useState('');
+  const [department, setDepartment] = useState('');
+  const [institutionWebsite, setInstitutionWebsite] = useState('');
+  const [officialInstitutionalEmail, setOfficialInstitutionalEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [privacyAccepted, setPrivacyAccepted] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const { configured, loading, user, profile } = useAuth();
+  const navigate = useNavigate();
+  const score = useMemo(() => passwordScore(password), [password]);
+  const currentRole = roles.find((item) => item.id === role)!;
+
+  function chooseRole(nextRole: RegistrationRole) {
+    setRole(nextRole);
+    setStep(0);
+    setError('');
+    setMessage('');
+  }
+
+  function nextStep() {
+    setError('');
+    if (step === 0 && (!fullName.trim() || !email.trim() || !phone.trim() || !town.trim() || score < 4 || password !== confirmPassword)) {
+      setError('Complete your contact details and choose a strong matching password before continuing.');
+      return;
+    }
+    if (step === 1 && role === 'student' && (!institutionName.trim() || !course.trim() || !studyYear)) {
+      setError('Complete your institution, programme, and year of study before continuing.');
+      return;
+    }
+    if (step === 1 && role !== 'student' && (!affiliationName.trim() || !position.trim() || !contactEmail.trim())) {
+      setError('Complete your organisation or institution details before continuing.');
+      return;
+    }
+    setStep((value) => Math.min(value + 1, 2));
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError('');
+    setMessage('');
+    if (!supabase) {
+      setError('Account registration is temporarily unavailable. Please try again later.');
+      return;
+    }
+    if (!termsAccepted || !privacyAccepted) {
+      setError('Accept the Terms of Service and Privacy Policy to continue.');
+      return;
+    }
+    setPending(true);
+    try {
+      const metadata: Record<string, unknown> = {
+        registration_role: role,
+        display_name: fullName.trim(),
+        phone: phone.trim(),
+        town: town.trim(),
+        region,
+        terms_accepted: termsAccepted,
+        privacy_accepted: privacyAccepted,
+      };
+      if (role === 'student') {
+        Object.assign(metadata, { institution_name: institutionName.trim(), course: course.trim(), study_year: studyYear, graduation_year: graduationYear.trim() });
+      } else {
+        Object.assign(metadata, {
+          position: position.trim(),
+          contact_email: contactEmail.trim(),
+          ...(role === 'hostSupervisor'
+            ? { organization_name: affiliationName.trim(), organization_type: organizationType, organization_address: organizationAddress.trim(), organization_description: organizationDescription.trim(), organization_website: organizationWebsite.trim(), organization_official_phone: organizationOfficialPhone.trim() }
+            : { institution_name: affiliationName.trim(), institution_type: institutionType, institution_address: institutionAddress.trim(), department: department.trim(), institution_website: institutionWebsite.trim(), official_institutional_email: officialInstitutionalEmail.trim() }),
+        });
+      }
+      const { data, error: signupError } = await supabase.auth.signUp({ email: email.trim(), password, options: { data: metadata, emailRedirectTo: `${window.location.origin}/auth/callback` } });
+      if (signupError) throw signupError;
+      if (!data.session?.access_token) {
+        setMessage(role === 'student' ? 'Account created. Check your inbox and confirm your email before signing in.' : 'Registration received. Confirm your email first; an administrator will review your affiliation before access is activated.');
+        setStep(3);
+        return;
+      }
+      try {
+        const result = await callApi<WhoAmI>('whoAmI', {}, data.session.access_token);
+        if (result.profile.status !== 'active') {
+          setMessage('Your email is confirmed. Your registration is pending administrator review.');
+          setStep(3);
+          return;
+        }
+        setMessage('Your account is ready. Opening your dashboard…');
+        navigate(result.profile.role === 'platformAdmin' ? '/admin' : '/dashboard', { replace: true });
+      } catch {
+        setMessage('Your account was created. Confirm your email, then sign in to continue.');
+        setStep(3);
+      }
+    } catch (cause) {
+      setError(friendlySignupError(cause));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  const input = (label: string, value: string, setValue: (value: string) => void, props: Record<string, string> = {}) => (
+    <label>{label}<input required value={value} onChange={(event) => setValue(event.target.value)} {...props} /></label>
+  );
+
+  return (
+    <div className="reference-auth-page">
+      <div className="auth reference-auth">
+        <aside>
+          <span className="k" style={{ color: 'var(--sun)' }}>Join Internship Node</span>
+          <h1>Your workspace in <em style={{ color: 'var(--sun)' }}>two minutes</em>.</h1>
+          <p className="lead">A verified account gives you a clear path from opportunity to completed practical learning.</p>
+          <ul className="plain"><li>Your profile helps hosts match you to relevant placements.</li><li>You decide which information can be visible in the directory.</li><li>Hosts and universities are reviewed before privileged access is enabled.</li></ul>
+          <p className="auth-footnote">{user ? `You are already signed in${profile?.displayName ? ` as ${profile.displayName}` : ''}.` : <>Already registered? <Link to="/login">Sign in</Link></>}</p>
+        </aside>
+        <main>
+          <div className="seg" role="group" aria-label="Account type">{roles.map((item) => <button key={item.id} type="button" aria-pressed={role === item.id} onClick={() => chooseRole(item.id)}>{item.label}</button>)}</div>
+          <div className="prog" aria-label={`Registration progress, step ${Math.min(step + 1, 3)} of 3`}>{[0, 1, 2].map((item) => <span key={item} className={item <= step ? 'on' : ''} />)}</div>
+          <p className="k">Step {Math.min(step + 1, 3)} of 3 · {currentRole.label} account</p>
+          <form className="reference-form" onSubmit={submit} noValidate>
+          {step === 0 && <section className="auth-step"><h2>Let’s start with you</h2><p className="hint">{currentRole.description} Start with the contact details used for account setup and authorization.</p><div className="form-row">{input('Full name', fullName, setFullName, { autoComplete: 'name', maxLength: '120' })}{input('Email address', email, setEmail, { type: 'email', autoComplete: 'email', maxLength: '254' })}</div><div className="form-row">{input('Phone number', phone, setPhone, { type: 'tel', autoComplete: 'tel', maxLength: '40' })}{input('Town or district', town, setTown, { maxLength: '100' })}</div><label>Uganda region<select value={region} onChange={(event) => setRegion(event.target.value)}>{['Central', 'Eastern', 'Northern', 'Western'].map((item) => <option key={item}>{item}</option>)}</select></label><div className="form-row"><label>Password<div className="input-with-action"><input required minLength={8} type={showPassword ? 'text' : 'password'} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} /><button type="button" className="input-action" onClick={() => setShowPassword((value) => !value)}>{showPassword ? 'Hide' : 'Show'}</button></div><span className="password-strength"><span style={{ width: `${score * 20}%` }} /></span><span className="hint">Use 8+ characters with uppercase, lowercase, a number, and a symbol.</span></label><label>Confirm password<div className="input-with-action"><input required minLength={8} type={showConfirm ? 'text' : 'password'} autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /><button type="button" className="input-action" onClick={() => setShowConfirm((value) => !value)}>{showConfirm ? 'Hide' : 'Show'}</button></div></label></div></section>}
+          {step === 1 && <section className="auth-step"><h2>{role === 'student' ? 'Your studies' : role === 'hostSupervisor' ? 'Your organisation' : 'Your institution'}</h2><p className="hint">These details support matching, affiliation review, and role-based access. They are not public by default.</p>{role === 'student' ? <><div className="form-row">{input('University or college/institution name', institutionName, setInstitutionName, { maxLength: '180' })}{input('Course or programme of study', course, setCourse, { maxLength: '180' })}</div><div className="form-row"><label>Current year of study<select required value={studyYear} onChange={(event) => setStudyYear(event.target.value)}><option value="">Choose year</option>{['Year 1', 'Year 2', 'Year 3', 'Year 4', 'Year 5+', 'Other'].map((item) => <option key={item}>{item}</option>)}</select></label>{input('Expected graduation year (optional)', graduationYear, setGraduationYear, { inputMode: 'numeric', maxLength: '4' })}</div></> : <><div className="form-row">{input(role === 'hostSupervisor' ? 'Host organisation name' : 'University or institution name', affiliationName, setAffiliationName, { maxLength: '180' })}{input('Your position', position, setPosition, { maxLength: '120' })}</div>{input('Organisation or institution contact email', contactEmail, setContactEmail, { type: 'email', maxLength: '254' })}{role === 'hostSupervisor' ? <><div className="form-row"><label>Organisation type<select value={organizationType} onChange={(event) => setOrganizationType(event.target.value)}>{['company', 'NGO', 'government agency', 'school', 'hospital', 'other'].map((item) => <option key={item}>{item}</option>)}</select></label>{input('Physical address', organizationAddress, setOrganizationAddress, { maxLength: '300' })}</div><label>Organisation description (optional)<textarea value={organizationDescription} onChange={(event) => setOrganizationDescription(event.target.value)} maxLength={2000} /></label><div className="form-row">{input('Website (optional)', organizationWebsite, setOrganizationWebsite, { type: 'url', placeholder: 'https://' })}{input('Official phone (optional)', organizationOfficialPhone, setOrganizationOfficialPhone, { type: 'tel' })}</div></> : <><div className="form-row"><label>Institution type<select value={institutionType} onChange={(event) => setInstitutionType(event.target.value)}>{['university', 'college', 'vocational institution', 'other'].map((item) => <option key={item}>{item}</option>)}</select></label>{input('Physical address', institutionAddress, setInstitutionAddress, { maxLength: '300' })}</div>{input('Department or faculty', department, setDepartment, { maxLength: '180' })}<div className="form-row">{input('Official website (optional)', institutionWebsite, setInstitutionWebsite, { type: 'url', placeholder: 'https://' })}{input('Official institutional email (optional)', officialInstitutionalEmail, setOfficialInstitutionalEmail, { type: 'email' })}</div></>}</>}</section>}
+          {step === 2 && <section className="auth-step"><h2>Check and confirm</h2><p className="hint">Review your account type and details before sending the registration request.</p><div className="auth-review"><strong>{currentRole.label}</strong><span>{fullName || 'Name not entered'} · {email || 'Email not entered'}</span><span>{role === 'student' ? `${institutionName || 'Institution not entered'} · ${course || 'Programme not entered'}` : `${affiliationName || 'Affiliation not entered'} · ${position || 'Position not entered'}`}</span><button type="button" className="button button--quiet button--small" onClick={() => setStep(0)}>Edit contact details</button><button type="button" className="button button--quiet button--small" onClick={() => setStep(1)}>Edit role details</button></div><label className="check-row"><input type="checkbox" checked={termsAccepted} onChange={(event) => setTermsAccepted(event.target.checked)} required /><span>I accept the <Link to="/terms" target="_blank">Terms of Service</Link>.</span></label><label className="check-row"><input type="checkbox" checked={privacyAccepted} onChange={(event) => setPrivacyAccepted(event.target.checked)} required /><span>I have read the <Link to="/privacy" target="_blank">Privacy Policy</Link>.</span></label></section>}
+          {step === 3 && <section className="auth-step"><h2>Check your inbox</h2><p className="hint" role="status">{message}</p><div className="card" style={{ marginTop: 20 }}><strong>Confirmation is the next step.</strong><p className="hint">Check your inbox and spam folder, then return to sign in after confirming your email. Host and university registrations remain pending until administrator review.</p></div><Link className="button button--primary" to="/login" style={{ marginTop: 20 }}>Continue to sign in</Link></section>}
+          {error && <p className="ban" role="alert">{error}</p>}
+          {step < 3 && <div className="cluster cluster--between" style={{ marginTop: 24 }}><Link className="button button--quiet" to="/">Back</Link>{step < 2 ? <Button type="button" variant="primary" onClick={nextStep}>Continue</Button> : <Button type="submit" variant="primary" disabled={pending || loading || !configured}>{pending ? 'Creating account…' : `Create ${role === 'student' ? 'student' : 'registration'} account`}</Button>}</div>}
+          </form>
+          <p className="form-hint" style={{ marginTop: 18 }}>Administrator access is never created through public registration. Staff and coordinator access is enabled only after trusted administrator review.</p>
+        </main>
+      </div>
+    </div>
+  );
 }
