@@ -264,8 +264,8 @@ export function SignupPage() {
           <p className="auth-footnote">{user ? `You are already signed in${profile?.displayName ? ` as ${profile.displayName}` : ''}.` : <>Already registered? <Link to="/login">Sign in</Link></>}</p>
         </aside>
         <main>
-          <div className="seg" role="group" aria-label="Account type">
-            {roles.map((item) => <button key={item.id} type="button" aria-pressed={role === item.id} onClick={() => chooseRole(item.id)}>{item.label}</button>)}
+          <div className="signup-paths signup-paths--three" role="group" aria-label="Account type">
+            {roles.map((item) => <button key={item.id} type="button" className={`signup-path${role === item.id ? ' signup-path--active' : ''}`} aria-pressed={role === item.id} onClick={() => chooseRole(item.id)}>{item.label}</button>)}
           </div>
           <div className="prog" aria-label={`Registration progress, step ${Math.min(step + 1, 5)} of 5`}>
             {stepLabels.map((label, index) => <span key={label} className={index <= step ? 'on' : ''} />)}
