@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
 import { ProtectedAdminRoute } from './components/ProtectedAdminRoute';
 import { ToastProvider } from './components/ui';
@@ -25,13 +25,12 @@ import { CoordinatorDashboardPage } from './pages/CoordinatorDashboardPage';
 import { AboutPage, ContactPage } from './pages/AboutContactPages';
 import { AssessmentsPage, DeadlineCalendarPage, InsightsPage, InstitutionsPage, PlacementDetailPage, StudentDirectoryPage } from './pages/PlacementExtensions';
 
-export default function App() {
+function AppRoutes() {
+  const location = useLocation();
+
   return (
-    <BrowserRouter>
-      <ToastProvider>
-        <AuthProvider>
-          <AppShell>
-            <Routes>
+    <AppShell>
+      <Routes key={`${location.pathname}${location.search}`}>
               <Route path="/" element={<HomePage />} />
               <Route path="/about" element={<AboutPage />} />
               <Route path="/contact" element={<ContactPage />} />
@@ -62,8 +61,17 @@ export default function App() {
               <Route path="/unauthorized" element={<UnauthorizedPage />} />
               <Route path="/admin/*" element={<ProtectedAdminRoute><AdminPage /></ProtectedAdminRoute>} />
               <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </AppShell>
+      </Routes>
+    </AppShell>
+  );
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <ToastProvider>
+        <AuthProvider>
+          <AppRoutes />
         </AuthProvider>
       </ToastProvider>
     </BrowserRouter>
