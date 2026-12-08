@@ -31,6 +31,12 @@ function urlText(value: unknown, field: string) {
   return clean;
 }
 
+function choiceText(value: unknown, field: string, choices: readonly string[], required = false) {
+  const clean = text(value ?? '', field, 80, required);
+  if (clean && !choices.includes(clean)) throw new RegistrationValidationError('invalid-argument', `Choose a valid ${field}.`);
+  return clean;
+}
+
 export function validateRegistrationMetadata(metadata: Record<string, unknown> | undefined) {
   const roleValue = typeof metadata?.registration_role === 'string' ? metadata.registration_role : 'student';
   if (!registrationRoles.has(roleValue)) throw new RegistrationValidationError('failed-precondition', 'Public registration supports student, host organisation, or university coordinator accounts only.');
@@ -50,6 +56,7 @@ export function validateRegistrationMetadata(metadata: Record<string, unknown> |
     result.course = text(metadata?.course ?? '', 'course', 180, true);
     result.studyYear = text(metadata?.study_year ?? '', 'studyYear', 40, true);
     result.graduationYear = text(metadata?.graduation_year ?? '', 'graduationYear', 4);
+    result.skillsAndInterests = text(metadata?.skills_and_interests ?? '', 'skillsAndInterests', 500);
   } else {
     result.position = text(metadata?.position ?? '', 'position', 120, true);
     result.contactEmail = emailText(metadata?.contact_email, 'contactEmail', true);
@@ -61,12 +68,19 @@ export function validateRegistrationMetadata(metadata: Record<string, unknown> |
       result.organizationDescription = text(metadata?.organization_description ?? '', 'organizationDescription', 2000);
       result.organizationWebsite = urlText(metadata?.organization_website, 'organizationWebsite');
       result.organizationOfficialPhone = text(metadata?.organization_official_phone ?? '', 'organizationOfficialPhone', 40);
+      result.organizationRegistrationNumber = text(metadata?.organization_registration_number ?? '', 'organizationRegistrationNumber', 120);
+      result.internsPerCycle = choiceText(metadata?.interns_per_cycle, 'internsPerCycle', ['1-2', '3-5', '6-10', '10+']);
+      result.namedSupervisorsAvailable = choiceText(metadata?.named_supervisors_available, 'namedSupervisorsAvailable', ['1', '2', '3 or more']);
+      result.placementAreas = text(metadata?.placement_areas ?? '', 'placementAreas', 1000);
     } else {
       result.institutionType = text(metadata?.institution_type ?? '', 'institutionType', 60, true);
       result.institutionAddress = text(metadata?.institution_address ?? '', 'institutionAddress', 300, true);
       result.department = text(metadata?.department ?? '', 'department', 180, true);
       result.institutionWebsite = urlText(metadata?.institution_website, 'institutionWebsite');
       result.officialInstitutionalEmail = emailText(metadata?.official_institutional_email, 'officialInstitutionalEmail');
+      result.accreditationDetails = text(metadata?.accreditation_details ?? '', 'accreditationDetails', 1000);
+      result.facultiesParticipating = text(metadata?.faculties_participating ?? '', 'facultiesParticipating', 500);
+      result.studentsExpectedOnPlacement = choiceText(metadata?.students_expected_on_placement, 'studentsExpectedOnPlacement', ['Under 50', '50-200', '200-500', '500+']);
     }
   }
   return result as Record<string, unknown> & { role: 'student' | 'hostSupervisor' | 'universityCoordinator'; displayName: string; phone: string; town: string; region: string; termsAccepted: true; privacyAccepted: true };

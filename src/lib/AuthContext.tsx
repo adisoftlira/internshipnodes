@@ -22,6 +22,9 @@ export type UserProfile = {
   organizationWebsite?: string;
   organizationOfficialPhone?: string;
   organizationRegistrationNumber?: string;
+  internsPerCycle?: string;
+  namedSupervisorsAvailable?: string;
+  placementAreas?: string;
   institutionName?: string;
   institutionType?: string;
   institutionAddress?: string;
@@ -29,6 +32,8 @@ export type UserProfile = {
   institutionWebsite?: string;
   officialInstitutionalEmail?: string;
   accreditationDetails?: string;
+  facultiesParticipating?: string;
+  studentsExpectedOnPlacement?: string;
   course?: string;
   studyYear?: string;
   graduationYear?: string;
