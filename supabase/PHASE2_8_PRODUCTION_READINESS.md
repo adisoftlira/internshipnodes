@@ -1,6 +1,6 @@
 # Phase 2.8 production-readiness verification and approval gate
 
-**Review timestamp:** 2026-12-09T10:19:29+03:00 (2026-12-09T07:19:29Z)
+**Review timestamp:** 2026-12-09T10:33:17+03:00 (2026-12-09T07:33:17Z)
 **Decision:** **Not approved for production execution or traffic.**
 **Scope:** repository preparation and read-only evidence review only.
 
@@ -9,6 +9,23 @@
 The repository is ready for an owner-led evidence collection step. Production execution remains blocked by four missing proofs: project-specific backup/PITR evidence, the exact GitHub Actions variable value, a live one-file migration dry-run, and an approved traffic-isolation window. The inherited live catalog report records a healthy Supabase project, PostgreSQL 17.12, three remote migration rows, 27 preserved legacy relations, five Auth users, email identities, no storage buckets, and the current `rls_auto_enable()` configuration. Its provider capture timestamp was not retained, so those facts must be recaptured before approval.
 
 The actual production workflow on `origin/main` at `7e2c934c3eae11c97d49e1baef63539f6105ff48` already fails closed. Its job runs only when the ref is `main` and `vars.SUPABASE_PHASE3_MIGRATION_APPLIED == 'true'`. No workflow change was needed to add a missing guard. The value is still unverified because the authorized GitHub read returned HTTP 403.
+
+## Fresh owner-evidence follow-up
+
+The following checks were captured at 2026-12-09T10:33:17+03:00 (2026-12-09T07:33:17Z). They are fresh repository or access checks, not proof of live database state.
+
+| Command or source | Outcome | Evidence class |
+|---|---|---|
+| `git status --short --branch` and `git log -5 --oneline --decorate` | Clean `prep/phase2-8-production-readiness` at `f51008b`; tracking the pushed branch | Fresh repository evidence |
+| `git ls-remote --heads origin main prep/phase2-7-migration-verification prep/phase2-8-production-readiness` | `main=7e2c934`, Phase 2.7=`280fd7f`, Phase 2.8=`f51008b` | Fresh remote-ref evidence |
+| `sed -n '1,180p' supabase/config.toml` | Local config names `internshipnodes-local` and PostgreSQL major 15; it does not identify or authenticate to `stgxmbocnxpchndpdutr` | Fresh repository evidence; not target-project evidence |
+| `command -v supabase psql docker deno gh` | Only `/usr/bin/gh` is available; Supabase CLI, `psql`, Docker, and Deno are unavailable | Fresh environment evidence |
+| `gh variable list --repo adisoftlira/internshipnodes --json name,value --jq ...` | HTTP 403 `Resource not accessible by integration` | Fresh GitHub access evidence; guard value unverified |
+| `git show origin/main:.github/workflows/firebase-hosting-merge.yml` | Production job remains gated by exact `vars.SUPABASE_PHASE3_MIGRATION_APPLIED == 'true'`; it deploys `app-api` and Firebase Hosting only inside that job | Fresh repository evidence; not variable-value evidence |
+| `rg` over `.github`, `supabase`, `functions`, and `src` | Repository evidence includes Firebase Hosting workflows, Firebase Functions source, Supabase `app-api`, Auth, and application callbacks; no live scheduler, queue, webhook, or external-integration inventory was verified | Fresh repository evidence; live dependency state unverified |
+| `supabase db push --dry-run --remote=stgxmbocnxpchndpdutr` | Not invoked because the supported CLI is unavailable and no authorized target connection exists | Blocked live evidence; no dry-run claim |
+
+The three inherited live reports remain useful baselines, but their provider capture timestamps are absent. Their project identity, health, PostgreSQL version, migration rows, catalog state, Auth state, Storage state, and `rls_auto_enable()` findings therefore remain inherited rather than fresh verification. The final decision stays NO-GO until an authorized owner supplies current provider evidence for every required gate.
 
 ## Approval-gate matrix
 

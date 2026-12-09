@@ -68,7 +68,12 @@ test('approval report records blockers, isolation, RLS remediation, and prohibit
     'phase1_legacy',
     'do not use `db reset`',
     'no production ddl or dml',
+    'fresh owner-evidence follow-up',
+    'inherited rather than fresh verification',
+    'supabase cli, `psql`, docker, and deno are unavailable',
+    'no dry-run claim',
   ]) assert.ok(normalized.includes(phrase), `report missing ${phrase}`);
+  assert.match(report, /2026-12-09T10:33:17\+03:00/);
   assert.match(report, /2026-12-09T10:19:29\+03:00/);
 });
 
