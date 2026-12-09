@@ -72,6 +72,13 @@ test('approval report records blockers, isolation, RLS remediation, and prohibit
     'inherited rather than fresh verification',
     'supabase cli, `psql`, docker, and deno are unavailable',
     'no dry-run claim',
+    'fresh supabase mcp evidence',
+    '20261208095341',
+    'migration_control.firestore_import_runs',
+    'five auth users, five auth identities',
+    'no storage buckets',
+    'supabase --version` exits 127',
+    'no exact one-file dry-run was claimed',
   ]) assert.ok(normalized.includes(phrase), `report missing ${phrase}`);
   assert.match(report, /2026-12-09T10:33:17\+03:00/);
   assert.match(report, /2026-12-09T10:19:29\+03:00/);

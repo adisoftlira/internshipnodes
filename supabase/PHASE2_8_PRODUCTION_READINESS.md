@@ -27,6 +27,26 @@ The following checks were captured at 2026-12-09T10:33:17+03:00 (2026-12-09T07:3
 
 The three inherited live reports remain useful baselines, but their provider capture timestamps are absent. Their project identity, health, PostgreSQL version, migration rows, catalog state, Auth state, Storage state, and `rls_auto_enable()` findings therefore remain inherited rather than fresh verification. The final decision stays NO-GO until an authorized owner supplies current provider evidence for every required gate.
 
+## Fresh Supabase MCP evidence
+
+Fresh read-only Supabase MCP evidence was collected at 2026-12-09T10:41:13+03:00 through 2026-12-09T10:42:02+03:00 for project `stgxmbocnxpchndpdutr`. The project list and project detail both identify `adisoftlira's Project`, region `eu-west-1`, status `ACTIVE_HEALTHY`, database version `17.12.0.000`, and PostgreSQL engine 17.
+
+The complete live migration history is exactly:
+
+- `20261208095341` — `phase3_schema_foundation_202612080001`
+- `20261208100556` — `phase3_firestore_import_control`
+- `20261209033010` — `archive_phase1_legacy_schema`
+
+The Phase 2.7 version `20261209040000` is absent. The public relation inventory returned no `public` tables or views. All 27 `phase1_legacy` relations are present, owned by `postgres`, and have RLS enabled. `migration_control.firestore_import_runs` and `migration_control.firestore_import_ledger` are present, owned by `postgres`, and have RLS disabled. The live catalog reported zero rows for the listed legacy and migration-control tables.
+
+Fresh SQL checks also confirmed five Auth users, five Auth identities, the `email` provider only, and no Storage buckets. Installed extensions include `pgcrypto` 1.3 and `uuid-ossp` 1.1 in `extensions`, plus the provider-managed extensions. There are no public application indexes, constraints, policies, or table grants because the proposed public application schema is absent. Legacy and migration-control indexes and constraints remain present.
+
+`public.rls_auto_enable()` is fresh-verified as owned by `postgres`, `SECURITY DEFINER`, `search_path=pg_catalog`, and executable by `PUBLIC`, `anon`, `authenticated`, and `service_role`. Its body catches all exceptions and writes a log entry instead of aborting the DDL. Fresh event-trigger evidence shows enabled `ensure_rls` on `ddl_command_end`, owned by `postgres`, calling `rls_auto_enable()`. The Supabase issue check independently reports this as an anonymous and authenticated SECURITY DEFINER execution warning. The same issue check reports a critical RLS-disabled finding for both `migration_control` tables, a warning that leaked-password protection is disabled, and an informational no-policy finding for `phase1_legacy.admin_accounts`. These findings are recorded only; none was changed.
+
+The active Supabase Edge Function inventory contains `app-api`, status `ACTIVE`, version 100, with `verify_jwt=false`. This verifies the live Edge Function only. Firebase Hosting, Firebase Functions, Firestore consumers, schedulers, queues, webhooks, email callbacks, administrative tools, and external integrations remain unverified live dependencies.
+
+The fresh Supabase evidence does not complete the approval gate. The backup/PITR status is not exposed by the connected Supabase MCP operations, the GitHub variable read still returns HTTP 403, and the Supabase CLI is still unavailable (`supabase --version` exits 127). No exact one-file dry-run was claimed. The owner must still supply those three proofs, plus the named traffic-isolation operator and approved window.
+
 ## Approval-gate matrix
 
 | Gate | Status | Evidence and timestamp | Required decision or evidence |
