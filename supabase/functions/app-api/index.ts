@@ -272,7 +272,7 @@ function validateSiteSettings(value: unknown): { settings: Dict; status: string 
 function allowedOrigins(request: Request): Headers {
   const origin = request.headers.get('origin') ?? '';
   const config = Deno.env.get('APP_API_ALLOWED_ORIGINS')?.split(',').map((item) => item.trim()).filter(Boolean);
-  const allowed = config?.length ? new Set(config) : DEFAULT_ORIGINS;
+  const allowed = new Set([...DEFAULT_ORIGINS, ...(config ?? [])]);
   const headers = new Headers({
     'content-type': 'application/json; charset=utf-8',
     'access-control-allow-methods': 'POST, OPTIONS',
