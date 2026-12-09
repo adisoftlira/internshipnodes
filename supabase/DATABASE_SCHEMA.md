@@ -1,6 +1,6 @@
 # InternshipNodes database schema and security
 
-The Phase 2 migration `migrations/20261208230000_initial_application_schema.sql` creates the PostgreSQL foundation. Phase 3 extends its RLS and grants through `migrations/20261208234000_phase3_api_security.sql`. The database schema is the source of truth for Edge Function fields.
+The pending Phase 2 migration `migrations/20261209034000_initial_application_schema.sql` defines the canonical PostgreSQL foundation. Phase 3 extends its RLS and grants through `migrations/20261209035000_phase3_api_security.sql`. These describe the repository's target schema, not the current live project schema.
 
 ## Tables and relationships
 
@@ -30,17 +30,11 @@ Phase 2 grants broad table-level `SELECT` on several content and organization ta
 
 Privileged API operations use the Edge Function service-role key only after server-side authorization. The key is never sent to the browser. Ordinary user-scoped reads and writes continue to rely on RLS.
 
-## Applying migrations
+## Current live project status
 
-Inspect the target project and migration history before applying changes. Back up production data and confirm that Phase 2 is present. Then apply Phase 3 with the supported migration workflow:
+Project `stgxmbocnxpchndpdutr` has the archive migration recorded as `20261209033010`. The original Phase 1 tables are in the private `phase1_legacy` schema; Phase 2 and Phase 3 remain unapplied. The user directed that the live database remain unchanged while the API is adapted. Do not run `supabase db push`, restore the archived tables to `public`, or apply other DDL without new explicit approval. The archive schema's privileges are revoked from the API roles, so the current Edge Function cannot access its tables through the Supabase client.
 
-```bash
-supabase link --project-ref <project-ref>
-supabase migration list
-supabase db push
-```
-
-Do not use destructive reset commands against a shared or production project. The checked-in local `supabase/config.toml` names a local development project; it does not prove the remote schema state. This task’s environment has no Supabase CLI, Docker, PostgreSQL server, or project credentials, so no remote migration or RLS integration test was executed.
+The checked-in `supabase/config.toml` names a local development project and does not prove remote schema state. Static schema tests do not execute PostgreSQL policies or transactions.
 
 Generate database types from the applied target schema before committing generated types:
 

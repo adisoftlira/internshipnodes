@@ -4,8 +4,8 @@ import test from 'node:test';
 
 const root = new URL('../', import.meta.url);
 const api = await readFile(new URL('supabase/functions/app-api/index.ts', root), 'utf8');
-const migration = await readFile(new URL('supabase/migrations/20261208234000_phase3_api_security.sql', root), 'utf8');
-const schema = await readFile(new URL('supabase/migrations/20261208230000_initial_application_schema.sql', root), 'utf8');
+const migration = await readFile(new URL('supabase/migrations/20261209035000_phase3_api_security.sql', root), 'utf8');
+const schema = await readFile(new URL('supabase/migrations/20261209034000_initial_application_schema.sql', root), 'utf8');
 const browserApi = await readFile(new URL('src/lib/api.ts', root), 'utf8');
 const contains = (source, pattern, message) => assert.ok(pattern.test(source), message);
 

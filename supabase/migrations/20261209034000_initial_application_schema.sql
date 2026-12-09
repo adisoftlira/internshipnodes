@@ -15,35 +15,19 @@ begin
 end;
 $$;
 
-create or replace function public.is_platform_admin()
-returns boolean
-language sql
-stable
-security definer
-set search_path = public
+create or replace function public.jsonb_object_key_count(value jsonb)
+returns integer
+language plpgsql
+immutable
+strict
+set search_path = pg_catalog
 as $$
-  select exists (
-    select 1
-    from public.profiles
-    where id = auth.uid()
-      and role = 'platformAdmin'
-      and status = 'active'
-  );
-$$;
-
-create or replace function public.is_active_user()
-returns boolean
-language sql
-stable
-security definer
-set search_path = public
-as $$
-  select exists (
-    select 1
-    from public.profiles
-    where id = auth.uid()
-      and status = 'active'
-  );
+begin
+  if jsonb_typeof(value) <> 'object' then
+    return 0;
+  end if;
+  return (select count(*)::integer from jsonb_object_keys(value));
+end;
 $$;
 
 create table public.organizations (
@@ -137,6 +121,37 @@ create table public.profiles (
   check (not (role = 'universityCoordinator' and institution_id is null and status = 'active')),
   check (role <> 'platformAdmin' or protected_admin = true)
 );
+
+create or replace function public.is_platform_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.profiles
+    where id = auth.uid()
+      and role = 'platformAdmin'
+      and status = 'active'
+  );
+$$;
+
+create or replace function public.is_active_user()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.profiles
+    where id = auth.uid()
+      and status = 'active'
+  );
+$$;
 
 create or replace function public.handle_new_user()
 returns trigger
@@ -303,7 +318,7 @@ create table public.placement_change_requests (
   listing_id uuid not null references public.internship_listings(id) on delete restrict,
   organization_id uuid not null references public.organizations(id) on delete restrict,
   submitted_by uuid not null references auth.users(id) on delete restrict,
-  changes jsonb not null check (jsonb_typeof(changes) = 'object' and jsonb_object_length(changes) between 1 and 30),
+  changes jsonb not null check (jsonb_typeof(changes) = 'object' and public.jsonb_object_key_count(changes) between 1 and 30),
   status text not null default 'pending' check (status in ('pending', 'approved', 'rejected', 'published')),
   review_note text,
   reviewed_by uuid references auth.users(id) on delete set null,

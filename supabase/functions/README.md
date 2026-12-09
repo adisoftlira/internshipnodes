@@ -55,15 +55,11 @@ The function prefers token-scoped Supabase clients and RLS for ordinary reads an
 
 The Phase 3 migration narrows anonymous and authenticated column grants on public content and organization records, corrects application/placement/logbook/coordinator/support/assessment RLS, prevents direct application insertion and withdrawal, and adds atomic RPCs for applications and administrative publishing. It removes assessor update access because the current assessment screen is read-only. Do not weaken RLS to make a UI request pass.
 
-## Release sequence
+## Current project and deployment status
 
-1. Inspect the target Supabase project and its migration history. Back up production data and review the new migration.
-2. Apply `supabase/migrations/20261208234000_phase3_api_security.sql` after the Phase 2 schema using the normal Supabase migration process. Do not run destructive reset commands.
-3. Configure the Edge Function variables listed above. Keep `SUPABASE_SERVICE_ROLE_KEY` in Supabase secrets only.
-4. Run `deno check supabase/functions/app-api/index.ts`, project tests, typecheck, and production build.
-5. Deploy `app-api` only after Phase 3 migration application is confirmed. The GitHub production job is gated by repository variable `SUPABASE_PHASE3_MIGRATION_APPLIED=true`; set it only after the migration is applied and reviewed. Then rerun the production workflow.
+Project `stgxmbocnxpchndpdutr` has the archive migration recorded remotely as `20261209033010`. Its original Phase 1 tables are preserved in private schema `phase1_legacy`; Phase 2 and Phase 3 are not applied. The user directed that the database remain unchanged while the API is adapted to the existing schema.
 
-The existing CI workflow also deploys Firebase Hosting. The release gate prevents a main-branch push from deploying an incompatible frontend/function pair before the migration is ready.
+Do not apply migrations, restore or re-expose `phase1_legacy`, enable the production release gate, or deploy this Phase 3 implementation without new explicit approval. The archived schema is inaccessible to `anon`, `authenticated`, and `service_role`; the current function's Supabase client cannot query it. Resolve a permitted API-to-schema access path before deployment. The production workflow also deploys Firebase Hosting, so use a non-main branch for handoff work while the migration gate is off.
 
 ## Phase 4 boundary
 

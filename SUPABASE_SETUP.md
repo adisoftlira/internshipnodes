@@ -26,23 +26,15 @@ APP_API_ALLOWED_ORIGINS=https://aditermship.web.app,https://aditermship.firebase
 
 `APP_API_ALLOWED_ORIGINS` is optional. The function defaults to those Firebase origins and local Vite origins. The service-role key must remain in Supabase secrets. It is used only after the API verifies the Supabase Auth JWT and checks trusted profile, role, ownership, and affiliation records. `verify_jwt = false` in `supabase/config.toml` because `app-api` validates the access token with Supabase Auth `getUser(token)` itself.
 
-## Schema and migration release order
+## Current project state and database constraint
 
-Phase 2 creates the initial PostgreSQL schema. Phase 3 adds scoped public column grants, corrected RLS policies, transaction RPCs, and supporting constraints in `supabase/migrations/20261208234000_phase3_api_security.sql`.
+The confirmed project is `stgxmbocnxpchndpdutr`. Its archive migration is already recorded remotely as `20261209033010` (`archive_phase1_legacy_schema`). The original 27 empty Phase 1 tables and helper functions are preserved in the private `phase1_legacy` schema. Phase 2 and Phase 3 are not applied, and the public schema currently has no application tables.
 
-Inspect the selected project’s migration history and production data first. Back up production data, confirm Phase 2 is recorded as applied, then apply Phase 3 with the normal Supabase migration process. Never run `supabase db reset` against a shared or production project.
-
-```bash
-supabase link --project-ref <project-ref>
-supabase migration list
-supabase db push
-```
-
-The repository’s configured remote project reference is `stgxmbocnxpchndpdutr`, but this sandbox has no Supabase CLI, project credentials, Docker, or PostgreSQL server. No migration has been applied remotely from this task. Do not set the release gate until the migration is confirmed in the intended project.
+The user directed that the live database remain unchanged and that the API be adapted to the existing schema. Do not apply migrations, run `supabase db push`, restore or expose `phase1_legacy`, or enable the Phase 3 release gate without new explicit approval. The archive schema's privileges were revoked from `anon`, `authenticated`, and `service_role`; the current Edge Function cannot query it through Supabase PostgREST. Resolve API access and schema compatibility before any API deployment.
 
 ## Function and Hosting deployment
 
-The GitHub Actions production job deploys both the Edge Function and Firebase Hosting. It now requires repository variable `SUPABASE_PHASE3_MIGRATION_APPLIED=true`. Apply and verify the Phase 3 migration first. Then set that variable and rerun the production workflow. This prevents a source push from deploying the new function or frontend against a database that still has only Phase 2.
+The GitHub Actions production job deploys both the Edge Function and Firebase Hosting when `SUPABASE_PHASE3_MIGRATION_APPLIED=true`. Keep that gate disabled. A push to `main` can trigger production deployment if the variable is enabled; use a non-main handoff branch while the API is being adapted. Do not deploy the Phase 3 function against this project's current schema.
 
 The workflow expects `SUPABASE_ACCESS_TOKEN`, `VITE_SUPABASE_URL`, and `VITE_SUPABASE_PUBLISHABLE_KEY`. Firebase Hosting continues to use `FIREBASE_SERVICE_ACCOUNT_ADITERMSHIP`; Firebase remains the static hosting provider only. Do not restore `FIREBASE_SERVICE_ACCOUNT_JSON` or `FIREBASE_PROJECT_ID` in Edge Function configuration.
 
