@@ -816,3 +816,21 @@ td { padding:14px 12px; border-bottom:1px solid var(--line); }
   .auth-modal__panel .reference-auth > main { padding:32px 20px 44px; }
 }
 @media (prefers-reduced-motion:reduce) { .auth-modal { animation:none; } }
+
+/* Compact card treatment: the full site remains the visual context behind auth. */
+.auth-modal__panel { width:min(640px,100%); }
+.auth-modal__panel .reference-auth { display:flex; flex-direction:column; }
+.auth-modal__panel .reference-auth > main { order:1; width:100%; max-width:none; padding:50px 48px 20px !important; }
+.auth-modal__panel .reference-auth > aside { order:2; display:block; width:100%; padding:0 48px 34px !important; background:var(--paper); color:var(--ink); }
+.auth-modal__panel .reference-auth > aside > * { display:none; }
+.auth-modal__panel .reference-auth > aside .auth-footnote { display:block; position:static; margin:0; color:var(--mut); }
+.auth-modal__close { background:var(--surface-alt); color:var(--ink); border-color:var(--line); }
+.auth-modal__close:hover, .auth-modal__close:focus-visible { background:var(--sun); color:var(--ink); }
+@media (max-width:900px) {
+  .auth-modal__panel .reference-auth > main { padding:42px 32px 18px !important; }
+  .auth-modal__panel .reference-auth > aside { padding:0 32px 30px !important; }
+}
+@media (max-width:560px) {
+  .auth-modal__panel .reference-auth > main { padding:38px 22px 16px !important; }
+  .auth-modal__panel .reference-auth > aside { padding:0 22px 26px !important; }
+}
