@@ -764,7 +764,7 @@ $$;
 create policy public_read_verified_organizations on public.organizations for select to anon, authenticated using (status = 'verified');
 create policy public_read_verified_institutions on public.institutions for select to anon, authenticated using (status = 'verified');
 create policy public_read_published_listings on public.internship_listings for select to anon, authenticated using (
-  status = 'published' and exists (select 1 from public.organizations o where o.id = organization_id and o.status = 'verified')
+  status = 'published' and exists (select 1 from public.organizations o where o.id = public.internship_listings.organization_id and o.status = 'verified')
 );
 create policy public_read_published_events on public.events for select to anon, authenticated using (status = 'published');
 create policy public_read_published_resources on public.resources for select to anon, authenticated using (status = 'published');
@@ -783,13 +783,13 @@ create policy profiles_admin_delete on public.profiles for delete to authenticat
 
 -- Verified affiliations: pending records may be submitted by their creator, but only admins verify them.
 create policy organizations_member_select on public.organizations for select to authenticated using (
-  status = 'verified' or public.is_platform_admin() or exists (select 1 from public.profiles p where p.id = auth.uid() and p.organization_id = id)
+  status = 'verified' or public.is_platform_admin() or exists (select 1 from public.profiles p where p.id = auth.uid() and p.organization_id = public.organizations.id)
 );
 create policy organizations_member_insert on public.organizations for insert to authenticated with check (created_by = auth.uid() and status = 'pending');
 create policy organizations_admin_update on public.organizations for update to authenticated using (public.is_platform_admin()) with check (public.is_platform_admin());
 create policy organizations_admin_delete on public.organizations for delete to authenticated using (public.is_platform_admin());
 create policy institutions_member_select on public.institutions for select to authenticated using (
-  status = 'verified' or public.is_platform_admin() or exists (select 1 from public.profiles p where p.id = auth.uid() and p.institution_id = id)
+  status = 'verified' or public.is_platform_admin() or exists (select 1 from public.profiles p where p.id = auth.uid() and p.institution_id = public.institutions.id)
 );
 create policy institutions_member_insert on public.institutions for insert to authenticated with check (created_by = auth.uid() and status = 'pending');
 create policy institutions_admin_update on public.institutions for update to authenticated using (public.is_platform_admin()) with check (public.is_platform_admin());
@@ -797,29 +797,29 @@ create policy institutions_admin_delete on public.institutions for delete to aut
 
 -- Listings are admin-owned. Hosts submit requests instead of creating or publishing public listings.
 create policy listings_owner_or_admin_select on public.internship_listings for select to authenticated using (
-  public.is_platform_admin() or exists (select 1 from public.profiles p where p.id = auth.uid() and p.organization_id = organization_id)
-  or (status = 'published' and exists (select 1 from public.organizations o where o.id = organization_id and o.status = 'verified'))
+  public.is_platform_admin() or exists (select 1 from public.profiles p where p.id = auth.uid() and p.organization_id = public.internship_listings.organization_id)
+  or (status = 'published' and exists (select 1 from public.organizations o where o.id = public.internship_listings.organization_id and o.status = 'verified'))
 );
 create policy listings_admin_insert on public.internship_listings for insert to authenticated with check (public.is_platform_admin());
 create policy listings_admin_update on public.internship_listings for update to authenticated using (public.is_platform_admin()) with check (public.is_platform_admin());
 create policy listings_admin_delete on public.internship_listings for delete to authenticated using (public.is_platform_admin());
 
 create policy placement_requests_owner_or_admin_select on public.placement_requests for select to authenticated using (
-  public.is_platform_admin() or exists (select 1 from public.profiles p where p.id = auth.uid() and p.organization_id = organization_id)
+  public.is_platform_admin() or exists (select 1 from public.profiles p where p.id = auth.uid() and p.organization_id = public.placement_requests.organization_id)
 );
 create policy placement_requests_owner_insert on public.placement_requests for insert to authenticated with check (
-  submitted_by = auth.uid() and status = 'pending' and exists (select 1 from public.profiles p join public.organizations o on o.id = p.organization_id where p.id = auth.uid() and p.role = 'hostSupervisor' and p.status = 'active' and p.organization_id = organization_id and o.status = 'verified')
+  submitted_by = auth.uid() and status = 'pending' and exists (select 1 from public.profiles p join public.organizations o on o.id = p.organization_id where p.id = auth.uid() and p.role = 'hostSupervisor' and p.status = 'active' and p.organization_id = public.placement_requests.organization_id and o.status = 'verified')
 );
 create policy placement_requests_owner_update on public.placement_requests for update to authenticated using (
-  submitted_by = auth.uid() and exists (select 1 from public.profiles p where p.id = auth.uid() and p.organization_id = organization_id) and status in ('pending', 'changesRequested')
+  submitted_by = auth.uid() and exists (select 1 from public.profiles p where p.id = auth.uid() and p.organization_id = public.placement_requests.organization_id) and status in ('pending', 'changesRequested')
 ) with check (submitted_by = auth.uid() and status in ('pending', 'changesRequested'));
 create policy placement_requests_admin_update on public.placement_requests for update to authenticated using (public.is_platform_admin()) with check (public.is_platform_admin());
 
 create policy change_requests_owner_or_admin_select on public.placement_change_requests for select to authenticated using (
-  public.is_platform_admin() or exists (select 1 from public.profiles p where p.id = auth.uid() and p.organization_id = organization_id)
+  public.is_platform_admin() or exists (select 1 from public.profiles p where p.id = auth.uid() and p.organization_id = public.placement_change_requests.organization_id)
 );
 create policy change_requests_owner_insert on public.placement_change_requests for insert to authenticated with check (
-  submitted_by = auth.uid() and status = 'pending' and exists (select 1 from public.profiles p join public.organizations o on o.id = p.organization_id join public.internship_listings l on l.id = listing_id and l.organization_id = p.organization_id where p.id = auth.uid() and p.role = 'hostSupervisor' and p.status = 'active' and p.organization_id = organization_id and o.status = 'verified')
+  submitted_by = auth.uid() and status = 'pending' and exists (select 1 from public.profiles p join public.organizations o on o.id = p.organization_id join public.internship_listings l on l.id = public.placement_change_requests.listing_id and l.organization_id = p.organization_id where p.id = auth.uid() and p.role = 'hostSupervisor' and p.status = 'active' and p.organization_id = public.placement_change_requests.organization_id and o.status = 'verified')
 );
 create policy change_requests_admin_update on public.placement_change_requests for update to authenticated using (public.is_platform_admin()) with check (public.is_platform_admin());
 
@@ -833,7 +833,7 @@ create policy applications_student_withdraw on public.applications for update to
 create policy applications_admin_update on public.applications for update to authenticated using (public.is_platform_admin()) with check (public.is_platform_admin());
 
 create policy placements_related_select on public.placements for select to authenticated using (
-  public.is_platform_admin() or student_id = auth.uid() or supervisor_id = auth.uid() or exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'universityCoordinator' and p.institution_id = institution_id)
+  public.is_platform_admin() or student_id = auth.uid() or supervisor_id = auth.uid() or exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'universityCoordinator' and p.institution_id = public.placements.institution_id)
 );
 create policy placements_admin_insert on public.placements for insert to authenticated with check (public.is_platform_admin());
 create policy placements_admin_update on public.placements for update to authenticated using (public.is_platform_admin()) with check (public.is_platform_admin());
@@ -856,7 +856,7 @@ create policy endorsements_related_select on public.skill_endorsements for selec
 create policy endorsements_supervisor_insert on public.skill_endorsements for insert to authenticated with check (supervisor_id = auth.uid() and exists (select 1 from public.placements p where p.id = placement_id and p.student_id = student_id and p.supervisor_id = auth.uid() and p.status = 'active'));
 
 create policy visits_related_select on public.coordinator_visits for select to authenticated using (coordinator_id = auth.uid() or public.is_platform_admin() or exists (select 1 from public.placements p where p.id = placement_id and p.student_id = auth.uid()));
-create policy visits_coordinator_insert on public.coordinator_visits for insert to authenticated with check (coordinator_id = auth.uid() and exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'universityCoordinator' and p.institution_id = institution_id));
+create policy visits_coordinator_insert on public.coordinator_visits for insert to authenticated with check (coordinator_id = auth.uid() and exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'universityCoordinator' and p.institution_id = public.coordinator_visits.institution_id));
 create policy visits_coordinator_update on public.coordinator_visits for update to authenticated using (coordinator_id = auth.uid()) with check (coordinator_id = auth.uid());
 create policy visits_admin_update on public.coordinator_visits for update to authenticated using (public.is_platform_admin()) with check (public.is_platform_admin());
 
