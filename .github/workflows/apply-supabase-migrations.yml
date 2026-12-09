@@ -1,0 +1,40 @@
+name: Apply InternshipNodes Supabase migrations
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apply_migrations:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Apply only the approved migration sequence
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$SUPABASE_ACCESS_TOKEN"
+          test -f supabase/migrations/20261209040000_phase2_7_initial_application_schema.sql
+          test -f supabase/migrations/20261209130000_reconciled_phase3_api_security.sql
+
+          # The target already records these three earlier migrations. Keep local
+          # placeholders so db push can reconcile history without replaying them.
+          rm -rf /tmp/release-migrations
+          mkdir -p /tmp/release-migrations
+          printf '%s\n' '-- Already applied remotely; history placeholder only.' > /tmp/release-migrations/20261208095341_phase3_schema_foundation_202612080001.sql
+          printf '%s\n' '-- Already applied remotely; history placeholder only.' > /tmp/release-migrations/20261208100556_phase3_firestore_import_control.sql
+          printf '%s\n' '-- Already applied remotely; history placeholder only.' > /tmp/release-migrations/20261209033010_archive_phase1_legacy_schema.sql
+          cp supabase/migrations/20261209040000_phase2_7_initial_application_schema.sql /tmp/release-migrations/
+          cp supabase/migrations/20261209130000_reconciled_phase3_api_security.sql /tmp/release-migrations/
+
+          mv supabase/migrations /tmp/repository-migrations
+          mv /tmp/release-migrations supabase/migrations
+          supabase db push --project-ref stgxmbocnxpchndpdutr --yes
