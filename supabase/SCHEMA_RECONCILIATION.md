@@ -2,6 +2,8 @@
 
 Status: review branch only. No migration was applied, no secret or GitHub variable was changed, and no production resource was touched.
 
+The final review artifact is `supabase/migrations/20261209130000_reconciled_phase3_api_security.sql`. It is copied from the committed Phase 3 security source at `b8df415` and corrects the assessment host policy to join `assessments.placement_id` to `placements.organization_id`. It is not an instruction to apply the migration.
+
 This document reconciles the checked-in Phase 2.7 migration at commit `280fd7fc7efe264764b2e0a0638beae70246109c` with the Phase 3 API-security work at commit `b8df415` and the surrounding schema history. The user-specified `5454cf9` commit is a frontend and production-CORS hardening commit. It contains no schema foundation. The Phase 3 schema-security migration is in `b8df415` at `supabase/migrations/20261208234000_phase3_api_security.sql`.
 
 The requested local directory `/home/ubuntu/internshipnodes-phase2-7-verification` was not present in this environment. The remote Phase 2.7 branch was fetched into an isolated clone. Its committed state was available. Uncommitted work from that missing directory was not available for inspection and is listed as an approval blocker rather than inferred.
@@ -82,7 +84,7 @@ The migration sequence is intentionally separate by responsibility:
 1. **Preflight and backup gate.** Inspect the target project, migration history, Auth trigger inventory, existing public objects, legacy schema, RLS state, grants, functions, storage metadata, and backup/PITR state. Save read-only evidence. Stop on an unexpected object or data condition.
 2. **Legacy boundary, only if present.** If the target has the old Phase 1 public relations, archive them into the reviewed `phase1_legacy` schema in a separately approved migration. Preserve names, ownership, and RLS evidence. Do not archive or drop a relation that is already the canonical Phase 2 table.
 3. **Phase 2 application foundation.** Apply one canonical foundation migration based on Phase 2.7. Create extensions, helper functions, Auth profile bootstrap, profile protection, organizations, institutions, profiles, workflow tables, content tables, file metadata, indexes, public projections, RLS enablement, Phase 2 policies, and intermediate grants. The migration must be recorded once.
-4. **Phase 3 API security.** Apply a separate migration based on the Phase 3 security work. Replace the administrator constraint and signup function, correct policy scope, narrow grants, add transaction RPCs, and lock privileged mutations behind the Edge Function/service role. Fix the invalid assessment policy by joining through `placements` rather than adding a redundant organization column.
+4. **Phase 3 API security.** After the foundation is verified, review and then apply `supabase/migrations/20261209130000_reconciled_phase3_api_security.sql` as the separate Phase 3 migration. It replaces the administrator constraint and signup function, corrects policy scope, narrows grants, adds transaction RPCs, and locks privileged mutations behind the Edge Function/service role. Its assessment policy joins through `placements` rather than adding a redundant organization column. Do not apply `20261208234000_phase3_api_security.sql` alongside it.
 5. **Contract and regression gate.** Generate database types from the applied target schema. Run static tests, then disposable PostgreSQL/Supabase integration tests for RLS, RPC transactions, Auth bootstrap, role transitions, host publication restrictions, and placement-scoped assessment access.
 6. **Application release gate.** Only after the database migration is verified should the Phase 3 API/frontend deployment gate be enabled. This reconciliation branch does not enable it.
 7. **Future R2 track.** Keep object storage credentials, buckets, signed URLs, upload completion, retention, and file transfer migrations separate from both Phase 2 and Phase 3. Phase 2 metadata tables remain inert until that track is separately approved.
@@ -91,7 +93,15 @@ Do not squash or rewrite the original migration history. The canonical sequence 
 
 ## Regression coverage added by this branch
 
-The reconciliation test checks the committed Phase 2.7 migration and this contract for UUID identity, the two intentional text keys, the placement relationship, administrator invariant, no redundant assessment organization column, host publication boundary, and the ordered Phase 2/Phase 3/R2 release gates. It is a static contract test. It does not claim that PostgreSQL policies have executed successfully.
+The reconciliation test checks the committed Phase 2.7 migration and this contract for UUID identity, the two intentional text keys, the placement relationship, administrator invariant, no redundant assessment organization column, host publication boundary, and the ordered Phase 2/Phase 3/R2 release gates. The Phase 3 security test now reads the final artifact and checks its transactional shape, placement-based assessment authorization, and exclusion of `phase1_legacy`. These are static contract tests. They do not claim that PostgreSQL policies have executed successfully.
+
+The exact files changed on the final branch are:
+
+- `supabase/migrations/20261209130000_reconciled_phase3_api_security.sql`
+- `tests/phase3-api-security.test.mjs`
+- `supabase/SCHEMA_RECONCILIATION.md`
+
+Validation on this branch completed with the Node static suites, `pnpm test:database-schema`, `pnpm typecheck`, `pnpm build`, and `pnpm test:security-bundle`. PostgreSQL execution and migration dry-run were unavailable because `psql`, the Supabase CLI, Docker, and a secure authorized database connection were not available in the sandbox. No substitute result is reported as a database execution result.
 
 The existing Phase 2.7 preflight and post-apply SQL remain read-only verification tools. They must be run against the selected target project only after approval. This branch did not run them against production.
 

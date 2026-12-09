@@ -4,7 +4,7 @@ import test from 'node:test';
 
 const root = new URL('../', import.meta.url);
 const api = await readFile(new URL('supabase/functions/app-api/index.ts', root), 'utf8');
-const migration = await readFile(new URL('supabase/migrations/20261208234000_phase3_api_security.sql', root), 'utf8');
+const migration = await readFile(new URL('supabase/migrations/20261209130000_reconciled_phase3_api_security.sql', root), 'utf8');
 const schema = await readFile(new URL('supabase/migrations/20261208230000_initial_application_schema.sql', root), 'utf8');
 const browserApi = await readFile(new URL('src/lib/api.ts', root), 'utf8');
 const contains = (source, pattern, message) => assert.ok(pattern.test(source), message);
@@ -67,6 +67,12 @@ test('assessment writes are disabled until a field-safe, placement-scoped write 
   assert.doesNotMatch(migration, /assessments\.organization_id/, 'assessment scope must use the linked placement because the table has no organization_id column');
   contains(migration, /assessments_related_select[\s\S]*?join public\.placements pl on pl\.id = assessments\.placement_id[\s\S]*?a\.organization_id = pl\.organization_id/, 'host assessment scope must follow the linked placement organization');
   assert.doesNotMatch(api, /case ['"](?:save|update|review)Assessment/);
+});
+
+test('the canonical Phase 3 artifact is review-only and does not re-archive legacy relations', () => {
+  assert.match(migration, /^begin;[\s\S]*commit;\s*$/i, 'migration must remain transactional');
+  assert.doesNotMatch(migration, /phase1_legacy/i, 'Phase 3 must not re-archive existing legacy relations');
+  contains(migration, /assessments\.placement_id/, 'assessment authorization must use the canonical placement key');
 });
 
 test('support conversations and messages are limited to active participants', () => {
