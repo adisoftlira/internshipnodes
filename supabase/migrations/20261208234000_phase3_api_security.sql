@@ -370,8 +370,9 @@ create policy assessments_related_select on public.assessments for select to aut
   (student_id = auth.uid() and public.is_active_user())
   or (assessor_id = auth.uid() and exists (
     select 1 from public.profiles a join public.organizations o on o.id = a.organization_id
+    join public.placements pl on pl.id = assessments.placement_id
     where a.id = auth.uid() and a.role = 'hostSupervisor' and a.status = 'active'
-      and a.organization_id = assessments.organization_id and o.status = 'verified'
+      and a.organization_id = pl.organization_id and o.status = 'verified'
   ))
   or (assessor_id = auth.uid() and exists (
     select 1 from public.profiles a join public.institutions i on i.id = a.institution_id

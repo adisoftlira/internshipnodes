@@ -64,6 +64,8 @@ test('assessment writes are disabled until a field-safe, placement-scoped write 
   contains(migration, /drop policy if exists assessments_assessor_update/, 'security invariant failed');
   contains(migration, /revoke update on public\.assessments from authenticated/, 'security invariant failed');
   contains(migration, /assessments_related_select[\s\S]*?i\.status = 'verified'/, 'security invariant failed');
+  assert.doesNotMatch(migration, /assessments\.organization_id/, 'assessment scope must use the linked placement because the table has no organization_id column');
+  contains(migration, /assessments_related_select[\s\S]*?join public\.placements pl on pl\.id = assessments\.placement_id[\s\S]*?a\.organization_id = pl\.organization_id/, 'host assessment scope must follow the linked placement organization');
   assert.doesNotMatch(api, /case ['"](?:save|update|review)Assessment/);
 });
 
