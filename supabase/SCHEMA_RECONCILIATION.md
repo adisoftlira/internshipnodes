@@ -107,6 +107,14 @@ Validation on this branch completed with the Node static suites, `pnpm test:data
 
 The existing Phase 2.7 preflight and post-apply SQL remain read-only verification tools. They must be run against the selected target project only after approval. This branch did not run them against production.
 
+## Production execution result
+
+The intended Supabase project was identified as `stgxmbocnxpchndpdutr` and reported `ACTIVE_HEALTHY`. Its migration history contains the earlier Phase 3 foundation/import/archive records. The `public` schema has no relations, while `phase1_legacy` contains the existing archived relations. The approved sequence therefore remains Phase 2.7 followed by the reconciled Phase 3 migration, without re-archiving legacy relations.
+
+The approved commit was pushed to `main` at `e40d44e2c26e3c866e4099a4a5fa73cbd1a7b5b5`. GitHub Actions run `48276506515` completed as `skipped` because the production job requires `SUPABASE_PHASE3_MIGRATION_APPLIED == 'true'`. The workflow has no database migration step. No database migration, Edge Function deployment, or Firebase Hosting deployment occurred.
+
+The deployment gate could not be read through the available GitHub token because the Actions variables endpoint returned HTTP 403. The gate and all secrets remain unchanged. The next release requires the two approved migrations to be applied and verified, then the repository gate to be enabled before rerunning the existing workflow.
+
 ## Review blockers and remaining conflicts
 
 The uncommitted Phase 3 work from `/home/ubuntu/internshipnodes-phase2-7-verification` could not be inspected because that directory was absent. The remote branch contained the committed Phase 2.7 migration, but it cannot represent local-only edits. Before approval, compare any recovered uncommitted files against this report, especially assessment policies, profile bootstrap changes, grants, and migration filenames.
