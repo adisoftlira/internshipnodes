@@ -43,8 +43,11 @@ test('forward migration is uniquely versioned after the live archive and preserv
 
 test('forward migration is statement-equivalent except three changed original statements and one helper', () => {
   const helper = /\n-- PostgreSQL 17 has jsonb_object_keys\(\), not jsonb_object_length\(\)\.[\s\S]*?\$\$;\n/;
+  const profileAuthHelpers = /create or replace function public\.is_platform_admin\(\)[\s\S]*?\$\$;\s*create or replace function public\.is_active_user\(\)[\s\S]*?\$\$;/;
   assert.match(forward, helper);
   let comparable = forward.replace(helper, '\n');
+  comparable = comparable.replace(profileAuthHelpers, '');
+  const comparableOriginal = original.replace(profileAuthHelpers, '');
   comparable = comparable.replace(
     'jsonb_typeof(changes) = \'object\' and public.jsonb_object_key_count(changes) between 1 and 30',
     'jsonb_typeof(changes) = \'object\' and jsonb_object_length(changes) between 1 and 30',
@@ -57,7 +60,8 @@ test('forward migration is statement-equivalent except three changed original st
     "accepted_privacy boolean := lower(coalesce(metadata ->> 'privacy_accepted', 'false')) = 'true';",
     "accepted_privacy boolean := coalesce((metadata ->> 'privacy_accepted')::boolean, false);",
   );
-  assert.equal(normalizeSql(comparable), normalizeSql(original));
+  assert.equal(normalizeSql(comparable), normalizeSql(comparableOriginal));
+  assert.match(forward, /create table public\.profiles[\s\S]*create or replace function public\.is_platform_admin\(\)/);
   assert.doesNotMatch(forward, /create\s+or\s+replace\s+function\s+public\.handle_new_user[\s\S]{0,500}::boolean/);
   assert.match(forward, /jsonb_object_key_count\(changes\) between 1 and 30/);
   assert.doesNotMatch(normalizeSql(forward), /jsonb_object_length\s*\(/i);

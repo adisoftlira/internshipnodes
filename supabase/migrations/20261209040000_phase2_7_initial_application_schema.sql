@@ -31,37 +31,6 @@ begin
 end;
 $$;
 
-create or replace function public.is_platform_admin()
-returns boolean
-language sql
-stable
-security definer
-set search_path = public
-as $$
-  select exists (
-    select 1
-    from public.profiles
-    where id = auth.uid()
-      and role = 'platformAdmin'
-      and status = 'active'
-  );
-$$;
-
-create or replace function public.is_active_user()
-returns boolean
-language sql
-stable
-security definer
-set search_path = public
-as $$
-  select exists (
-    select 1
-    from public.profiles
-    where id = auth.uid()
-      and status = 'active'
-  );
-$$;
-
 create table public.organizations (
   id uuid primary key default gen_random_uuid(),
   name text not null check (length(btrim(name)) between 2 and 180),
@@ -153,6 +122,37 @@ create table public.profiles (
   check (not (role = 'universityCoordinator' and institution_id is null and status = 'active')),
   check (role <> 'platformAdmin' or protected_admin = true)
 );
+
+create or replace function public.is_platform_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.profiles
+    where id = auth.uid()
+      and role = 'platformAdmin'
+      and status = 'active'
+  );
+$$;
+
+create or replace function public.is_active_user()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.profiles
+    where id = auth.uid()
+      and status = 'active'
+  );
+$$;
 
 create or replace function public.handle_new_user()
 returns trigger
