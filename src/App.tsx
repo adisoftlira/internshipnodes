@@ -94,7 +94,7 @@ function AppRoutes() {
               <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </AppShell>
-      {backgroundLocation && <Routes><Route path="/login" element={<AuthModal><LoginPage /></AuthModal>} /><Route path="/signup" element={<AuthModal><SignupPage /></AuthModal>} /></Routes>}
+      {backgroundLocation && <Routes key={`${location.pathname}${location.search}`}><Route path="/login" element={<AuthModal><LoginPage /></AuthModal>} /><Route path="/signup" element={<AuthModal><SignupPage /></AuthModal>} /></Routes>}
     </>
   );
 }

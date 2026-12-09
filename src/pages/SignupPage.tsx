@@ -352,8 +352,8 @@ export function SignupPage() {
                 <button type="button" className="button button--quiet button--small" onClick={() => setStep(1)}>Edit role details</button>
                 <button type="button" className="button button--quiet button--small" onClick={() => setStep(2)}>Edit interests and capacity</button>
               </div>
-              <label className="check-row"><input type="checkbox" checked={termsAccepted} onChange={(event) => setTermsAccepted(event.target.checked)} required /><span>I accept the <Link to="/terms" target="_blank">Terms of Service</Link>.</span></label>
-              <label className="check-row"><input type="checkbox" checked={privacyAccepted} onChange={(event) => setPrivacyAccepted(event.target.checked)} required /><span>I have read the <Link to="/privacy" target="_blank">Privacy Policy</Link>.</span></label>
+              <label className="check-row"><input type="checkbox" checked={termsAccepted} onChange={(event) => setTermsAccepted(event.target.checked)} required /><span>I accept the <Link to="/terms" state={null} target="_blank">Terms of Service</Link>.</span></label>
+              <label className="check-row"><input type="checkbox" checked={privacyAccepted} onChange={(event) => setPrivacyAccepted(event.target.checked)} required /><span>I have read the <Link to="/privacy" state={null} target="_blank">Privacy Policy</Link>.</span></label>
             </section>}
 
             {step === 4 && <section className="auth-step">
@@ -370,7 +370,7 @@ export function SignupPage() {
 
             {error && <p className="ban" role="alert">{error}</p>}
             {step < 4 && <div className="cluster cluster--between" style={{ marginTop: 24 }}>
-              <Link className="button button--quiet" to="/">Back</Link>
+              <Link className="button button--quiet" to="/" state={null}>Back</Link>
               {step < 3
                 ? <Button type="button" variant="primary" onClick={nextStep}>Continue</Button>
                 : <Button type="submit" variant="primary" disabled={pending || loading || !configured}>{pending ? 'Creating account…' : `Create ${role === 'student' ? 'student' : 'registration'} account`}</Button>}

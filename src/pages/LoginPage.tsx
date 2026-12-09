@@ -89,7 +89,7 @@ export function LoginPage() {
           <h1>Welcome <em style={{ color: 'var(--sun)' }}>back</em>.</h1>
           <p className="lead">Open the private workspace that keeps your applications, placement record, logbook, and role-specific actions together.</p>
           <div className="auth-entry-list" aria-label="Choose a route">
-            <Link className="auth-entry" to="/students"><span className="auth-entry__number">01</span><span><strong>Students</strong><small>Browse placements and follow your record.</small></span><span aria-hidden="true">↗</span></Link>
+            <Link className="auth-entry" to="/students" state={null}><span className="auth-entry__number">01</span><span><strong>Students</strong><small>Browse placements and follow your record.</small></span><span aria-hidden="true">↗</span></Link>
             <Link className="auth-entry" to="/signup?role=hostSupervisor" state={authState}><span className="auth-entry__number">02</span><span><strong>Host organisations</strong><small>Register for the supervised host workflow.</small></span><span aria-hidden="true">↗</span></Link>
             <Link className="auth-entry" to="/signup?role=universityCoordinator" state={authState}><span className="auth-entry__number">03</span><span><strong>Universities</strong><small>Register for institution-scoped coordination.</small></span><span aria-hidden="true">↗</span></Link>
           </div>
@@ -108,7 +108,7 @@ export function LoginPage() {
           </form>
           <button type="button" className="button button--quiet" onClick={() => void resetPassword()} disabled={resetPending || pending}>{resetPending ? 'Sending reset link…' : 'Forgot password? Send a reset link'}</button>
           <p className="form-hint" style={{ marginTop: 20 }}>Administrator access is assigned separately and cannot be self-created.</p>
-          <Link to="/internships" className="button button--secondary" style={{ marginTop: 14 }}>Browse internships first</Link>
+          <Link to="/internships" state={null} className="button button--secondary" style={{ marginTop: 14 }}>Browse internships first</Link>
         </main>
       </div>
     </div>
