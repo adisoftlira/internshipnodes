@@ -32,17 +32,11 @@ Privileged API operations use the Edge Function service-role key only after serv
 
 ## Applying migrations
 
-Inspect the target project and migration history before applying changes. Back up production data and confirm that Phase 2 is present. Then apply Phase 3 with the supported migration workflow:
+The live project has a different migration history from this repository, and its fresh application schema is not present in `public`. Follow [`PHASE2_6_MIGRATION_RECONCILIATION.md`](PHASE2_6_MIGRATION_RECONCILIATION.md) before any production execution. The plan preserves the existing remote history and requires a project-specific backup or restore point, a reviewed forward migration identity, catalog assertions, and explicit approval.
 
-```bash
-supabase link --project-ref <project-ref>
-supabase migration list
-supabase db push
-```
+Do not run `supabase db reset`, `supabase db push --include-all`, a blind `supabase db push`, manual migration-history edits, schema drops, truncation, or legacy-schema retirement. The checked-in local `supabase/config.toml` names a local development project; it does not prove the remote schema state. This task’s environment has no Supabase CLI, Docker, PostgreSQL server, or project credentials, so no remote migration or RLS integration test was executed.
 
-Do not use destructive reset commands against a shared or production project. The checked-in local `supabase/config.toml` names a local development project; it does not prove the remote schema state. This task’s environment has no Supabase CLI, Docker, PostgreSQL server, or project credentials, so no remote migration or RLS integration test was executed.
-
-Generate database types from the applied target schema before committing generated types:
+Generate database types only after the approved public schema is applied and independently inspected. Do not generate application types from `phase1_legacy`:
 
 ```bash
 supabase gen types typescript --linked > src/lib/database.types.ts

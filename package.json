@@ -9,7 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 0.0.0.0",
     "typecheck": "tsc --noEmit",
-    "test:database-schema": "node --test tests/database-schema.test.mjs",
+    "test:database-schema": "node --test tests/database-schema.test.mjs tests/phase2-6-reconciliation.test.mjs",
     "test:security-bundle": "node --test tests/frontend-security.test.mjs tests/phase3-api-security.test.mjs"
   },
   "dependencies": {

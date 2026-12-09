@@ -30,15 +30,9 @@ APP_API_ALLOWED_ORIGINS=https://aditermship.web.app,https://aditermship.firebase
 
 Phase 2 creates the initial PostgreSQL schema. Phase 3 adds scoped public column grants, corrected RLS policies, transaction RPCs, and supporting constraints in `supabase/migrations/20261208234000_phase3_api_security.sql`.
 
-Inspect the selected project’s migration history and production data first. Back up production data, confirm Phase 2 is recorded as applied, then apply Phase 3 with the normal Supabase migration process. Never run `supabase db reset` against a shared or production project.
+The live project has an earlier migration track and does not record the repository’s fresh Phase 2 schema as applied. Follow [`supabase/PHASE2_6_MIGRATION_RECONCILIATION.md`](supabase/PHASE2_6_MIGRATION_RECONCILIATION.md) for the read-only preflight, backup/PITR gate, legitimate forward-history reconciliation, Phase 2-only execution, recovery procedure, and live RLS test matrix. Do not use `supabase db reset`, `supabase db push --include-all`, a blind `supabase db push`, or manual migration-history edits.
 
-```bash
-supabase link --project-ref <project-ref>
-supabase migration list
-supabase db push
-```
-
-The repository’s configured remote project reference is `stgxmbocnxpchndpdutr`, but this sandbox has no Supabase CLI, project credentials, Docker, or PostgreSQL server. No migration has been applied remotely from this task. Do not set the release gate until the migration is confirmed in the intended project.
+The repository’s configured remote project reference is `stgxmbocnxpchndpdutr`, but this sandbox has no Supabase CLI, project credentials, Docker, or PostgreSQL server. No migration has been applied remotely from this task. Keep `SUPABASE_PHASE3_MIGRATION_APPLIED=false` until Phase 2, the catalog checks, the generated public types, the live RLS matrix, and the separate Phase 3 migration have all been completed and reviewed.
 
 ## Function and Hosting deployment
 

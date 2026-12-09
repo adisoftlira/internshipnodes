@@ -57,11 +57,12 @@ The Phase 3 migration narrows anonymous and authenticated column grants on publi
 
 ## Release sequence
 
-1. Inspect the target Supabase project and its migration history. Back up production data and review the new migration.
-2. Apply `supabase/migrations/20261208234000_phase3_api_security.sql` after the Phase 2 schema using the normal Supabase migration process. Do not run destructive reset commands.
-3. Configure the Edge Function variables listed above. Keep `SUPABASE_SERVICE_ROLE_KEY` in Supabase secrets only.
-4. Run `deno check supabase/functions/app-api/index.ts`, project tests, typecheck, and production build.
-5. Deploy `app-api` only after Phase 3 migration application is confirmed. The GitHub production job is gated by repository variable `SUPABASE_PHASE3_MIGRATION_APPLIED=true`; set it only after the migration is applied and reviewed. Then rerun the production workflow.
+1. Follow [`../PHASE2_6_MIGRATION_RECONCILIATION.md`](../PHASE2_6_MIGRATION_RECONCILIATION.md) to reconcile the live history, obtain backup/PITR evidence, and apply only the reviewed Phase 2 forward migration after explicit approval.
+2. Inspect the resulting public schema and run the live role-based RLS matrix. Do not run `supabase db reset`, `supabase db push --include-all`, a blind `supabase db push`, or manual migration-history edits.
+3. Apply `supabase/migrations/20261208234000_phase3_api_security.sql` as a separate reviewed migration only after Phase 2 and its checks pass.
+4. Configure the Edge Function variables listed above. Keep `SUPABASE_SERVICE_ROLE_KEY` in Supabase secrets only.
+5. Run `deno check supabase/functions/app-api/index.ts`, project tests, typecheck, and production build.
+6. Deploy `app-api` only after Phase 3 migration application is confirmed. The GitHub production job is gated by repository variable `SUPABASE_PHASE3_MIGRATION_APPLIED=true`; set it only after the migration and live checks are complete. Then rerun the production workflow.
 
 The existing CI workflow also deploys Firebase Hosting. The release gate prevents a main-branch push from deploying an incompatible frontend/function pair before the migration is ready.
 
