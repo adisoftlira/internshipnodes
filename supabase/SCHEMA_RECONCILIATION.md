@@ -82,6 +82,7 @@ The Edge Function contract remains Supabase Auth plus PostgreSQL. The browser se
 The migration sequence is intentionally separate by responsibility:
 
 1. **Preflight and backup gate.** Inspect the target project, migration history, Auth trigger inventory, existing public objects, legacy schema, RLS state, grants, functions, storage metadata, and backup/PITR state. Save read-only evidence. Stop on an unexpected object or data condition.
+
 2. **Legacy boundary, only if present.** If the target has the old Phase 1 public relations, archive them into the reviewed `phase1_legacy` schema in a separately approved migration. Preserve names, ownership, and RLS evidence. Do not archive or drop a relation that is already the canonical Phase 2 table.
 3. **Phase 2 application foundation.** Apply one canonical foundation migration based on Phase 2.7. Create extensions, helper functions, Auth profile bootstrap, profile protection, organizations, institutions, profiles, workflow tables, content tables, file metadata, indexes, public projections, RLS enablement, Phase 2 policies, and intermediate grants. The migration must be recorded once.
 4. **Phase 3 API security.** After the foundation is verified, review and then apply `supabase/migrations/20261209130000_reconciled_phase3_api_security.sql` as the separate Phase 3 migration. It replaces the administrator constraint and signup function, corrects policy scope, narrows grants, adds transaction RPCs, and locks privileged mutations behind the Edge Function/service role. Its assessment policy joins through `placements` rather than adding a redundant organization column. Do not apply `20261208234000_phase3_api_security.sql` alongside it.
@@ -100,6 +101,7 @@ The exact files changed on the final branch are:
 - `supabase/migrations/20261209130000_reconciled_phase3_api_security.sql`
 - `tests/phase3-api-security.test.mjs`
 - `supabase/SCHEMA_RECONCILIATION.md`
+
 
 Validation on this branch completed with the Node static suites, `pnpm test:database-schema`, `pnpm typecheck`, `pnpm build`, and `pnpm test:security-bundle`. PostgreSQL execution and migration dry-run were unavailable because `psql`, the Supabase CLI, Docker, and a secure authorized database connection were not available in the sandbox. No substitute result is reported as a database execution result.
 
