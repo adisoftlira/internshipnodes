@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent, type InputHTMLAttributes } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams, type Location } from 'react-router-dom';
 import { Button } from '../components/ui';
 import { callApi } from '../lib/api';
 import { useAuth } from '../lib/AuthContext';
@@ -7,6 +7,7 @@ import { supabase } from '../lib/supabase';
 
 type RegistrationRole = 'student' | 'hostSupervisor' | 'universityCoordinator';
 type WhoAmI = { profile: { role: string; status: string } };
+type LocationState = { from?: string; backgroundLocation?: Location } | null;
 
 const roles: { id: RegistrationRole; label: string; description: string }[] = [
   { id: 'student', label: 'Student', description: 'Find placements, submit applications, and track your learning.' },
@@ -36,6 +37,9 @@ function passwordScore(password: string) {
 
 export function SignupPage() {
   const [searchParams] = useSearchParams();
+  const location = useLocation();
+  const routeState = location.state as LocationState;
+  const authState = routeState?.backgroundLocation ? { backgroundLocation: routeState.backgroundLocation, from: routeState.from } : undefined;
   const requestedRole = searchParams.get('role');
   const initialRole: RegistrationRole = requestedRole === 'hostSupervisor' || requestedRole === 'universityCoordinator' ? requestedRole : 'student';
   const [role, setRole] = useState<RegistrationRole>(initialRole);
@@ -261,7 +265,7 @@ export function SignupPage() {
           <h1>Your workspace in <em style={{ color: 'var(--sun)' }}>two minutes</em>.</h1>
           <p className="lead">A verified account gives you a clear path from opportunity to completed practical learning.</p>
           <ul className="plain"><li>Your profile helps hosts match you to relevant placements.</li><li>You decide which information can be visible in the directory.</li><li>Hosts and universities are reviewed before privileged access is enabled.</li></ul>
-          <p className="auth-footnote">{user ? `You are already signed in${profile?.displayName ? ` as ${profile.displayName}` : ''}.` : <>Already registered? <Link to="/login">Sign in</Link></>}</p>
+          <p className="auth-footnote">{user ? `You are already signed in${profile?.displayName ? ` as ${profile.displayName}` : ''}.` : <>Already registered? <Link to="/login" state={authState}>Sign in</Link></>}</p>
         </aside>
         <main>
           <div className="signup-paths signup-paths--three" role="group" aria-label="Account type">
@@ -361,7 +365,7 @@ export function SignupPage() {
                 <Button type="button" variant="secondary" style={{ marginTop: 12 }} disabled={resending} onClick={() => void resendConfirmation()}>{resending ? 'Sending…' : 'Resend confirmation email'}</Button>
                 {resendMessage && <p className="form-hint" role="status" style={{ marginTop: 10 }}>{resendMessage}</p>}
               </div>
-              <Link className="button button--primary" to="/login" style={{ marginTop: 20 }}>Continue to sign in</Link>
+              <Link className="button button--primary" to="/login" state={authState} style={{ marginTop: 20 }}>Continue to sign in</Link>
             </section>}
 
             {error && <p className="ban" role="alert">{error}</p>}

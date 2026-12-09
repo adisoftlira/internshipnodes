@@ -1,4 +1,5 @@
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { useEffect, type ReactNode } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, type Location } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
 import { ProtectedAdminRoute } from './components/ProtectedAdminRoute';
 import { ToastProvider } from './components/ui';
@@ -25,12 +26,42 @@ import { CoordinatorDashboardPage } from './pages/CoordinatorDashboardPage';
 import { AboutPage, ContactPage } from './pages/AboutContactPages';
 import { AssessmentsPage, DeadlineCalendarPage, InsightsPage, InstitutionsPage, PlacementDetailPage, StudentDirectoryPage } from './pages/PlacementExtensions';
 
-function AppRoutes() {
+type RouteState = { backgroundLocation?: Location; from?: string } | null;
+
+function AuthModal({ children }: { children: ReactNode }) {
+  const navigate = useNavigate();
   const location = useLocation();
+  const state = location.state as RouteState;
+  const backgroundLocation = state?.backgroundLocation;
+
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') navigate(backgroundLocation || '/', { replace: true }); };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => { document.body.style.overflow = previousOverflow; document.removeEventListener('keydown', closeOnEscape); };
+  }, [backgroundLocation, navigate]);
 
   return (
-    <AppShell>
-      <Routes key={`${location.pathname}${location.search}`}>
+    <div className="auth-modal" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) navigate(backgroundLocation || '/', { replace: true }); }}>
+      <div className="auth-modal__panel" role="dialog" aria-modal="true" aria-label={location.pathname === '/signup' ? 'Create an account' : 'Sign in'}>
+        <button className="auth-modal__close" type="button" aria-label="Close" onClick={() => navigate(backgroundLocation || '/', { replace: true })}>×</button>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function AppRoutes() {
+  const location = useLocation();
+  const routeState = location.state as RouteState;
+  const backgroundLocation = routeState?.backgroundLocation;
+  const routeLocation = backgroundLocation || location;
+
+  return (
+    <>
+      <AppShell>
+        <Routes location={routeLocation} key={`${routeLocation.pathname}${routeLocation.search}`}>
               <Route path="/" element={<HomePage />} />
               <Route path="/about" element={<AboutPage />} />
               <Route path="/contact" element={<ContactPage />} />
@@ -61,8 +92,10 @@ function AppRoutes() {
               <Route path="/unauthorized" element={<UnauthorizedPage />} />
               <Route path="/admin/*" element={<ProtectedAdminRoute><AdminPage /></ProtectedAdminRoute>} />
               <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </AppShell>
+        </Routes>
+      </AppShell>
+      {backgroundLocation && <Routes><Route path="/login" element={<AuthModal><LoginPage /></AuthModal>} /><Route path="/signup" element={<AuthModal><SignupPage /></AuthModal>} /></Routes>}
+    </>
   );
 }
 

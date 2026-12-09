@@ -1,10 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, type Location } from 'react-router-dom';
 import { Button } from '../components/ui';
 import { useAuth } from '../lib/AuthContext';
 import { supabase } from '../lib/supabase';
 
-type LocationState = { from?: string } | null;
+type LocationState = { from?: string; backgroundLocation?: Location } | null;
 
 function friendlyAuthError(error: unknown) {
   const message = error instanceof Error ? error.message : '';
@@ -25,7 +25,9 @@ export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { configured, loading, user, profile, error: authError } = useAuth();
-  const from = (location.state as LocationState)?.from;
+  const routeState = location.state as LocationState;
+  const from = routeState?.from;
+  const authState = routeState?.backgroundLocation ? { backgroundLocation: routeState.backgroundLocation, from } : undefined;
 
   useEffect(() => {
     if (!user || loading || !profile || profile.status !== 'active') return;
@@ -88,10 +90,10 @@ export function LoginPage() {
           <p className="lead">Open the private workspace that keeps your applications, placement record, logbook, and role-specific actions together.</p>
           <div className="auth-entry-list" aria-label="Choose a route">
             <Link className="auth-entry" to="/students"><span className="auth-entry__number">01</span><span><strong>Students</strong><small>Browse placements and follow your record.</small></span><span aria-hidden="true">↗</span></Link>
-            <Link className="auth-entry" to="/signup?role=hostSupervisor"><span className="auth-entry__number">02</span><span><strong>Host organisations</strong><small>Register for the supervised host workflow.</small></span><span aria-hidden="true">↗</span></Link>
-            <Link className="auth-entry" to="/signup?role=universityCoordinator"><span className="auth-entry__number">03</span><span><strong>Universities</strong><small>Register for institution-scoped coordination.</small></span><span aria-hidden="true">↗</span></Link>
+            <Link className="auth-entry" to="/signup?role=hostSupervisor" state={authState}><span className="auth-entry__number">02</span><span><strong>Host organisations</strong><small>Register for the supervised host workflow.</small></span><span aria-hidden="true">↗</span></Link>
+            <Link className="auth-entry" to="/signup?role=universityCoordinator" state={authState}><span className="auth-entry__number">03</span><span><strong>Universities</strong><small>Register for institution-scoped coordination.</small></span><span aria-hidden="true">↗</span></Link>
           </div>
-          <p className="auth-footnote">New here? <Link to="/signup">Create an account</Link></p>
+          <p className="auth-footnote">New here? <Link to="/signup" state={authState}>Create an account</Link></p>
         </aside>
         <main>
           <p className="k">Secure sign in</p>
