@@ -21,10 +21,10 @@ Set the following in Supabase Edge Function secrets or project environment varia
 SUPABASE_URL=https://<project-ref>.supabase.co
 SUPABASE_ANON_KEY=<publishable-or-anon-key>
 SUPABASE_SERVICE_ROLE_KEY=<server-only-key>
-APP_API_ALLOWED_ORIGINS=https://aditermship.web.app,https://aditermship.firebaseapp.com
+APP_API_ALLOWED_ORIGINS=https://aditernship.web.app,https://aditernship.firebaseapp.com
 ```
 
-`APP_API_ALLOWED_ORIGINS` is optional. The function defaults to those Firebase origins and local Vite origins. The service-role key must remain in Supabase secrets. It is used only after the API verifies the Supabase Auth JWT and checks trusted profile, role, ownership, and affiliation records. `verify_jwt = false` in `supabase/config.toml` because `app-api` validates the access token with Supabase Auth `getUser(token)` itself.
+`APP_API_ALLOWED_ORIGINS` is optional. The function defaults to those Firebase origins and local Vite origins. The service-role key must remain in Supabase secrets. It is used only after the API verifies the Supabase Auth JWT and checks trusted profile, role, ownership, and affiliation records. `verify_jwt = false` in `supabase/config.toml` because `app-api` validates the access token with Supabase Auth `getUser(token)` itself; this also lets the function answer unauthenticated CORS preflight requests before bearer-token validation.
 
 ## Schema and migration release order
 

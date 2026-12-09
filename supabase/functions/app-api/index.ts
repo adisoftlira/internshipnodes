@@ -7,7 +7,7 @@ type Context = { requestId: string; actor: Actor | null; service: () => Supabase
 
 const MAX_BODY_BYTES = 64 * 1024;
 const DEFAULT_ORIGINS = new Set([
-  'https://aditermship.web.app', 'https://aditermship.firebaseapp.com',
+  'https://aditernship.web.app', 'https://aditernship.firebaseapp.com',
   'http://localhost:5173', 'http://127.0.0.1:5173',
 ]);
 const REGIONS = new Set(['Central', 'Eastern', 'Northern', 'Western']);
