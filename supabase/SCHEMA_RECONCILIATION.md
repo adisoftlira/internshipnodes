@@ -111,9 +111,9 @@ The existing Phase 2.7 preflight and post-apply SQL remain read-only verificatio
 
 The intended Supabase project was identified as `stgxmbocnxpchndpdutr` and reported `ACTIVE_HEALTHY`. Its migration history contains the earlier Phase 3 foundation/import/archive records. The `public` schema has no relations, while `phase1_legacy` contains the existing archived relations. The approved sequence therefore remains Phase 2.7 followed by the reconciled Phase 3 migration, without re-archiving legacy relations.
 
-The approved commit was pushed to `main` at `e40d44e2c26e3c866e4099a4a5fa73cbd1a7b5b5`. GitHub Actions run `48276506515` completed as `skipped` because the production job requires `SUPABASE_PHASE3_MIGRATION_APPLIED == 'true'`. The workflow has no database migration step. No database migration, Edge Function deployment, or Firebase Hosting deployment occurred.
+The approved commit was pushed to `main` at `11cc506d1a8b7432fed4ebe58d1e7ee00313953b`. After the workflow was rerun, GitHub Actions run `48276640821` completed successfully. The frontend build, `app-api` Edge Function deployment, and Firebase Hosting deployment steps all succeeded. The workflow has no database migration step, and the target still has no Phase 2.7 or Phase 3 migration applied.
 
-The deployment gate could not be read through the available GitHub token because the Actions variables endpoint returned HTTP 403. The gate and all secrets remain unchanged. The next release requires the two approved migrations to be applied and verified, then the repository gate to be enabled before rerunning the existing workflow.
+The deployment gate could not be read through the available GitHub token because the Actions variables endpoint returned HTTP 403, although the successful rerun confirms that the job condition evaluated true. The gate and all secrets remain unchanged. The database remains a blocker: apply and verify the two approved migrations before treating the deployed application as schema-ready.
 
 ## Review blockers and remaining conflicts
 
@@ -121,4 +121,4 @@ The uncommitted Phase 3 work from `/home/ubuntu/internshipnodes-phase2-7-verific
 
 The `5454cf9` label in the request points to production-CORS and admin-bundle work, not a schema foundation. The Phase 3 schema source used for this reconciliation is `b8df415`. That commit relationship should be confirmed during review before a migration is selected.
 
-No migration, backend rebuild, production change, secret change, GitHub variable change, or deployment was performed.
+No database migration, backend rebuild, secret change, or GitHub variable change was performed. The approved Edge Function and Firebase Hosting deployment did occur in workflow run `48276640821`.
