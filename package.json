@@ -10,7 +10,8 @@
     "preview": "vite preview --host 0.0.0.0",
     "typecheck": "tsc --noEmit",
     "test:database-schema": "node --test tests/database-schema.test.mjs tests/phase2-6-reconciliation.test.mjs tests/phase2-7-preparation.test.mjs",
-    "test:security-bundle": "node --test tests/frontend-security.test.mjs tests/phase3-api-security.test.mjs"
+    "test:security-bundle": "node --test tests/frontend-security.test.mjs tests/phase3-api-security.test.mjs",
+    "test:phase2-8-readiness": "node --test tests/phase2-8-production-readiness.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",

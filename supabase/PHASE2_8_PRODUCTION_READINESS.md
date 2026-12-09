@@ -1,0 +1,72 @@
+# Phase 2.8 production-readiness verification and approval gate
+
+**Review timestamp:** 2026-12-09T10:19:29+03:00 (2026-12-09T07:19:29Z)
+**Decision:** **Not approved for production execution or traffic.**
+**Scope:** repository preparation and read-only evidence review only.
+
+## Decision basis
+
+The repository is ready for an owner-led evidence collection step. Production execution remains blocked by four missing proofs: project-specific backup/PITR evidence, the exact GitHub Actions variable value, a live one-file migration dry-run, and an approved traffic-isolation window. The inherited live catalog report records a healthy Supabase project, PostgreSQL 17.12, three remote migration rows, 27 preserved legacy relations, five Auth users, email identities, no storage buckets, and the current `rls_auto_enable()` configuration. Its provider capture timestamp was not retained, so those facts must be recaptured before approval.
+
+The actual production workflow on `origin/main` at `7e2c934c3eae11c97d49e1baef63539f6105ff48` already fails closed. Its job runs only when the ref is `main` and `vars.SUPABASE_PHASE3_MIGRATION_APPLIED == 'true'`. No workflow change was needed to add a missing guard. The value is still unverified because the authorized GitHub read returned HTTP 403.
+
+## Approval-gate matrix
+
+| Gate | Status | Evidence and timestamp | Required decision or evidence |
+|---|---|---|---|
+| Project ref `stgxmbocnxpchndpdutr`, region `eu-west-1`, health `ACTIVE_HEALTHY` | Verified from inherited live report; recapture required | `PHASE2_7...md`, reviewed at 2026-12-09T10:19:29+03:00; original provider capture time absent | Owner recaptures ref, region, health, and project name through the authorized provider interface |
+| PostgreSQL version | Verified from inherited live report; recapture required | PostgreSQL 17.12 in `PHASE2_7...md`; original provider capture time absent | Confirm the same major version in the new preflight evidence |
+| Remote migration history | Blocked for fresh verification | Inherited rows: `20261208095341`, `20261208100556`, `20261209033010`; no current CLI/catalog connection | Save fresh read-only history output and prove all three rows are unchanged |
+| `20261209040000_phase2_7_initial_application_schema.sql` unapplied | Blocked for fresh verification | Inherited report says the public application relations are absent; no current live connection | Run the preflight and show all 36 proposed relations absent |
+| 27 `phase1_legacy` relations and RLS preserved | Verified from inherited live report; recapture required | Inherited report says 27 relations remain with RLS enabled | Save the complete bounded inventory and compare it with the inherited baseline |
+| Auth users, identities, providers, and triggers | Verified from inherited live report; recapture required | Five users and five email identities; no custom `auth.users` trigger before the proposed migration | Recheck counts/provider shape and all non-internal Auth triggers without exporting private fields |
+| Storage and provider-managed schemas unchanged | Verified from inherited live report; recapture required | `storage.buckets` empty; `migration_control` state recorded | Re-run preservation queries and attach output |
+| Backup/PITR | **Requires owner evidence** | No project-specific backup ID, restore point, retention, restore test, or RPO/RTO was available | Owner supplies dated Dashboard/Management API evidence and an approved restore procedure. Do not create or restore a backup in this task |
+| GitHub `SUPABASE_PHASE3_MIGRATION_APPLIED` | **Blocked** | `gh variable list --repo adisoftlira/internshipnodes` returned HTTP 403 during this review | Owner confirms the value is exactly `false`; do not change it |
+| Migration dry-run selection | **Blocked** | Supabase CLI, `psql`, Docker, and Deno are unavailable; no credentials were used | Run the exact dry-run and show only `20261209040000_phase2_7_initial_application_schema.sql`; stop on any extra operation |
+| Phase 2-to-Phase 3 traffic isolation | **Requires owner evidence** | Current workflow deploys `app-api` before Firebase Hosting when the guard is true; live `app-api` was recorded active | Owner inventories and isolates all live entry points before any Phase 2 application |
+| `rls_auto_enable()` | Verified from inherited live catalog; remediation not approved | `SECURITY DEFINER`, owner `postgres`, `search_path=pg_catalog`, EXECUTE to `PUBLIC`, `anon`, `authenticated`, `service_role`; `ensure_rls` invokes it and swallows/logs errors | Do not alter in Phase 2. Approve a separate least-privilege change and make post-apply catalog verification mandatory |
+| Phase 2 / Phase 3 separation | Verified statically | Forward migration is Phase 2 only; Phase 3 remains a separate file and assessment scope uses `placement_id -> placements.organization_id` | Keep Phase 3 unapplied and keep traffic isolated until its own approval |
+| Public-only type generation | Requires future evidence | Repository instructions require generation only after verified `public` catalog | Generate types only after Phase 2 post-apply and before Phase 3; do not generate them in preparation |
+| Live RLS matrix | **Blocked** | No live database session or disposable fixtures were available | Run the role matrix with disposable identities and record both allowed and denied results |
+
+## Migration selection and safe execution boundary
+
+The proposed runner is `supabase db push --dry-run --remote=stgxmbocnxpchndpdutr`. The required proof is a plan containing exactly `20261209040000_phase2_7_initial_application_schema.sql` and no original Phase 2 file, Phase 3 file, archive/history operation, seed, role, vault, or other operation. If the CLI selects anything else, stop. Do not use `db reset`, `--include-all`, a blind `db push`, Dashboard SQL, or manual migration-history edits.
+
+The new scripts [`phase2-8-preflight.sql`](../scripts/phase2-8-preflight.sql) and [`phase2-8-post-apply.sql`](../scripts/phase2-8-post-apply.sql) are read-only. They return absent expected objects, unexpected objects, exact-history differences, all 27 legacy relations, Auth and storage metadata, helper/event-trigger state, functions and ACLs, all expected RLS flags, policies, grants, indexes, constraints, triggers, and preservation inventories. They do not provide Dashboard-only evidence or run a live dry-run.
+
+## Traffic-isolation procedure for the eventual owner-led window
+
+1. Create a change record naming the Phase 2 migration, the approved backup/PITR evidence, the operator, the maintenance window, and rollback authority.
+2. Confirm the repository variable is exactly `false`. Leave the production workflow blocked. Do not change the variable as part of Phase 2.
+3. Inventory every browser entry point through Firebase Hosting, Supabase Auth, the active `app-api` Edge Function, and any Firebase Functions or Firestore consumers still enabled outside the current workflow. Check scheduled jobs, webhooks, email integrations, admin tools, background workers, and third-party callbacks. The repository contains Firebase Functions source, but this review did not verify whether those functions or schedules are live.
+4. Use an owner-approved maintenance mechanism to stop new application traffic to the proposed schema. The mechanism must cover Hosting, `app-api`, scheduled jobs, integrations, and background consumers. Do not disable or modify a live service during this preparation task.
+5. Capture evidence that traffic is isolated: Hosting release state, function invocation or gateway state, scheduler state, queue depth, webhook pause state, and a timestamped smoke check showing no production request reaches the Phase 2 schema.
+6. Re-run the preflight and the exact CLI dry-run immediately before execution. Proceed only when both outputs match the approved baseline.
+7. Apply Phase 2 alone. Run post-apply catalog checks. Do not deploy the Edge Function, Firebase Hosting, or Phase 3 in this window.
+8. If any check fails, keep traffic isolated, preserve logs, and use only the pre-approved restore or forward-fix path. Do not drop objects or edit migration history.
+9. After Phase 2 approval, generate types from verified `public` only. Run the live RLS matrix. Apply Phase 3 separately, run its post-apply checks, and obtain a new release approval before changing the guard to `true` and deploying.
+10. Roll back isolation only after the release owner signs the catalog, RLS, and deployment evidence. Record the exact release sequence and timestamps.
+
+## `rls_auto_enable()` least-privilege proposal
+
+This phase does not change the function or event trigger. In a separate reviewed change, the owner should confirm whether the event-trigger owner can invoke the function without direct API-role execution. If confirmed, revoke direct `EXECUTE` from `PUBLIC`, `anon`, and `authenticated`, retain only the minimum owner/event-trigger privilege required by Supabase, and verify that `service_role` does not need direct invocation. Preserve the fixed `pg_catalog` search path and owner review.
+
+The current function catches and logs exceptions. The remediation review should decide whether swallowing an RLS-enable failure can leave a new table exposed. If the provider supports it, replace silent failure with an explicitly tested failure path that aborts unsafe DDL, or add an equivalent provider-supported control. Test event-trigger behavior on a disposable project before production. After any approved change, verify ownership, `SECURITY DEFINER`, fixed path, ACL, event-trigger linkage, and RLS flags from the catalog. No Phase 2 approval is valid without the independent post-apply RLS catalog check.
+
+## Live RLS test plan
+
+Use disposable identities for a student, host supervisor, university coordinator, ordinary administrator, and protected main administrator. Use at least two organizations and two institutions. Test success and denial for cross-user and cross-organization access. Cover student profile ownership, private records, public/private visibility, placement publication, placement-request approval, host self-approval prevention, verified-organization publication, coordinator institution scope, administrator privilege boundaries, and assessment host access through the linked placement organization. The assessment test must use `assessments.placement_id -> placements.organization_id`; no test may reference `assessments.organization_id`.
+
+Run this matrix only after Phase 2 catalog checks. Do not use production private data, generate types, or run live RLS tests in this preparation branch.
+
+## Validation performed
+
+At 2026-12-09T10:19:29+03:00, all 38 existing static tests passed: database schema, Phase 2.6 reconciliation, Phase 2.7 preparation, frontend security, and Phase 3 API security. The six new Phase 2.8 gate tests also passed, for 44 tests in the combined run. The repository has no lint script. `pnpm typecheck`, `pnpm build`, and `git diff --check` passed. The production build emitted Vite's existing chunk-size warning for the 558.30 kB JavaScript bundle.
+
+No production DDL or DML, migration execution, migration-history edit, backup creation or restore, Auth/provider change, storage change, secret or variable change, Edge Function or Hosting deployment, traffic change, type generation, or live RLS test was performed.
+
+## Approval decision required
+
+The release owner must keep the decision **blocked** until the missing matrix items are evidenced. The minimum approval packet is: dated project identity/health/version and exact migration history; complete preflight output; project-specific backup/PITR and restore evidence; GitHub owner confirmation that the guard is exactly `false`; the one-file CLI dry-run output; the traffic-isolation record; and a named operator’s approval for the Phase 2-only execution window. A later Phase 3 approval must be separate.
