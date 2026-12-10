@@ -280,7 +280,7 @@ function allowedOrigins(request: Request): Headers {
     'access-control-max-age': '86400',
     'vary': 'Origin',
   });
-  if (!origin || allowed.has(origin)) headers.set('access-control-allow-origin', origin || '*');
+  if (origin && allowed.has(origin)) headers.set('access-control-allow-origin', origin);
   return headers;
 }
 

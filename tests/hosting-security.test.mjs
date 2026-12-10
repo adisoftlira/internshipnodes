@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+
+const root = new URL('../', import.meta.url);
+const firebase = JSON.parse(await readFile(new URL('firebase.json', root), 'utf8'));
+const securityTxt = await readFile(new URL('public/.well-known/security.txt', root), 'utf8');
+const api = await readFile(new URL('supabase/functions/app-api/index.ts', root), 'utf8');
+
+const headers = firebase.hosting.headers.flatMap((entry) => entry.headers);
+const header = (name) => headers.find((entry) => entry.key.toLowerCase() === name.toLowerCase())?.value;
+
+test('Firebase Hosting enforces the reviewed production security headers', () => {
+  assert.equal(header('Content-Security-Policy')?.includes("default-src 'self'"), true);
+  assert.equal(header('Content-Security-Policy')?.includes('https://fonts.googleapis.com'), true);
+  assert.equal(header('Content-Security-Policy')?.includes('https://fonts.gstatic.com'), true);
+  assert.equal(header('Content-Security-Policy')?.includes('https://stgxmbocnxpchndpdutr.supabase.co'), true);
+  assert.equal(header('X-Frame-Options'), 'DENY');
+  assert.equal(header('X-Content-Type-Options'), 'nosniff');
+  assert.equal(header('Referrer-Policy'), 'strict-origin-when-cross-origin');
+  assert.match(header('Permissions-Policy'), /camera=\(\)/);
+  assert.equal(header('Cross-Origin-Opener-Policy'), 'same-origin-allow-popups');
+  assert.match(header('Strict-Transport-Security'), /max-age=31536000/);
+});
+
+test('security.txt is a real disclosure file with a functional reporting route', () => {
+  assert.match(securityTxt, /^Contact: https:\/\/aditernship\.web\.app\/contact$/m);
+  assert.match(securityTxt, /^Policy: https:\/\/aditernship\.web\.app\/privacy$/m);
+  assert.match(securityTxt, /^Canonical: https:\/\/aditernship\.web\.app\/\.well-known\/security\.txt$/m);
+  assert.match(securityTxt, /^Expires: /m);
+});
+
+test('the API never emits wildcard CORS and includes the production origin in defaults', () => {
+  assert.match(api, /https:\/\/aditernship\.web\.app/);
+  assert.doesNotMatch(api, /origin \|\| '\*'/);
+  assert.match(api, /if \(origin && allowed\.has\(origin\)\) headers\.set\('access-control-allow-origin', origin\)/);
+});

@@ -1,8 +1,8 @@
 # InternshipNodes Uganda schema reconciliation
 
-Status: review branch only. No migration was applied, no secret or GitHub variable was changed, and no production resource was touched.
+Status: applied and verified on the intended Supabase project. No secret or GitHub variable was changed. The database migration workflow completed successfully, and the existing application deployment workflow completed successfully.
 
-The final review artifact is `supabase/migrations/20261209130000_reconciled_phase3_api_security.sql`. It is copied from the committed Phase 3 security source at `b8df415` and corrects the assessment host policy to join `assessments.placement_id` to `placements.organization_id`. It is not an instruction to apply the migration.
+The final artifact is `supabase/migrations/20261209130000_reconciled_phase3_api_security.sql`. It is copied from the committed Phase 3 security source at `b8df415` and corrects the assessment host policy to join `assessments.placement_id` to `placements.organization_id`.
 
 This document reconciles the checked-in Phase 2.7 migration at commit `280fd7fc7efe264764b2e0a0638beae70246109c` with the Phase 3 API-security work at commit `b8df415` and the surrounding schema history. The user-specified `5454cf9` commit is a frontend and production-CORS hardening commit. It contains no schema foundation. The Phase 3 schema-security migration is in `b8df415` at `supabase/migrations/20261208234000_phase3_api_security.sql`.
 
@@ -98,22 +98,26 @@ The reconciliation test checks the committed Phase 2.7 migration and this contra
 
 The exact files changed on the final branch are:
 
+- `.github/workflows/apply-supabase-migrations.yml`
+- `supabase/migrations/20261209040000_phase2_7_initial_application_schema.sql`
 - `supabase/migrations/20261209130000_reconciled_phase3_api_security.sql`
+- `tests/phase2-7-preparation.test.mjs`
+- `tests/schema-reconciliation.test.mjs`
 - `tests/phase3-api-security.test.mjs`
 - `supabase/SCHEMA_RECONCILIATION.md`
 
 
-Validation on this branch completed with the Node static suites, `pnpm test:database-schema`, `pnpm typecheck`, `pnpm build`, and `pnpm test:security-bundle`. PostgreSQL execution and migration dry-run were unavailable because `psql`, the Supabase CLI, Docker, and a secure authorized database connection were not available in the sandbox. No substitute result is reported as a database execution result.
+Validation completed with 6 reconciliation tests, 23 database-schema tests, 16 security tests, `pnpm typecheck`, and `pnpm build`. The GitHub migration workflow applied both approved migrations successfully. The live catalog verification found 31 public tables, 5 public views, RLS enabled on all 31 tables, the corrected protected-admin constraint, one `on_auth_user_created` trigger, the transactional application RPCs, and the placement-based assessment policy. The 27 `phase1_legacy` relations remain separate. No live data rows or Auth test identities existed for end-to-end workflow simulation.
 
-The existing Phase 2.7 preflight and post-apply SQL remain read-only verification tools. They must be run against the selected target project only after approval. This branch did not run them against production.
+The existing Phase 2.7 preflight and post-apply SQL remain read-only verification tools. The equivalent live catalog checks were run against the selected target project after migration application.
 
 ## Production execution result
 
-The intended Supabase project was identified as `stgxmbocnxpchndpdutr` and reported `ACTIVE_HEALTHY`. Its migration history contains the earlier Phase 3 foundation/import/archive records. The `public` schema has no relations, while `phase1_legacy` contains the existing archived relations. The approved sequence therefore remains Phase 2.7 followed by the reconciled Phase 3 migration, without re-archiving legacy relations.
+The intended Supabase project was identified as `stgxmbocnxpchndpdutr` and reported `ACTIVE_HEALTHY`. Before application, its `public` schema had no relations while `phase1_legacy` contained the existing archived relations. The approved sequence ran without re-archiving legacy relations.
 
-The approved commit was pushed to `main` at `11cc506d1a8b7432fed4ebe58d1e7ee00313953b`. After the workflow was rerun, GitHub Actions run `48276640821` completed successfully. The frontend build, `app-api` Edge Function deployment, and Firebase Hosting deployment steps all succeeded. The workflow has no database migration step, and the target still has no Phase 2.7 or Phase 3 migration applied.
+GitHub Actions run `48278013954` applied `20261209040000_phase2_7_initial_application_schema.sql` and `20261209130000_reconciled_phase3_api_security.sql`. The target migration history now includes `phase2_7_initial_application_schema` and `reconciled_phase3_api_security` after the three earlier records.
 
-The deployment gate could not be read through the available GitHub token because the Actions variables endpoint returned HTTP 403, although the successful rerun confirms that the job condition evaluated true. The gate and all secrets remain unchanged. The database remains a blocker: apply and verify the two approved migrations before treating the deployed application as schema-ready.
+The corrected application deployment ran successfully at GitHub Actions run `48277984221` for commit `ac7d859ab49bdf930418786dd25bec920393148f`. Its frontend build, `app-api` Edge Function deployment, and Firebase Hosting deployment steps succeeded. The Actions variables endpoint remains unreadable through the available token, but no gate or secret was changed.
 
 ## Review blockers and remaining conflicts
 
@@ -121,4 +125,4 @@ The uncommitted Phase 3 work from `/home/ubuntu/internshipnodes-phase2-7-verific
 
 The `5454cf9` label in the request points to production-CORS and admin-bundle work, not a schema foundation. The Phase 3 schema source used for this reconciliation is `b8df415`. That commit relationship should be confirmed during review before a migration is selected.
 
-No database migration, backend rebuild, secret change, or GitHub variable change was performed. The approved Edge Function and Firebase Hosting deployment did occur in workflow run `48276640821`.
+No remaining migration blocker is known. End-to-end Auth/RLS workflow tests were not run because the target has no test identities or application data; the live structural and policy checks passed.
