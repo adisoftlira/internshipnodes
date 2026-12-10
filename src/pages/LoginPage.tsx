@@ -90,10 +90,10 @@ export function LoginPage() {
           <p className="lead">Open the private workspace that keeps your applications, placement record, logbook, and role-specific actions together.</p>
           <div className="auth-entry-list" aria-label="Choose a route">
             <Link className="auth-entry" to="/students" state={null}><span className="auth-entry__number">01</span><span><strong>Students</strong><small>Browse placements and follow your record.</small></span><span aria-hidden="true">↗</span></Link>
-            <Link className="auth-entry" to="/signup?role=hostSupervisor" state={authState}><span className="auth-entry__number">02</span><span><strong>Host organisations</strong><small>Register for the supervised host workflow.</small></span><span aria-hidden="true">↗</span></Link>
-            <Link className="auth-entry" to="/signup?role=universityCoordinator" state={authState}><span className="auth-entry__number">03</span><span><strong>Universities</strong><small>Register for institution-scoped coordination.</small></span><span aria-hidden="true">↗</span></Link>
+            <Link className="auth-entry" to="/signup?role=hostSupervisor&modal=1" state={authState}><span className="auth-entry__number">02</span><span><strong>Host organisations</strong><small>Register for the supervised host workflow.</small></span><span aria-hidden="true">↗</span></Link>
+            <Link className="auth-entry" to="/signup?role=universityCoordinator&modal=1" state={authState}><span className="auth-entry__number">03</span><span><strong>Universities</strong><small>Register for institution-scoped coordination.</small></span><span aria-hidden="true">↗</span></Link>
           </div>
-          <p className="auth-footnote">New here? <Link to="/signup" state={authState}>Create an account</Link></p>
+          <p className="auth-footnote">New here? <Link to="/signup?modal=1" state={authState}>Create an account</Link></p>
         </aside>
         <main>
           <p className="k">Secure sign in</p>

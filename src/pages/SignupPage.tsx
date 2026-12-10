@@ -265,7 +265,7 @@ export function SignupPage() {
           <h1>Your workspace in <em className="text-sun">two minutes</em>.</h1>
           <p className="lead">A verified account gives you a clear path from opportunity to completed practical learning.</p>
           <ul className="plain"><li>Your profile helps hosts match you to relevant placements.</li><li>You decide which information can be visible in the directory.</li><li>Hosts and universities are reviewed before privileged access is enabled.</li></ul>
-          <p className="auth-footnote">{user ? `You are already signed in${profile?.displayName ? ` as ${profile.displayName}` : ''}.` : <>Already registered? <Link to="/login" state={authState}>Sign in</Link></>}</p>
+          <p className="auth-footnote">{user ? `You are already signed in${profile?.displayName ? ` as ${profile.displayName}` : ''}.` : <>Already registered? <Link to="/login?modal=1" state={authState}>Sign in</Link></>}</p>
         </aside>
         <main>
           <div className="signup-paths signup-paths--three" role="group" aria-label="Account type">
@@ -365,7 +365,7 @@ export function SignupPage() {
                 <Button type="button" variant="secondary" className="mt-12" disabled={resending} onClick={() => void resendConfirmation()}>{resending ? 'Sending…' : 'Resend confirmation email'}</Button>
                 {resendMessage && <p className="form-hint form-hint mt-10" role="status" >{resendMessage}</p>}
               </div>
-              <Link className="button button--primary button button--primary mt-20" to="/login" state={authState} >Continue to sign in</Link>
+              <Link className="button button--primary button button--primary mt-20" to="/login?modal=1" state={authState} >Continue to sign in</Link>
             </section>}
 
             {error && <p className="ban" role="alert">{error}</p>}

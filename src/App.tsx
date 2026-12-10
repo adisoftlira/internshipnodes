@@ -28,11 +28,9 @@ import { AssessmentsPage, DeadlineCalendarPage, InsightsPage, InstitutionsPage, 
 
 type RouteState = { backgroundLocation?: Location; from?: string } | null;
 
-function AuthModal({ children }: { children: ReactNode }) {
+function AuthModal({ children, backgroundLocation }: { children: ReactNode; backgroundLocation?: Location }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const state = location.state as RouteState;
-  const backgroundLocation = state?.backgroundLocation;
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -55,7 +53,9 @@ function AuthModal({ children }: { children: ReactNode }) {
 function AppRoutes() {
   const location = useLocation();
   const routeState = location.state as RouteState;
-  const backgroundLocation = routeState?.backgroundLocation;
+  const historyState = typeof window !== 'undefined' ? window.history.state?.usr as RouteState : null;
+  const backgroundLocation = routeState?.backgroundLocation || historyState?.backgroundLocation;
+  const modalRequested = new URLSearchParams(location.search).get('modal') === '1';
   const routeLocation = backgroundLocation || location;
 
   return (
@@ -94,7 +94,8 @@ function AppRoutes() {
               <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </AppShell>
-      {backgroundLocation && <Routes key={`${location.pathname}${location.search}`}><Route path="/login" element={<AuthModal><LoginPage /></AuthModal>} /><Route path="/signup" element={<AuthModal><SignupPage /></AuthModal>} /></Routes>}
+      {modalRequested && location.pathname === '/login' && <AuthModal key={`${location.pathname}${location.search}`} backgroundLocation={backgroundLocation}><LoginPage /></AuthModal>}
+      {modalRequested && location.pathname === '/signup' && <AuthModal key={`${location.pathname}${location.search}`} backgroundLocation={backgroundLocation}><SignupPage /></AuthModal>}
     </>
   );
 }
