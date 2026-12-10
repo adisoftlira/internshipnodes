@@ -261,7 +261,7 @@ export function SignupPage() {
     <div className="reference-auth-page">
       <div className="auth reference-auth">
         <aside>
-          <span className="k" className="k text-sun">Join Internship Node</span>
+          <span className="k k text-sun" >Join Internship Node</span>
           <h1>Your workspace in <em className="text-sun">two minutes</em>.</h1>
           <p className="lead">A verified account gives you a clear path from opportunity to completed practical learning.</p>
           <ul className="plain"><li>Your profile helps hosts match you to relevant placements.</li><li>You decide which information can be visible in the directory.</li><li>Hosts and universities are reviewed before privileged access is enabled.</li></ul>
@@ -359,24 +359,24 @@ export function SignupPage() {
             {step === 4 && <section className="auth-step">
               <h2>Check your inbox</h2>
               <p className="hint" role="status">{message}</p>
-              <div className="card" className="card mt-20">
+              <div className="card card mt-20" >
                 <strong>Confirmation is the next step.</strong>
                 <p className="hint">Check your inbox and spam folder. Host and university registrations remain pending until administrator review.</p>
                 <Button type="button" variant="secondary" className="mt-12" disabled={resending} onClick={() => void resendConfirmation()}>{resending ? 'Sending…' : 'Resend confirmation email'}</Button>
-                {resendMessage && <p className="form-hint" role="status" className="form-hint mt-10">{resendMessage}</p>}
+                {resendMessage && <p className="form-hint form-hint mt-10" role="status" >{resendMessage}</p>}
               </div>
-              <Link className="button button--primary" to="/login" state={authState} className="button button--primary mt-20">Continue to sign in</Link>
+              <Link className="button button--primary button button--primary mt-20" to="/login" state={authState} >Continue to sign in</Link>
             </section>}
 
             {error && <p className="ban" role="alert">{error}</p>}
-            {step < 4 && <div className="cluster cluster--between" className="cluster cluster--between mt-24">
+            {step < 4 && <div className="cluster cluster--between cluster cluster--between mt-24" >
               <Link className="button button--quiet" to="/" state={null}>Back</Link>
               {step < 3
                 ? <Button type="button" variant="primary" onClick={nextStep}>Continue</Button>
                 : <Button type="submit" variant="primary" disabled={pending || loading || !configured}>{pending ? 'Creating account…' : `Create ${role === 'student' ? 'student' : 'registration'} account`}</Button>}
             </div>}
           </form>
-          <p className="form-hint" className="form-hint mt-18">Administrator access is never created through public registration. Staff and coordinator access is enabled only after trusted administrator review.</p>
+          <p className="form-hint form-hint mt-18" >Administrator access is never created through public registration. Staff and coordinator access is enabled only after trusted administrator review.</p>
         </main>
       </div>
     </div>
