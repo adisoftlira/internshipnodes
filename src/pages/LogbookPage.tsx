@@ -114,13 +114,13 @@ function PrototypeLogbookPage() {
                 <p>{entry.result}</p>
               </div>
               {entry.supervisorNote && (
-                <div className="form-alert" style={{ marginTop: 12 }}>
+                <div className="form-alert form-alert mt-12">
                   <strong>Note · {entry.status === 'signed' ? 'practice' : 'example'}</strong>
                   <p>{entry.supervisorNote}</p>
                 </div>
               )}
               {entry.status === 'pending' && (
-                <div className="form-stack" style={{ marginTop: 14 }}>
+                <div className="form-stack form-stack mt-14">
                   <label htmlFor={`signoff-note-${entry.id}`}>Note for this practice sign-off
                     <textarea
                       id={`signoff-note-${entry.id}`}
@@ -139,7 +139,7 @@ function PrototypeLogbookPage() {
 
         <Card>
           <p className="eyebrow">Practice logbook</p>
-          <h2 style={{ fontSize: '1.35rem', marginBottom: 12 }}>Add a weekly entry</h2>
+          <h2 className="heading-with-gap">Add a weekly entry</h2>
           <form className="form-stack" onSubmit={addEntry} noValidate>
             <div className="form-row">
               <label htmlFor="log-week">Week number

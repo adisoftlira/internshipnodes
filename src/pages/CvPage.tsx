@@ -38,19 +38,19 @@ export function CvPage() {
           <div>
             <p className="eyebrow">Before you apply</p>
             <h2>Application checklist</h2>
-            <p className="muted small" style={{ marginTop: 7 }}>Tick off each item as you prepare. This progress stays on this device.</p>
+            <p className="muted small muted small mt-7">Tick off each item as you prepare. This progress stays on this device.</p>
           </div>
           <ProgressBar value={completed} max={checklistItems.length} label="CV preparation" />
           <ul className="list">
             {checklistItems.map((item, index) => (
               <li key={item}>
-                <label style={{ display: 'flex', alignItems: 'flex-start', gap: 11, cursor: 'pointer' }}>
+                <label className="checklist-item">
                   <input
                     type="checkbox"
                     checked={Boolean(checked[index])}
                     onChange={() => toggleChecklistItem(index)}
                     aria-label={item}
-                    style={{ flex: '0 0 auto', marginTop: 2 }}
+                    className="checklist-control"
                   />
                   <span>{item}</span>
                 </label>
@@ -67,7 +67,7 @@ export function CvPage() {
           </div>
           <ol className="list">
             {cvOrder.map((section, index) => (
-              <li key={section.title} className="cluster" style={{ alignItems: 'flex-start' }}>
+              <li key={section.title} className="cluster cluster align-start">
                 <Tag tone={index === 0 ? 'warning' : 'neutral'}>{String(index + 1).padStart(2, '0')}</Tag>
                 <div>
                   <p className="strong">{section.title}</p>

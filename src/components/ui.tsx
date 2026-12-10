@@ -39,7 +39,7 @@ export function ProgressBar({ value, max = 100, label }: { value: number; max?: 
     <div className="progress-wrap">
       {label && <div className="progress-label"><span>{label}</span><strong>{value}{max !== 100 ? ` / ${max}` : '%'}</strong></div>}
       <div className="progress" role="progressbar" aria-label={label ?? 'Progress'} aria-valuemin={0} aria-valuemax={safeMax} aria-valuenow={Math.min(value, safeMax)}>
-        <span style={{ width: `${percent}%` }} />
+        <span className={`progress-fill--${Math.round(percent)}`} />
       </div>
     </div>
   );

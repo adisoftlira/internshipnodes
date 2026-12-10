@@ -77,7 +77,7 @@ export function ResourcesPage() {
       {!submitReady && <p className="form-alert" role="status">This feature is temporarily unavailable. Please try again later.</p>}
       {submissionError && <p className="form-alert section" role="alert">{submissionError}</p>}
       <div className="grid grid--two">
-        <Card className="stack"><div><h3>Partnership interest</h3><p className="muted small" style={{ marginTop: 6 }}>For a university, college, or organisation exploring a partnership.</p></div>
+        <Card className="stack"><div><h3>Partnership interest</h3><p className="muted small muted small mt-6">For a university, college, or organisation exploring a partnership.</p></div>
           <form className="form-stack" onSubmit={submitPartnership}>
             <label>Institution or organisation name<input required maxLength={180} value={partnership.institution} onChange={(event) => setPartnership({ ...partnership, institution: event.target.value })} autoComplete="organization" /></label>
             <div className="form-row"><label>Town or district<input required maxLength={100} value={partnership.town} onChange={(event) => setPartnership({ ...partnership, town: event.target.value })} /></label><label>Contact person<input required maxLength={120} value={partnership.contactName} onChange={(event) => setPartnership({ ...partnership, contactName: event.target.value })} autoComplete="name" /></label></div>
@@ -86,7 +86,7 @@ export function ResourcesPage() {
             <Button type="submit" variant="primary" disabled={!submitReady || submitting} aria-busy={submitting}>{submitting ? 'Sending…' : 'Send partnership enquiry'}</Button>
           </form>
         </Card>
-        <Card className="stack"><div><h3>General enquiry</h3><p className="muted small" style={{ marginTop: 6 }}>Send a question to the programme team.</p></div>
+        <Card className="stack"><div><h3>General enquiry</h3><p className="muted small muted small mt-6">Send a question to the programme team.</p></div>
           <form className="form-stack" onSubmit={submitContact}>
             <label>Your name<input required maxLength={120} value={contact.name} onChange={(event) => setContact({ ...contact, name: event.target.value })} autoComplete="name" /></label>
             <label>Email address<input type="email" required maxLength={254} value={contact.email} onChange={(event) => setContact({ ...contact, email: event.target.value })} autoComplete="email" /></label>

@@ -834,3 +834,148 @@ td { padding:14px 12px; border-bottom:1px solid var(--line); }
   .auth-modal__panel .reference-auth > main { padding:38px 22px 16px !important; }
   .auth-modal__panel .reference-auth > aside { padding:0 22px 26px !important; }
 }
+
+
+/* CSP-safe layout utilities. These replace legacy React inline style attributes. */
+.mt-6 { margin-top: 6px; }
+.mt-7 { margin-top: 7px; }
+.mt-8 { margin-top: 8px; }
+.mt-9 { margin-top: 9px; }
+.mt-10 { margin-top: 10px; }
+.mt-12 { margin-top: 12px; }
+.mt-14 { margin-top: 14px; }
+.mt-16 { margin-top: 16px; }
+.mt-18 { margin-top: 18px; }
+.mt-20 { margin-top: 20px; }
+.mt-24 { margin-top: 24px; }
+.mb-18 { margin-bottom: 18px; }
+.my-18 { margin: 18px 0; }
+.admin-label { margin: 0 16px 12px; }
+.admin-label--wide { margin: 0 16px 16px; }
+.admin-refresh { margin: 18px 16px 0; }
+.text-lg { font-size: 1.35rem; }
+.text-md { font-size: 1.3rem; }
+.text-sm-heading { font-size: 1.25rem; }
+.heading-with-gap { margin-bottom: 12px; font-size: 1.35rem; }
+.notification-title { margin-top: 10px; font-size: 1.05rem; }
+.text-ink { color: #13211a; }
+.text-sun { color: var(--sun); }
+.button-ink { background: #13211a; color: #fff; }
+.checklist-item { display: flex; align-items: flex-start; gap: 11px; cursor: pointer; }
+.checklist-control { flex: 0 0 auto; margin-top: 2px; }
+.align-start { align-items: flex-start; }
+.text-center { text-align: center; }
+.content-narrow { max-width: 680px; margin: 0 auto; }
+.contents { display: contents; }
+.full-width { width: 100%; }
+.placement-intro { margin: 12px 0 20px; }
+.full-width.mt-10 { width: 100%; margin-top: 10px; }
+.calendar-day--centered { display: grid; place-items: center; }
+.calendar-day--outside { opacity: .4; }
+.progress-fill--0 { width: 0%; }
+.progress-fill--1 { width: 1%; }
+.progress-fill--2 { width: 2%; }
+.progress-fill--3 { width: 3%; }
+.progress-fill--4 { width: 4%; }
+.progress-fill--5 { width: 5%; }
+.progress-fill--6 { width: 6%; }
+.progress-fill--7 { width: 7%; }
+.progress-fill--8 { width: 8%; }
+.progress-fill--9 { width: 9%; }
+.progress-fill--10 { width: 10%; }
+.progress-fill--11 { width: 11%; }
+.progress-fill--12 { width: 12%; }
+.progress-fill--13 { width: 13%; }
+.progress-fill--14 { width: 14%; }
+.progress-fill--15 { width: 15%; }
+.progress-fill--16 { width: 16%; }
+.progress-fill--17 { width: 17%; }
+.progress-fill--18 { width: 18%; }
+.progress-fill--19 { width: 19%; }
+.progress-fill--20 { width: 20%; }
+.progress-fill--21 { width: 21%; }
+.progress-fill--22 { width: 22%; }
+.progress-fill--23 { width: 23%; }
+.progress-fill--24 { width: 24%; }
+.progress-fill--25 { width: 25%; }
+.progress-fill--26 { width: 26%; }
+.progress-fill--27 { width: 27%; }
+.progress-fill--28 { width: 28%; }
+.progress-fill--29 { width: 29%; }
+.progress-fill--30 { width: 30%; }
+.progress-fill--31 { width: 31%; }
+.progress-fill--32 { width: 32%; }
+.progress-fill--33 { width: 33%; }
+.progress-fill--34 { width: 34%; }
+.progress-fill--35 { width: 35%; }
+.progress-fill--36 { width: 36%; }
+.progress-fill--37 { width: 37%; }
+.progress-fill--38 { width: 38%; }
+.progress-fill--39 { width: 39%; }
+.progress-fill--40 { width: 40%; }
+.progress-fill--41 { width: 41%; }
+.progress-fill--42 { width: 42%; }
+.progress-fill--43 { width: 43%; }
+.progress-fill--44 { width: 44%; }
+.progress-fill--45 { width: 45%; }
+.progress-fill--46 { width: 46%; }
+.progress-fill--47 { width: 47%; }
+.progress-fill--48 { width: 48%; }
+.progress-fill--49 { width: 49%; }
+.progress-fill--50 { width: 50%; }
+.progress-fill--51 { width: 51%; }
+.progress-fill--52 { width: 52%; }
+.progress-fill--53 { width: 53%; }
+.progress-fill--54 { width: 54%; }
+.progress-fill--55 { width: 55%; }
+.progress-fill--56 { width: 56%; }
+.progress-fill--57 { width: 57%; }
+.progress-fill--58 { width: 58%; }
+.progress-fill--59 { width: 59%; }
+.progress-fill--60 { width: 60%; }
+.progress-fill--61 { width: 61%; }
+.progress-fill--62 { width: 62%; }
+.progress-fill--63 { width: 63%; }
+.progress-fill--64 { width: 64%; }
+.progress-fill--65 { width: 65%; }
+.progress-fill--66 { width: 66%; }
+.progress-fill--67 { width: 67%; }
+.progress-fill--68 { width: 68%; }
+.progress-fill--69 { width: 69%; }
+.progress-fill--70 { width: 70%; }
+.progress-fill--71 { width: 71%; }
+.progress-fill--72 { width: 72%; }
+.progress-fill--73 { width: 73%; }
+.progress-fill--74 { width: 74%; }
+.progress-fill--75 { width: 75%; }
+.progress-fill--76 { width: 76%; }
+.progress-fill--77 { width: 77%; }
+.progress-fill--78 { width: 78%; }
+.progress-fill--79 { width: 79%; }
+.progress-fill--80 { width: 80%; }
+.progress-fill--81 { width: 81%; }
+.progress-fill--82 { width: 82%; }
+.progress-fill--83 { width: 83%; }
+.progress-fill--84 { width: 84%; }
+.progress-fill--85 { width: 85%; }
+.progress-fill--86 { width: 86%; }
+.progress-fill--87 { width: 87%; }
+.progress-fill--88 { width: 88%; }
+.progress-fill--89 { width: 89%; }
+.progress-fill--90 { width: 90%; }
+.progress-fill--91 { width: 91%; }
+.progress-fill--92 { width: 92%; }
+.progress-fill--93 { width: 93%; }
+.progress-fill--94 { width: 94%; }
+.progress-fill--95 { width: 95%; }
+.progress-fill--96 { width: 96%; }
+.progress-fill--97 { width: 97%; }
+.progress-fill--98 { width: 98%; }
+.progress-fill--99 { width: 99%; }
+.progress-fill--100 { width: 100%; }
+.password-strength__fill--0 { width: 0%; }
+.password-strength__fill--1 { width: 20%; }
+.password-strength__fill--2 { width: 40%; }
+.password-strength__fill--3 { width: 60%; }
+.password-strength__fill--4 { width: 80%; }
+.password-strength__fill--5 { width: 100%; }
