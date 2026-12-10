@@ -58,8 +58,8 @@ export function NotificationsPage() {
         <div className="cluster cluster--between"><div><Tag tone={item.read ? 'neutral' : 'warning'}>{item.read ? 'Read' : 'New'}</Tag> <span className="muted small">{dateLabel(item.createdAt)}</span></div>
           {!item.read && <Button size="small" variant="secondary" disabled={busyId === item.id} onClick={() => void markRead(item)}>{busyId === item.id ? 'Saving…' : 'Mark read'}</Button>}
         </div>
-        <h2 style={{ fontSize: '1.05rem', marginTop: 10 }}>{item.title}</h2><p className="muted small" style={{ marginTop: 6 }}>{item.message}</p>
-        <div className="cluster" style={{ marginTop: 12 }}><Link className="button button--secondary button--small" to={item.href || '/dashboard'} onClick={() => { if (!item.read) void markRead(item); }}>Open related page</Link></div>
+        <h2 className="notification-title">{item.title}</h2><p className="muted small muted small mt-6">{item.message}</p>
+        <div className="cluster cluster mt-12"><Link className="button button--secondary button--small" to={item.href || '/dashboard'} onClick={() => { if (!item.read) void markRead(item); }}>Open related page</Link></div>
       </Card>) : !loading && <Card><EmptyState title="You’re all caught up">New account and placement updates will appear here.</EmptyState></Card>}
     </section>
   </>;

@@ -11,7 +11,7 @@ export function SitePageBody({ content }: { content: string }) {
     const heading = /^##\s+(.+)$/.exec(firstLine);
     const body = remainingLines.join('\n').trim();
     return heading
-      ? <section key={`${index}-${block.slice(0, 24)}`}><h2>{heading[1]}</h2>{body && <p className="muted" style={{ marginTop: 8 }}>{renderParagraph(body)}</p>}</section>
+      ? <section key={`${index}-${block.slice(0, 24)}`}><h2>{heading[1]}</h2>{body && <p className="muted muted mt-8">{renderParagraph(body)}</p>}</section>
       : <p className="muted" key={`${index}-${block.slice(0, 24)}`}>{renderParagraph(block)}</p>;
   })}</div>;
 }

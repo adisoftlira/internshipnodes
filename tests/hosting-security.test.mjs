@@ -1,20 +1,25 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 const root = new URL('../', import.meta.url);
 const firebase = JSON.parse(await readFile(new URL('firebase.json', root), 'utf8'));
 const securityTxt = await readFile(new URL('public/.well-known/security.txt', root), 'utf8');
 const api = await readFile(new URL('supabase/functions/app-api/index.ts', root), 'utf8');
+const frontend = await Promise.all((await readdir(new URL('../src/pages/', import.meta.url))).filter((file) => file.endsWith('.tsx')).map((file) => readFile(new URL(`../src/pages/${file}`, import.meta.url), 'utf8')));
 
 const headers = firebase.hosting.headers.flatMap((entry) => entry.headers);
 const header = (name) => headers.find((entry) => entry.key.toLowerCase() === name.toLowerCase())?.value;
 
 test('Firebase Hosting enforces the reviewed production security headers', () => {
-  assert.equal(header('Content-Security-Policy')?.includes("default-src 'self'"), true);
-  assert.equal(header('Content-Security-Policy')?.includes('https://fonts.googleapis.com'), true);
-  assert.equal(header('Content-Security-Policy')?.includes('https://fonts.gstatic.com'), true);
-  assert.equal(header('Content-Security-Policy')?.includes('https://stgxmbocnxpchndpdutr.supabase.co'), true);
+  const csp = header('Content-Security-Policy') ?? '';
+  assert.equal(csp.includes("default-src 'self'"), true);
+  assert.equal(csp.includes('https://fonts.googleapis.com'), true);
+  assert.equal(csp.includes('https://fonts.gstatic.com'), true);
+  assert.equal(csp.includes('https://stgxmbocnxpchndpdutr.supabase.co'), true);
+  assert.doesNotMatch(csp, /'unsafe-inline'|'unsafe-eval'/);
+  assert.doesNotMatch(csp, /script-src[^;]*\beval\b/);
+  assert.equal(frontend.some((source) => /style=\{\{/.test(source)), false);
   assert.equal(header('X-Frame-Options'), 'DENY');
   assert.equal(header('X-Content-Type-Options'), 'nosniff');
   assert.equal(header('Referrer-Policy'), 'strict-origin-when-cross-origin');

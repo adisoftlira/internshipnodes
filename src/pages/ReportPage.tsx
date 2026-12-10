@@ -29,7 +29,7 @@ export function ReportPage() {
       <PageHeading eyebrow={page.eyebrow} title={page.title} description={page.description} />
       <Card className="section"><SitePageBody content={page.body ?? ''} /></Card>
 
-      <Card className="stack" style={{ marginBottom: 18 }}>
+      <Card className="stack stack mb-18">
         <div className="cluster cluster--between">
           <div>
             <p className="eyebrow">Suggested structure</p>
@@ -39,7 +39,7 @@ export function ReportPage() {
         </div>
         <ol className="list">
           {chapters.map((item, index) => (
-            <li key={`${item}-${index}`} className="cluster" style={{ alignItems: 'flex-start' }}>
+            <li key={`${item}-${index}`} className="cluster cluster align-start">
               <Tag>{String(index + 1).padStart(2, '0')}</Tag>
               <span>{item}</span>
             </li>

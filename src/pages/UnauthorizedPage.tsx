@@ -3,7 +3,7 @@ import { Card, PageHeading } from '../components/ui';
 
 export function UnauthorizedPage() {
   return (
-    <div style={{ maxWidth: 680, margin: '0 auto' }}>
+    <div className="content-narrow">
       <PageHeading
         eyebrow="Restricted area"
         title="You do not have administrator access"
@@ -11,7 +11,7 @@ export function UnauthorizedPage() {
       />
       <Card className="notice-card">
         <p className="muted">If you believe you should be an administrator, contact the platform owner. Administrator privileges are assigned by the platform team.</p>
-        <div className="cluster" style={{ marginTop: 16 }}>
+        <div className="cluster cluster mt-16">
           <Link className="button button--primary" to="/dashboard">Return to dashboard</Link>
           <Link className="button button--secondary" to="/internships">Browse internships</Link>
         </div>

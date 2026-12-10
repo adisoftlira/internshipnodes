@@ -257,8 +257,8 @@ export function SignupPage() {
     <div className="reference-auth-page">
       <div className="auth reference-auth">
         <aside>
-          <span className="k" style={{ color: 'var(--sun)' }}>Join Internship Node</span>
-          <h1>Your workspace in <em style={{ color: 'var(--sun)' }}>two minutes</em>.</h1>
+          <span className="k k text-sun">Join Internship Node</span>
+          <h1>Your workspace in <em className="text-sun">two minutes</em>.</h1>
           <p className="lead">A verified account gives you a clear path from opportunity to completed practical learning.</p>
           <ul className="plain"><li>Your profile helps hosts match you to relevant placements.</li><li>You decide which information can be visible in the directory.</li><li>Hosts and universities are reviewed before privileged access is enabled.</li></ul>
           <p className="auth-footnote">{user ? `You are already signed in${profile?.displayName ? ` as ${profile.displayName}` : ''}.` : <>Already registered? <Link to="/login">Sign in</Link></>}</p>
@@ -280,7 +280,7 @@ export function SignupPage() {
               <div className="form-row">{input('Phone number', phone, setPhone, { type: 'tel', autoComplete: 'tel', maxLength: 40 })}{input('Town or district', town, setTown, { maxLength: 100 })}</div>
               <label>Uganda region<select value={region} onChange={(event) => setRegion(event.target.value)}>{['Central', 'Eastern', 'Northern', 'Western'].map((item) => <option key={item}>{item}</option>)}</select></label>
               <div className="form-row">
-                <label>Password<div className="input-with-action"><input required minLength={8} type={showPassword ? 'text' : 'password'} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} /><button type="button" className="input-action" onClick={() => setShowPassword((value) => !value)}>{showPassword ? 'Hide' : 'Show'}</button></div><span className="password-strength"><span style={{ width: `${score * 20}%` }} /></span><span className="hint">Use 8+ characters with uppercase, lowercase, a number, and a symbol.</span></label>
+                <label>Password<div className="input-with-action"><input required minLength={8} type={showPassword ? 'text' : 'password'} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} /><button type="button" className="input-action" onClick={() => setShowPassword((value) => !value)}>{showPassword ? 'Hide' : 'Show'}</button></div><span className="password-strength"><span className={`password-strength__fill--${score}`} /></span><span className="hint">Use 8+ characters with uppercase, lowercase, a number, and a symbol.</span></label>
                 <label>Confirm password<div className="input-with-action"><input required minLength={8} type={showConfirm ? 'text' : 'password'} autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /><button type="button" className="input-action" onClick={() => setShowConfirm((value) => !value)}>{showConfirm ? 'Hide' : 'Show'}</button></div></label>
               </div>
             </section>}
@@ -355,24 +355,24 @@ export function SignupPage() {
             {step === 4 && <section className="auth-step">
               <h2>Check your inbox</h2>
               <p className="hint" role="status">{message}</p>
-              <div className="card" style={{ marginTop: 20 }}>
+              <div className="card card mt-20">
                 <strong>Confirmation is the next step.</strong>
                 <p className="hint">Check your inbox and spam folder. Host and university registrations remain pending until administrator review.</p>
-                <Button type="button" variant="secondary" style={{ marginTop: 12 }} disabled={resending} onClick={() => void resendConfirmation()}>{resending ? 'Sending…' : 'Resend confirmation email'}</Button>
-                {resendMessage && <p className="form-hint" role="status" style={{ marginTop: 10 }}>{resendMessage}</p>}
+                <Button type="button" variant="secondary" className="mt-12" disabled={resending} onClick={() => void resendConfirmation()}>{resending ? 'Sending…' : 'Resend confirmation email'}</Button>
+                {resendMessage && <p className="form-hint form-hint mt-10" role="status" >{resendMessage}</p>}
               </div>
-              <Link className="button button--primary" to="/login" style={{ marginTop: 20 }}>Continue to sign in</Link>
+              <Link className="button button--primary button button--primary mt-20" to="/login" >Continue to sign in</Link>
             </section>}
 
             {error && <p className="ban" role="alert">{error}</p>}
-            {step < 4 && <div className="cluster cluster--between" style={{ marginTop: 24 }}>
+            {step < 4 && <div className="cluster cluster--between cluster cluster--between mt-24">
               <Link className="button button--quiet" to="/">Back</Link>
               {step < 3
                 ? <Button type="button" variant="primary" onClick={nextStep}>Continue</Button>
                 : <Button type="submit" variant="primary" disabled={pending || loading || !configured}>{pending ? 'Creating account…' : `Create ${role === 'student' ? 'student' : 'registration'} account`}</Button>}
             </div>}
           </form>
-          <p className="form-hint" style={{ marginTop: 18 }}>Administrator access is never created through public registration. Staff and coordinator access is enabled only after trusted administrator review.</p>
+          <p className="form-hint form-hint mt-18">Administrator access is never created through public registration. Staff and coordinator access is enabled only after trusted administrator review.</p>
         </main>
       </div>
     </div>
