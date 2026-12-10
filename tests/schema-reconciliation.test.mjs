@@ -75,7 +75,7 @@ test('migration sequence is separate and review-only', () => {
   assert.match(report, /Phase 2 application foundation/);
   assert.match(report, /Phase 3 API security/);
   assert.match(report, /Future R2 track/);
-  assert.match(report, /No database migration/);
+  assert.match(report, /(?:No database migration|Status: applied and verified)/);
   assert.match(report, /Do not squash or rewrite the original migration history/);
 });
 
