@@ -1,10 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, type Location } from 'react-router-dom';
 import { Button } from '../components/ui';
 import { useAuth } from '../lib/AuthContext';
 import { supabase } from '../lib/supabase';
 
-type LocationState = { from?: string } | null;
+type LocationState = { from?: string; backgroundLocation?: Location } | null;
 
 function friendlyAuthError(error: unknown) {
   const message = error instanceof Error ? error.message : '';
@@ -25,7 +25,9 @@ export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { configured, loading, user, profile, error: authError } = useAuth();
-  const from = (location.state as LocationState)?.from;
+  const routeState = location.state as LocationState;
+  const from = routeState?.from;
+  const authState = routeState?.backgroundLocation ? { backgroundLocation: routeState.backgroundLocation, from } : undefined;
 
   useEffect(() => {
     if (!user || loading || !profile || profile.status !== 'active') return;
@@ -83,20 +85,20 @@ export function LoginPage() {
     <div className="reference-auth-page">
       <div className="auth reference-auth">
         <aside>
-          <span className="k k text-sun">Account access</span>
+          <span className="k" className="k text-sun">Account access</span>
           <h1>Welcome <em className="text-sun">back</em>.</h1>
           <p className="lead">Open the private workspace that keeps your applications, placement record, logbook, and role-specific actions together.</p>
           <div className="auth-entry-list" aria-label="Choose a route">
-            <Link className="auth-entry" to="/students"><span className="auth-entry__number">01</span><span><strong>Students</strong><small>Browse placements and follow your record.</small></span><span aria-hidden="true">↗</span></Link>
-            <Link className="auth-entry" to="/signup?role=hostSupervisor"><span className="auth-entry__number">02</span><span><strong>Host organisations</strong><small>Register for the supervised host workflow.</small></span><span aria-hidden="true">↗</span></Link>
-            <Link className="auth-entry" to="/signup?role=universityCoordinator"><span className="auth-entry__number">03</span><span><strong>Universities</strong><small>Register for institution-scoped coordination.</small></span><span aria-hidden="true">↗</span></Link>
+            <Link className="auth-entry" to="/students" state={null}><span className="auth-entry__number">01</span><span><strong>Students</strong><small>Browse placements and follow your record.</small></span><span aria-hidden="true">↗</span></Link>
+            <Link className="auth-entry" to="/signup?role=hostSupervisor" state={authState}><span className="auth-entry__number">02</span><span><strong>Host organisations</strong><small>Register for the supervised host workflow.</small></span><span aria-hidden="true">↗</span></Link>
+            <Link className="auth-entry" to="/signup?role=universityCoordinator" state={authState}><span className="auth-entry__number">03</span><span><strong>Universities</strong><small>Register for institution-scoped coordination.</small></span><span aria-hidden="true">↗</span></Link>
           </div>
-          <p className="auth-footnote">New here? <Link to="/signup">Create an account</Link></p>
+          <p className="auth-footnote">New here? <Link to="/signup" state={authState}>Create an account</Link></p>
         </aside>
         <main>
           <p className="k">Secure sign in</p>
           <h2 className="mt-14">Open your workspace</h2>
-          <p className="hint hint mt-10">Your role and account status determine which tools become available after authentication.</p>
+          <p className="hint" className="hint mt-10">Your role and account status determine which tools become available after authentication.</p>
           <form className="reference-form" onSubmit={submit} noValidate>
             <label>Email address<input type="email" autoComplete="username" required maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} /></label>
             <label>Password<div className="input-with-action"><input type={showPassword ? 'text' : 'password'} autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /><button type="button" className="input-action" onClick={() => setShowPassword((value) => !value)}>{showPassword ? 'Hide' : 'Show'}</button></div></label>
@@ -105,8 +107,8 @@ export function LoginPage() {
             <Button type="submit" variant="primary" disabled={pending || loading || !configured}>{pending ? 'Please wait…' : 'Sign in'}</Button>
           </form>
           <button type="button" className="button button--quiet" onClick={() => void resetPassword()} disabled={resetPending || pending}>{resetPending ? 'Sending reset link…' : 'Forgot password? Send a reset link'}</button>
-          <p className="form-hint form-hint mt-20">Administrator access is assigned separately and cannot be self-created.</p>
-          <Link to="/internships" className="button button--secondary button button--secondary mt-14">Browse internships first</Link>
+          <p className="form-hint" className="form-hint mt-20">Administrator access is assigned separately and cannot be self-created.</p>
+          <Link to="/internships" state={null} className="button button--secondary" className="button button--secondary mt-14">Browse internships first</Link>
         </main>
       </div>
     </div>
