@@ -46,8 +46,8 @@ supabase gen types typescript --linked > src/lib/database.types.ts
 
 The Edge Function contract, action permissions, request/response format, required secrets, and migration-first deployment instructions are documented in [`functions/README.md`](functions/README.md). Runtime validation, JWT verification, role checks, bounded JSON requests, CORS, pagination, fixed filters, safe error responses, and explicit service-role checks are implemented in `functions/app-api/index.ts`.
 
-Static tests run with `pnpm test:database-schema` and `pnpm test:security-bundle`. The security tests inspect auth, role and ownership boundaries, application slot RPCs, logbook review compare-and-set, assessment mutation removal, support participants, notification scoping, public column grants, request limits, and the Phase 4 file boundary. These are source/schema regression tests. They do not substitute for running policies and transactions against PostgreSQL.
+Static tests run with `pnpm test:database-schema` and `pnpm test:security-bundle`. The security tests inspect auth, role and ownership boundaries, application slot RPCs, logbook review compare-and-set, assessment mutation removal, support participants, notification scoping, public column grants, request limits, and the R2 file authorization contract. These are source/schema regression tests. They do not substitute for running policies and transactions against PostgreSQL.
 
-## Phase 4 file storage
+## Cloudflare R2 file storage
 
-The metadata tables are present, but actual file transfer is not implemented. Upload/download actions return `FILE_STORAGE_PHASE4`. Phase 3 adds no Supabase Storage buckets, R2 integration, signed URLs, or storage credentials. Phase 4 must define private object ownership and access, upload completion, size/type checks, retention, and integration tests before enabling those features.
+`profile_files` and `logbook_attachments` store metadata and private R2 object keys. The Edge Function issues five-minute signed upload and download URLs after authenticated ownership, role, affiliation, file-type, and size checks. Completion performs an R2 `HeadObject` verification before inserting metadata. R2 credentials remain Supabase Edge Function secrets, and no public bucket or frontend credential is used.

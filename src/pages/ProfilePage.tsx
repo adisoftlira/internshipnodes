@@ -4,7 +4,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { Card, PageHeading, Tag } from '../components/ui';
 import { callApi } from '../lib/api';
 import { useAuth } from '../lib/AuthContext';
-import { supabase } from '../lib/supabase';
+import { putSignedFile } from '../lib/fileUpload';
 
 const regions = ['Central', 'Eastern', 'Northern', 'Western'];
 const studyYears = ['Year 1', 'Year 2', 'Year 3', 'Year 4', 'Year 5+', 'Other'];
@@ -47,12 +47,10 @@ export function ProfilePage() {
           : ['displayName', 'phone', 'town', 'region', 'position', 'institutionType', 'institutionAddress', 'department', 'institutionWebsite', 'officialInstitutionalEmail', 'accreditationDetails'];
       await callApi('updateMyProfile', Object.fromEntries(fields.map((field) => [field, values[field] ?? ''])));
       if (document) {
-        if (!supabase) throw new Error('Secure document storage is not configured.');
         const kind = role === 'student' ? 'cv' : 'verificationDocument';
-        const upload = await callApi<{ bucket: string; path: string; token: string }>('createProfileUpload', { kind, fileName: document.name, contentType: document.type, size: document.size });
-        const result = await supabase.storage.from(upload.bucket).uploadToSignedUrl(upload.path, upload.token, document);
-        if (result.error) throw new Error('The document could not be uploaded.');
-        await callApi('completeProfileUpload', { kind, path: upload.path });
+        const upload = await callApi<{ uploadUrl: string; path: string }>('createProfileUpload', { kind, fileName: document.name, contentType: document.type, size: document.size });
+        await putSignedFile(upload.uploadUrl, document);
+        await callApi('completeProfileUpload', { kind, path: upload.path, fileName: document.name, contentType: document.type, size: document.size });
         setDocument(null);
       }
       await refreshProfile(); setMessage('Your profile has been saved.');

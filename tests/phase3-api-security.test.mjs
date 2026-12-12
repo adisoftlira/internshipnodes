@@ -7,6 +7,7 @@ const api = await readFile(new URL('supabase/functions/app-api/index.ts', root),
 const migration = await readFile(new URL('supabase/migrations/20261209130000_reconciled_phase3_api_security.sql', root), 'utf8');
 const schema = await readFile(new URL('supabase/migrations/20261208230000_initial_application_schema.sql', root), 'utf8');
 const browserApi = await readFile(new URL('src/lib/api.ts', root), 'utf8');
+const r2 = await readFile(new URL('supabase/functions/app-api/r2.ts', root), 'utf8');
 const contains = (source, pattern, message) => assert.ok(pattern.test(source), message);
 
 test('JWT identity and role come from verified Auth and the trusted profiles row', () => {
@@ -100,9 +101,19 @@ test('public base-table grants expose only reviewed columns and private table mu
   contains(migration, /grant select \(id, title, role, discipline,[\s\S]*?to anon/, 'security invariant failed');
 });
 
-test('file workflows remain explicit Phase 4 errors and saved events are not falsely persisted', () => {
-  contains(api, /FILE_STORAGE_PHASE4/, 'security invariant failed');
-  contains(api, /No file was uploaded or authorized/, 'security invariant failed');
+test('R2 file workflows keep credentials server-side and enforce signed, scoped access', () => {
+  for (const secret of ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET_NAME', 'R2_ENDPOINT']) contains(api, new RegExp(`env\\('${secret}'\\)`), 'R2 secret must remain in the Edge Function');
+  assert.doesNotMatch(browserApi, /R2_|AWS_ACCESS_KEY|AWS_SECRET|SUPABASE_SERVICE_ROLE_KEY/);
+  contains(r2, /getSignedUrl/, 'R2 access must use signed URLs');
+  contains(r2, /expiresIn: 300/, 'R2 signed URLs must expire quickly');
+  contains(r2, /maxBytes: 8 \* 1024 \* 1024/, 'R2 file limits must be bounded');
+  contains(r2, /contentTypes:/, 'R2 file MIME types must be allowlisted');
+  contains(api, /verifyUploadedObject/, 'uploads must be verified server-side before metadata completion');
+  contains(api, /profile_files.*insert|from\('profile_files'\)[\s\S]*?insert/, 'profile metadata must be stored in PostgreSQL');
+  contains(api, /logbook_attachments.*insert|from\('logbook_attachments'\)[\s\S]*?insert/, 'attachment metadata must be stored in PostgreSQL');
+  contains(api, /verifiedHostAccess/, 'host downloads must be affiliation-scoped');
+  contains(api, /active\('student'\)[\s\S]*?createLogbookAttachmentUpload|case 'createLogbookAttachmentUpload':[\s\S]*?active\('student'\)/, 'logbook uploads must require an active student');
+  assert.doesNotMatch(api, /FILE_STORAGE_PHASE4/);
   assert.doesNotMatch(api, /saved_events|event_bookmarks/);
 });
 

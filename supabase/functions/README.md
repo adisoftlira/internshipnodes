@@ -23,6 +23,11 @@ Configure these as Supabase Edge Function secrets or project environment variabl
 | `SUPABASE_URL` | Yes | Supabase project URL used by the function. |
 | `SUPABASE_ANON_KEY` | Yes | Publishable/anon key used to create token-scoped clients and verify Auth sessions. |
 | `SUPABASE_SERVICE_ROLE_KEY` | For elevated routes | Server-only key for explicitly authorized operations that cannot use user-scoped RLS. |
+| `R2_ACCOUNT_ID` | File routes | Cloudflare account identifier used to validate the R2 configuration. |
+| `R2_ACCESS_KEY_ID` | File routes | Server-only R2 access key ID. |
+| `R2_SECRET_ACCESS_KEY` | File routes | Server-only R2 secret access key. |
+| `R2_BUCKET_NAME` | File routes | Private R2 bucket name. |
+| `R2_ENDPOINT` | File routes | HTTPS S3-compatible R2 endpoint. |
 | `APP_API_ALLOWED_ORIGINS` | No | Comma-separated CORS origin allowlist; defaults are Firebase Hosting and local Vite. |
 
 The function verifies access tokens with Supabase Auth `getUser(token)`. `supabase/config.toml` sets `verify_jwt = false` because validation is done in the handler. Do not trust user IDs, roles, ownership, organization IDs, or institution IDs supplied in request bodies. The service-role key is created lazily and stays inside the Edge Function runtime.
@@ -45,7 +50,7 @@ All actions are sent through the same `POST` endpoint. The server resolves the r
 | `getMyCoordinatorWorkspace`, `getMyCoordinatorVisits`, `getMyCoordinatorPlacementDetails`, `getMyCoordinatorSkillEndorsements`, `saveCoordinatorVisit` | Active coordinator linked to a verified institution; placement and visit records are institution-scoped. |
 | `getMySupportConversations`, `getSupportConversation`, `createHostSupportConversation`, `replySupportConversation` | Active host sees only their own support conversations; active admins can respond and moderate. This is host/admin support messaging, not general messaging. |
 | `dashboard`, `adminQueryRecords`, `getAdminSitePages`, `saveSitePage`, `saveSiteSettings`, `savePublicContent`, `deletePublicContent`, `saveNetworkRecord`, `saveInternship`, `deleteInternship`, `reviewPlacementRequest`, `publishPlacementRequest`, `reviewApplication`, `reviewPlacementChangeRequest`, `publishPlacementChangeRequest`, `setUserRole`, `setUserAffiliation`, `setAccountStatus`, `reviewRegistration`, `assignPlacementSupervisor`, `setPlacementStatus`, `resolveEnquiry`, `reviewContentReport` | Active admins. Placement approval and publication use trusted server-side transactions. `setAdminAccess` is Main Admin-only; administrators cannot change their own privileges. |
-| `getLogbookAttachmentDownload`, `createLogbookAttachmentUpload`, `completeLogbookAttachmentUpload`, `createProfileUpload`, `completeProfileUpload`, `createProfileDownload` | Return HTTP 501 `FILE_STORAGE_PHASE4`. No file is transferred or authorized in Phase 3. |
+| `getLogbookAttachmentDownload`, `createLogbookAttachmentUpload`, `completeLogbookAttachmentUpload`, `createProfileUpload`, `completeProfileUpload`, `createProfileDownload` | Active students, assigned verified hosts, owners, and administrators according to the action. R2 access uses five-minute signed URLs; PostgreSQL stores metadata and object keys only. |
 
 `getSavedEvents` is not an API action. Saved event bookmarks remain browser-local because the schema has no saved-events table. The UI must not report a database save for those bookmarks.
 
@@ -66,6 +71,8 @@ The Phase 3 migration narrows anonymous and authenticated column grants on publi
 
 The existing CI workflow also deploys Firebase Hosting. The release gate prevents a main-branch push from deploying an incompatible frontend/function pair before the migration is ready.
 
-## Phase 4 boundary
+## Private R2 file storage
 
-Profile documents, CVs, and logbook attachments remain unavailable. Phase 3 does not create storage buckets, signed URLs, Supabase Storage dependencies, R2 configuration, or file object credentials. Phase 4 must define storage policy, object ownership, upload/download authorization, metadata completion, size/type rules, retention, and tests before enabling those workflows.
+Create a private Cloudflare R2 bucket and configure its CORS policy for the deployed Firebase origin and local development origins. Allow `PUT` from the exact origins used by the application, allow the `Content-Type` request header, and expose no public bucket or public object URL. Add the five `R2_*` values as Supabase Edge Function secrets without committing or printing them. The application never receives credentials and returns only short-lived signed URLs.
+
+The server allows CVs up to 8 MiB as PDF or Word files, verification documents up to 10 MiB as PDF/JPEG/PNG, and logbook attachments up to 8 MiB as PDF/Word/JPEG/PNG. It checks the declared extension, MIME type, byte size, object key prefix, and R2 `HeadObject` metadata before writing a metadata row. Existing RLS metadata policies remain in force, and server-side checks enforce the same owner, host-placement, and administrator boundaries before signing downloads.
