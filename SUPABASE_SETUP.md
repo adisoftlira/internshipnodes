@@ -54,6 +54,8 @@ pnpm test:security-bundle
 
 The static tests inspect Phase 2 and Phase 3 schema/security contracts. They do not execute PostgreSQL policies or transactions. RLS integration tests require a disposable Supabase/PostgreSQL environment and seeded Auth users.
 
-## Phase 4 file workflows
+## Cloudflare R2 file workflows
 
-Uploads, downloads, profile documents, CVs, and logbook attachments return a clear `FILE_STORAGE_PHASE4` error. This phase does not configure Supabase Storage or Cloudflare R2 and does not transfer files. Phase 4 must implement private object access, signed requests, ownership checks, metadata completion, validation, and storage-specific tests before those workflows are enabled.
+Create a private R2 bucket and configure bucket CORS for `https://aditernship.web.app`, `https://aditernship.firebaseapp.com`, and the local Vite origins used for development. Allow `PUT`, allow the `Content-Type` request header, and keep public access disabled. Do not add the R2 endpoint to frontend environment variables.
+
+Add `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`, and `R2_ENDPOINT` as Supabase Edge Function secrets. The function also requires the existing Supabase secrets. Deploy `app-api` only after these values are present. The frontend receives five-minute signed URLs, while PostgreSQL stores metadata and object keys in `profile_files` and `logbook_attachments`.

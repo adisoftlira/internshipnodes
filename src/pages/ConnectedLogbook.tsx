@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { Button, Card, EmptyState, PageHeading, Tag, useToast } from '../components/ui';
 import { useAuth } from '../lib/AuthContext';
 import { callApi } from '../lib/api';
-import { supabase } from '../lib/supabase';
+import { putSignedFile } from '../lib/fileUpload';
 import { createLogbookPdf } from '../lib/studentJourney';
 
 type Placement = { id: string; studentUid: string; studentName: string; studentEmail: string; studentCourse: string; studentStudyYear: string; supervisorUid: string; supervisorName: string; supervisorEmail: string; institutionId: string; institutionName: string; institutionTown: string; institutionRegion: string; organizationId: string; hostName: string; hostTown: string; hostRegion: string; hostContactEmail: string; status: string; internshipTitle: string; startDate: string | null; endDate: string | null };
@@ -76,13 +76,12 @@ export function ConnectedLogbook() {
 
   async function uploadAttachment() {
     if (!draft.entryId) { setFormError('Save the entry as a draft before attaching a file.'); return; }
-    if (!attachmentFile || !supabase) { setFormError('Choose a file and ensure private storage is configured.'); return; }
+    if (!attachmentFile) { setFormError('Choose a file before uploading.'); return; }
     setAttachmentBusy(true); setFormError('');
     try {
-      const upload = await callApi<{ bucket: string; path: string; token: string }>('createLogbookAttachmentUpload', { entryId: draft.entryId, placementId: draft.placementId, fileName: attachmentFile.name, contentType: attachmentFile.type, size: attachmentFile.size });
-      const result = await supabase.storage.from(upload.bucket).uploadToSignedUrl(upload.path, upload.token, attachmentFile);
-      if (result.error) throw new Error('The attachment could not be uploaded.');
-      await callApi('completeLogbookAttachmentUpload', { entryId: draft.entryId, placementId: draft.placementId, path: upload.path, contentType: attachmentFile.type, size: attachmentFile.size });
+      const upload = await callApi<{ uploadUrl: string; path: string }>('createLogbookAttachmentUpload', { entryId: draft.entryId, placementId: draft.placementId, fileName: attachmentFile.name, contentType: attachmentFile.type, size: attachmentFile.size });
+      await putSignedFile(upload.uploadUrl, attachmentFile);
+      await callApi('completeLogbookAttachmentUpload', { entryId: draft.entryId, placementId: draft.placementId, path: upload.path, fileName: attachmentFile.name, contentType: attachmentFile.type, size: attachmentFile.size });
       toast('Private logbook attachment uploaded.'); setAttachmentFile(null); await load();
     } catch (cause) { setFormError(cause instanceof Error ? cause.message : 'The attachment could not be uploaded.'); }
     finally { setAttachmentBusy(false); }

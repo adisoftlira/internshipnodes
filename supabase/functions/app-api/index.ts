@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
+import { headObject, objectKey, signedDownloadUrl, signedUploadUrl, validateFileMetadata, type FileKind, type R2Config } from './r2.ts';
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Dict = Record<string, unknown>;
@@ -117,6 +118,66 @@ function env(name: string, required = true): string {
   const value = Deno.env.get(name)?.trim();
   if (!value && required) fail(503, 'SERVICE_NOT_CONFIGURED', 'Application services are not configured.');
   return value ?? '';
+}
+function r2Config(): R2Config {
+  const config = {
+    accountId: env('R2_ACCOUNT_ID'),
+    accessKeyId: env('R2_ACCESS_KEY_ID'),
+    secretAccessKey: env('R2_SECRET_ACCESS_KEY'),
+    bucketName: env('R2_BUCKET_NAME'),
+    endpoint: env('R2_ENDPOINT'),
+  };
+  try { if (new URL(config.endpoint).protocol !== 'https:') fail(503, 'SERVICE_NOT_CONFIGURED', 'Private file storage is not configured.'); }
+  catch { fail(503, 'SERVICE_NOT_CONFIGURED', 'Private file storage is not configured.'); }
+  return config;
+}
+function fileKind(value: unknown, allowed: FileKind[]): FileKind { return enumValue(value, 'File kind', allowed) as FileKind; }
+function profileFileKind(value: unknown): 'cv' | 'verificationDocument' {
+  return enumValue(value, 'File kind', ['cv', 'verificationDocument']) as 'cv' | 'verificationDocument';
+}
+function fileValidation(kind: FileKind, fileName: unknown, contentType: unknown, size: unknown): { fileName: string; contentType: string; size: number; extension: string } {
+  try { return validateFileMetadata(kind, fileName, contentType, size); }
+  catch (error) { return fail(400, 'INVALID_FILE', error instanceof Error ? error.message : 'The file is not valid.'); }
+}
+function assertR2Key(key: unknown, prefix: string, expectedExtension?: string): string {
+  const result = text(key, 'Object key', 500);
+  if (!result.startsWith(`${prefix}/`) || result.includes('..') || result.includes('\\')) fail(400, 'INVALID_INPUT', 'The object key is invalid.');
+  if (expectedExtension && !result.toLowerCase().endsWith(expectedExtension)) fail(400, 'INVALID_INPUT', 'The object key extension does not match the file type.');
+  return result;
+}
+async function verifyUploadedObject(config: R2Config, key: string, expected: { contentType: string; size: number }): Promise<void> {
+  try {
+    const object = await headObject(config, key);
+    if (Number(object.ContentLength ?? 0) !== expected.size || String(object.ContentType ?? '').toLowerCase() !== expected.contentType.toLowerCase()) fail(400, 'INVALID_FILE', 'The uploaded file metadata does not match the requested file.');
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    fail(400, 'UPLOAD_NOT_FOUND', 'The uploaded file could not be verified. Upload it again.');
+  }
+}
+async function verifiedHostAccess(ctx: Context, targetStudentId: string, placementId?: string): Promise<void> {
+  const actor = ctx.actor!;
+  activeRole(actor, 'hostSupervisor');
+  if (!actor.profile.organization_id) fail(403, 'AFFILIATION_REQUIRED', 'Your account is not linked to a host organisation.');
+  const org = await ctx.service().from('organizations').select('status').eq('id', actor.profile.organization_id).maybeSingle();
+  if (org.error) throw org.error;
+  if (org.data?.status !== 'verified') fail(403, 'AFFILIATION_REQUIRED', 'Host access requires a verified organisation.');
+  let query = ctx.service().from('placements').select('id').eq('student_id', targetStudentId).eq('supervisor_id', actor.id).eq('organization_id', actor.profile.organization_id).in('status', ['active', 'completed']).limit(1);
+  if (placementId) query = query.eq('id', placementId);
+  const { data, error } = await query.maybeSingle();
+  if (error) throw error;
+  if (!data) fail(403, 'FORBIDDEN', 'This file is outside your assigned placements.');
+}
+async function profileFileTarget(ctx: Context, uid: string, kind: 'cv' | 'verificationDocument'): Promise<Dict> {
+  const actor = ctx.actor!;
+  if (uid === actor.id) {
+    if (kind === 'cv') activeRole(actor, 'student');
+    else activeRole(actor, 'hostSupervisor', 'universityCoordinator');
+    return getProfile(ctx.service(), uid);
+  }
+  if (actor.profile.role === 'platformAdmin') { admin(actor); return getProfile(ctx.service(), uid); }
+  if (kind === 'cv') await verifiedHostAccess(ctx, uid);
+  else fail(403, 'FORBIDDEN', 'This private document is not available to your account.');
+  return getProfile(ctx.service(), uid);
 }
 function client(url: string, key: string, token?: string): SupabaseClient {
   return createClient(url, key, {
@@ -505,12 +566,22 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       if (entriesResult.error) throw entriesResult.error;
       const listingMap = new Map((listingResult.data ?? []).map((row) => [String((row as Dict).id), row as Dict]));
       const studentMap = new Map((studentResult.data ?? []).map((row) => [String((row as Dict).id), row as Dict]));
+      const entryIds = (entriesResult.data ?? []).map((row) => String((row as Dict).id));
+      const studentIds = [...new Set(placements.map((row) => String(row.student_id)))];
+      const [{ data: attachmentRows, error: attachmentError }, { data: cvRows, error: cvError }] = await Promise.all([
+        entryIds.length ? service().from('logbook_attachments').select('entry_id,original_name,content_type,size_bytes').eq('active', true).in('entry_id', entryIds).limit(2000) : Promise.resolve({ data: [], error: null }),
+        actor!.profile.role === 'hostSupervisor' && studentIds.length ? service().from('profile_files').select('profile_id,kind').eq('kind', 'cv').eq('active', true).in('profile_id', studentIds).limit(100) : Promise.resolve({ data: [], error: null }),
+      ]);
+      if (attachmentError) throw attachmentError;
+      if (cvError) throw cvError;
+      const attachmentMap = new Map((attachmentRows ?? []).map((row) => [String((row as Dict).entry_id), row as Dict]));
+      const cvStudentIds = new Set((cvRows ?? []).map((row) => String((row as Dict).profile_id)));
       const resultPlacements = placements.map((p) => {
         const listing = listingMap.get(String(p.internship_id)) ?? {};
         const student = studentMap.get(String(p.student_id)) ?? {};
-        return { id: p.id, studentUid: p.student_id, studentName: student.display_name ?? '', studentCourse: student.course ?? '', supervisorUid: p.supervisor_id, status: p.status, internshipTitle: listing.title ?? listing.role ?? '', startDate: p.start_date, endDate: p.end_date, studentCvAvailable: false };
+        return { id: p.id, studentUid: p.student_id, studentName: student.display_name ?? '', studentCourse: student.course ?? '', supervisorUid: p.supervisor_id, status: p.status, internshipTitle: listing.title ?? listing.role ?? '', startDate: p.start_date, endDate: p.end_date, studentCvAvailable: cvStudentIds.has(String(p.student_id)) };
       });
-      const resultEntries = (entriesResult.data ?? []).map((row) => { const entry = row as Dict; return { ...asDict(camel(entry)), studentUid: entry.student_id }; });
+      const resultEntries = (entriesResult.data ?? []).map((row) => { const entry = row as Dict; const attachment = attachmentMap.get(String(entry.id)); return { ...asDict(camel(entry)), studentUid: entry.student_id, attachmentName: attachment?.original_name ?? undefined, attachmentContentType: attachment?.content_type ?? undefined, attachmentSize: attachment?.size_bytes ?? undefined }; });
       let affiliation = null;
       if (actor!.profile.role === 'hostSupervisor' && actor!.profile.organization_id) {
         const org = await service().from('organizations').select('id,name,status,town,region,contact_email').eq('id', actor!.profile.organization_id).maybeSingle();
@@ -1137,13 +1208,92 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       if (!data) fail(409, 'INVALID_STATE', 'This content report has already been resolved.');
       await audit(ctx, 'content_report_reviewed', 'content_report', reportId, { status: report.status }, { status }); return { id: reportId, status };
     }
-    case 'getLogbookAttachmentDownload':
-    case 'createLogbookAttachmentUpload':
-    case 'completeLogbookAttachmentUpload':
-    case 'createProfileUpload':
-    case 'completeProfileUpload':
-    case 'createProfileDownload':
-      return fail(501, 'FILE_STORAGE_PHASE4', 'Private file upload and download are not available until Phase 4 storage is configured. No file was uploaded or authorized.');
+    case 'createProfileUpload': {
+      active();
+      const kind = profileFileKind(payload.kind);
+      if (kind === 'cv') activeRole(actor!, 'student');
+      else activeRole(actor!, 'hostSupervisor', 'universityCoordinator');
+      const file = fileValidation(kind, payload.fileName, payload.contentType, payload.size);
+      const key = objectKey('profiles', actor!.id, crypto.randomUUID(), file.extension);
+      const uploadUrl = await signedUploadUrl(r2Config(), key, file.contentType);
+      return { uploadUrl, path: key, contentType: file.contentType, size: file.size, expiresIn: 300 };
+    }
+    case 'completeProfileUpload': {
+      active();
+      const kind = profileFileKind(payload.kind);
+      if (kind === 'cv') activeRole(actor!, 'student');
+      else activeRole(actor!, 'hostSupervisor', 'universityCoordinator');
+      const file = fileValidation(kind, payload.fileName, payload.contentType, payload.size);
+      const key = assertR2Key(payload.path, `profiles/${actor!.id}`, file.extension);
+      const config = r2Config();
+      await verifyUploadedObject(config, key, file);
+      const profileId = actor!.id;
+      const { error: deactivateError } = await service().from('profile_files').update({ active: false }).eq('profile_id', profileId).eq('kind', kind).eq('active', true);
+      if (deactivateError) throw deactivateError;
+      const { data, error } = await service().from('profile_files').insert({ profile_id: profileId, kind, object_key: key, original_name: file.fileName, content_type: file.contentType, size_bytes: file.size, active: true }).select('id').single();
+      if (error) throw error;
+      await audit(ctx, 'profile_file_uploaded', 'profile_file', String(data.id), null, { kind, size: file.size });
+      return { id: data.id, kind, fileName: file.fileName };
+    }
+    case 'createProfileDownload': {
+      active();
+      const uid = uuid(payload.uid ?? actor!.id, 'User ID');
+      const kind = profileFileKind(payload.kind);
+      await profileFileTarget(ctx, uid, kind);
+      const { data, error } = await service().from('profile_files').select('object_key,content_type,original_name,size_bytes').eq('profile_id', uid).eq('kind', kind).eq('active', true).maybeSingle();
+      if (error) throw error;
+      if (!data) return fail(404, 'NOT_FOUND', 'The requested private document is not available.');
+      const url = await signedDownloadUrl(r2Config(), String(data.object_key), String(data.content_type));
+      return { url, fileName: data.original_name, contentType: data.content_type, size: data.size_bytes, expiresIn: 300 };
+    }
+    case 'createLogbookAttachmentUpload': {
+      active('student');
+      const entryId = uuid(payload.entryId, 'Entry ID');
+      const placementId = uuid(payload.placementId, 'Placement ID');
+      const entry = await getById(service(), 'logbook_entries', entryId, 'id,placement_id,student_id,status');
+      if (entry.student_id !== actor!.id || entry.placement_id !== placementId) fail(403, 'FORBIDDEN', 'This logbook entry is outside your account.');
+      if (!['draft', 'returned'].includes(String(entry.status))) fail(409, 'INVALID_STATE', 'Attachments can be added only to draft or returned entries.');
+      const file = fileValidation('logbookAttachment', payload.fileName, payload.contentType, payload.size);
+      const key = objectKey('logbook', actor!.id, entryId, file.extension);
+      const uploadUrl = await signedUploadUrl(r2Config(), key, file.contentType);
+      return { uploadUrl, path: key, contentType: file.contentType, size: file.size, expiresIn: 300 };
+    }
+    case 'completeLogbookAttachmentUpload': {
+      active('student');
+      const entryId = uuid(payload.entryId, 'Entry ID');
+      const placementId = uuid(payload.placementId, 'Placement ID');
+      const entry = await getById(service(), 'logbook_entries', entryId, 'id,placement_id,student_id,status');
+      if (entry.student_id !== actor!.id || entry.placement_id !== placementId) fail(403, 'FORBIDDEN', 'This logbook entry is outside your account.');
+      if (!['draft', 'returned'].includes(String(entry.status))) fail(409, 'INVALID_STATE', 'Attachments can be added only to draft or returned entries.');
+      const file = fileValidation('logbookAttachment', payload.fileName, payload.contentType, payload.size);
+      const key = assertR2Key(payload.path, `logbook/${actor!.id}/${entryId}`, file.extension);
+      const config = r2Config();
+      await verifyUploadedObject(config, key, file);
+      const { error: deactivateError } = await service().from('logbook_attachments').update({ active: false }).eq('entry_id', entryId).eq('active', true);
+      if (deactivateError) throw deactivateError;
+      const { data, error } = await service().from('logbook_attachments').insert({ entry_id: entryId, object_key: key, original_name: file.fileName, content_type: file.contentType, size_bytes: file.size, active: true }).select('id').single();
+      if (error) throw error;
+      await audit(ctx, 'logbook_attachment_uploaded', 'logbook_attachment', String(data.id), null, { entryId, size: file.size });
+      return { id: data.id, fileName: file.fileName };
+    }
+    case 'getLogbookAttachmentDownload': {
+      active();
+      const entryId = uuid(payload.entryId, 'Entry ID');
+      const entry = await getById(service(), 'logbook_entries', entryId, 'id,placement_id,student_id');
+      if (actor!.profile.role === 'student') {
+        if (entry.student_id !== actor!.id) fail(403, 'FORBIDDEN', 'This attachment is outside your account.');
+      } else if (actor!.profile.role === 'hostSupervisor') {
+        const placement = await getById(service(), 'placements', String(entry.placement_id), 'id,student_id,supervisor_id,organization_id,status');
+        if (placement.supervisor_id !== actor!.id) fail(403, 'FORBIDDEN', 'This attachment is outside your assigned placements.');
+        await verifiedHostAccess(ctx, String(placement.student_id), String(placement.id));
+      } else if (actor!.profile.role !== 'platformAdmin') fail(403, 'FORBIDDEN', 'This private attachment is not available to your account.');
+      else admin(actor!);
+      const { data, error } = await service().from('logbook_attachments').select('object_key,content_type,original_name,size_bytes').eq('entry_id', entryId).eq('active', true).maybeSingle();
+      if (error) throw error;
+      if (!data) return fail(404, 'NOT_FOUND', 'The requested private attachment is not available.');
+      const url = await signedDownloadUrl(r2Config(), String(data.object_key), String(data.content_type));
+      return { url, fileName: data.original_name, contentType: data.content_type, size: data.size_bytes, expiresIn: 300 };
+    }
     default: fail(404, 'UNKNOWN_ACTION', 'This application operation is not supported.');
   }
 }
