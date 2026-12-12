@@ -1,3 +1,4 @@
+import { AuthLink } from '../components/AuthLink';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Card, EmptyState, PageHeading, Tag, useToast } from '../components/ui';
@@ -120,7 +121,7 @@ export function ConnectedLogbook() {
     window.setTimeout(() => window.print(), 100);
   }
 
-  if (!user) return <Card className="notice-card"><PageHeading eyebrow="Digital logbook" title="Sign in to use your logbook" description="Your logbook is private to your account. Sign in to view entries and supervisor review records." /><Link className="button button--primary" to="/login">Sign in</Link></Card>;
+  if (!user) return <Card className="notice-card"><PageHeading eyebrow="Digital logbook" title="Sign in to use your logbook" description="Your logbook is private to your account. Sign in to view entries and supervisor review records." /><AuthLink className="button button--primary" to="/login">Sign in</AuthLink></Card>;
   if (!profile || profile.status !== 'active') return <Card role="status"><p>Your logbook is unavailable until your account is active.</p></Card>;
   if (!['student', 'hostSupervisor', 'universityCoordinator'].includes(profile.role)) return <Card><EmptyState title="No logbook workspace for this role">Use the admin dashboard to review records assigned for administrative follow-up. Administrators cannot sign on behalf of host supervisors.</EmptyState></Card>;
 

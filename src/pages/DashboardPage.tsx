@@ -1,3 +1,4 @@
+import { AuthLink } from '../components/AuthLink';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Card, EmptyState, MetricCard, PageHeading, Tag, useToast } from '../components/ui';
@@ -111,7 +112,7 @@ export function DashboardPage() {
     <Card className="notice-card"><div className="cluster cluster--between"><div><p className="strong">Example dashboard</p><p className="muted small">These figures are examples. Choosing a role only changes the view; it does not sign you in as another person or change your access.</p></div><Tag tone="warning">Example view</Tag></div></Card>
     <section className="section"><div className="section-heading"><div><h2>{selectedView.label} overview</h2><p className="muted small">{stats.intro}</p></div><Tag>Example figures</Tag></div><div className="grid">{stats.metrics.map((metric) => <MetricCard key={metric.label} label={metric.label} value={metric.value} note={metric.note} />)}</div></section>
   </>;
-  if (!user) return <Card className="notice-card"><PageHeading eyebrow="Account dashboard" title="Sign in to see your progress" description="Your applications and placement records are private to your account." /><Link className="button button--primary" to="/login">Sign in</Link></Card>;
+  if (!user) return <Card className="notice-card"><PageHeading eyebrow="Account dashboard" title="Sign in to see your progress" description="Your applications and placement records are private to your account." /><AuthLink className="button button--primary" to="/login">Sign in</AuthLink></Card>;
   if (!profile || profile.status !== 'active') {
     const statusCopy = profile?.status === 'pending' ? 'Your registration is awaiting administrator review. You can return here after approval.' : profile?.status === 'rejected' ? 'Your registration was not approved. Contact the platform team if you need to provide more information.' : profile?.status === 'suspended' ? 'This account is suspended. Contact the platform team for assistance.' : 'Account features are unavailable until your profile is active.';
     return <Card className="notice-card" role="status"><Tag tone="warning">{profile?.status ? profile.status : 'Account unavailable'}</Tag><p className="mt-10">{loading ? 'Loading your account…' : statusCopy}</p><p className="muted small muted small mt-8">You can sign out or contact a platform administrator if this status looks incorrect.</p></Card>;

@@ -1,3 +1,4 @@
+import { AuthLink } from '../components/AuthLink';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Card, EmptyState, PageHeading, Tag, useToast } from '../components/ui';
@@ -184,7 +185,7 @@ export function CoordinatorDashboardPage() {
   }
 
   if (authLoading) return <Card role="status"><p>Loading your account…</p></Card>;
-  if (!user) return <Card className="notice-card"><PageHeading eyebrow="University coordination" title="Sign in to open your workspace" description="Coordinator records are limited to the institution linked to your account." /><Link className="button button--primary" to="/login">Sign in</Link></Card>;
+  if (!user) return <Card className="notice-card"><PageHeading eyebrow="University coordination" title="Sign in to open your workspace" description="Coordinator records are limited to the institution linked to your account." /><AuthLink className="button button--primary" to="/login">Sign in</AuthLink></Card>;
   if (!profile || profile.status !== 'active') return <Card role="status"><p>Your coordinator workspace is unavailable until your account is active.</p></Card>;
   if (!canOpenCoordinatorDashboard(Boolean(user), profile)) return <Card className="notice-card"><PageHeading eyebrow="University coordination" title="Coordinator access required" description="This workspace is available to active university-coordinator accounts linked to a verified institution." /><Link className="button button--secondary" to="/dashboard">Open your dashboard</Link></Card>;
 

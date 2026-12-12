@@ -1,5 +1,5 @@
+import { AuthLink } from '../components/AuthLink';
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { Button, Card, EmptyState, PageHeading, ProgressBar, Tag, useToast } from '../components/ui';
 import { starterSkills, type Skill } from '../data/content';
 import { useLocalStorage } from '../lib/storage';
@@ -65,7 +65,7 @@ export function SkillsPage() {
   }
 
   if (supabaseConfigured) {
-    if (!user) return <Card className="notice-card"><PageHeading eyebrow="Skills portfolio" title="Sign in to track your skills" description="Your practice estimates and supervisor endorsements are private to your account." /><Link className="button button--primary" to="/login">Sign in</Link></Card>;
+    if (!user) return <Card className="notice-card"><PageHeading eyebrow="Skills portfolio" title="Sign in to track your skills" description="Your practice estimates and supervisor endorsements are private to your account." /><AuthLink className="button button--primary" to="/login">Sign in</AuthLink></Card>;
     if (!profile || profile.status !== 'active' || profile.role !== 'student') return <Card role="status"><PageHeading eyebrow="Skills portfolio" title="Student account required" description="The skills practice portfolio is available to active student accounts." /></Card>;
     return <>
       <PageHeading eyebrow="Practice · reflect · grow" title="Skills portfolio" description="Track your own practical learning and view endorsements from an assigned host supervisor." />

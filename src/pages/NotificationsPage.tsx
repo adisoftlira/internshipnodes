@@ -1,3 +1,4 @@
+import { AuthLink } from '../components/AuthLink';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Card, EmptyState, PageHeading, Tag, useToast } from '../components/ui';
@@ -46,7 +47,7 @@ export function NotificationsPage() {
     } finally { setBusyId(''); }
   }
 
-  if (!user) return <Card className="notice-card"><PageHeading eyebrow="Updates" title="Sign in to view notifications" description="Account updates and reminders are private to your role and account." /><Link className="button button--primary" to="/login">Sign in</Link></Card>;
+  if (!user) return <Card className="notice-card"><PageHeading eyebrow="Updates" title="Sign in to view notifications" description="Account updates and reminders are private to your role and account." /><AuthLink className="button button--primary" to="/login">Sign in</AuthLink></Card>;
   if (!profile || profile.status !== 'active') return <Card role="status"><p>Notifications are available after your account is active.</p></Card>;
 
   return <>

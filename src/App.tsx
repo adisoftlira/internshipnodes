@@ -27,6 +27,7 @@ import { AboutPage, ContactPage } from './pages/AboutContactPages';
 import { AssessmentsPage, DeadlineCalendarPage, InsightsPage, InstitutionsPage, PlacementDetailPage, StudentDirectoryPage } from './pages/PlacementExtensions';
 
 type RouteState = { backgroundLocation?: Location; from?: string } | null;
+const fallbackBackgroundLocation: Location = { pathname: '/', search: '', hash: '', state: null, key: 'default' };
 
 function AuthModal({ children, backgroundLocation }: { children: ReactNode; backgroundLocation?: Location }) {
   const navigate = useNavigate();
@@ -56,7 +57,11 @@ function AppRoutes() {
   const historyState = typeof window !== 'undefined' ? window.history.state?.usr as RouteState : null;
   const backgroundLocation = routeState?.backgroundLocation || historyState?.backgroundLocation;
   const modalRequested = new URLSearchParams(location.search).get('modal') === '1';
-  const routeLocation = backgroundLocation || location;
+  const isAuthRoute = location.pathname === '/login' || location.pathname === '/signup';
+  const routeLocation = backgroundLocation || (isAuthRoute ? fallbackBackgroundLocation : location);
+  const modalUrl = new URLSearchParams(location.search);
+  modalUrl.set('modal', '1');
+  const authModalPath = `${location.pathname}?${modalUrl.toString()}`;
 
   return (
     <>
@@ -71,12 +76,12 @@ function AppRoutes() {
               <Route path="/institutions" element={<InstitutionsPage />} />
               <Route path="/students" element={<StudentDirectoryPage />} />
               <Route path="/insights" element={<InsightsPage />} />
-              <Route path="/login" element={<LoginPage />} />
-              <Route path="/signup" element={<SignupPage />} />
+              <Route path="/login" element={<Navigate to={authModalPath} replace />} />
+              <Route path="/signup" element={<Navigate to={authModalPath} replace />} />
               <Route path="/terms" element={<TermsPage />} />
               <Route path="/privacy" element={<PrivacyPage />} />
               <Route path="/auth/callback" element={<EmailConfirmationPage />} />
-              <Route path="/admin/login" element={<Navigate to="/login" replace />} />
+              <Route path="/admin/login" element={<Navigate to="/login?modal=1" replace />} />
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/profile" element={<ProfilePage />} />
               <Route path="/notifications" element={<NotificationsPage />} />
@@ -94,6 +99,7 @@ function AppRoutes() {
               <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </AppShell>
+      {isAuthRoute && !modalRequested && <Navigate to={authModalPath} replace />}
       {modalRequested && location.pathname === '/login' && <AuthModal key={`${location.pathname}${location.search}`} backgroundLocation={backgroundLocation}><LoginPage /></AuthModal>}
       {modalRequested && location.pathname === '/signup' && <AuthModal key={`${location.pathname}${location.search}`} backgroundLocation={backgroundLocation}><SignupPage /></AuthModal>}
     </>

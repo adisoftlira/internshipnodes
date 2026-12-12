@@ -1,3 +1,4 @@
+import { AuthLink } from '../components/AuthLink';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Card, EmptyState, PageHeading, Tag, useToast } from '../components/ui';
@@ -110,7 +111,7 @@ export function OrganizationDashboardPage() {
   const currentLoading = Boolean(scopeKey) && !currentError && (loading || !hasWorkspaceForScope);
 
   if (authLoading) return <Card role="status"><p>Loading your account…</p></Card>;
-  if (!user) return <Card className="notice-card"><PageHeading eyebrow="Host organisation" title="Sign in to open your workspace" description="Host-supervisor access is provided to individual accounts linked by an administrator to an organisation." /><Link className="button button--primary" to="/login">Sign in</Link></Card>;
+  if (!user) return <Card className="notice-card"><PageHeading eyebrow="Host organisation" title="Sign in to open your workspace" description="Host-supervisor access is provided to individual accounts linked by an administrator to an organisation." /><AuthLink className="button button--primary" to="/login">Sign in</AuthLink></Card>;
   if (!profile || profile.status !== 'active') return <Card role="status"><p>Your host workspace is unavailable until your account is active.</p></Card>;
   if (profile.role !== 'hostSupervisor') return <Card className="notice-card"><PageHeading eyebrow="Host organisation" title="Host-supervisor access required" description="This workspace is available to active host-supervisor accounts linked to an organisation." /><Link className="button button--secondary" to="/dashboard">Open your dashboard</Link></Card>;
   if (!profile.organizationId) return <Card className="notice-card"><PageHeading eyebrow="Host organisation" title="Organisation link required" description="A platform administrator must link your account to an organisation before this workspace is available." /></Card>;

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 import { Card, PageHeading, Tag } from '../components/ui';
 import { callApi } from '../lib/api';
 import { useAuth } from '../lib/AuthContext';
@@ -15,6 +15,7 @@ type FormValues = Record<string, string>;
 
 export function ProfilePage() {
   const { profile, loading, refreshProfile } = useAuth();
+  const location = useLocation();
   const [values, setValues] = useState<FormValues>({});
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
@@ -26,7 +27,7 @@ export function ProfilePage() {
   }, [profile]);
 
   if (loading) return <Card><p className="form-hint">Loading your profile…</p></Card>;
-  if (!profile) return <Navigate to="/login" replace />;
+  if (!profile) return <Navigate to="/login?modal=1" replace state={{ backgroundLocation: location, from: `${location.pathname}${location.search}${location.hash}` }} />;
   if (profile.role === 'platformAdmin') return <Navigate to="/admin" replace />;
 
   const set = (key: string, value: string) => setValues((current) => ({ ...current, [key]: value }));

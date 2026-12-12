@@ -793,7 +793,7 @@ td { padding:14px 12px; border-bottom:1px solid var(--line); }
 @media (max-width:900px) { .impact-band { grid-template-columns:1fr; } .impact-band__intro { max-width:none; } }
 @media (max-width:560px) { .impact-band { padding:22px 18px; } .impact-band__grid { grid-template-columns:1fr 1fr; } .impact-band__grid > div { min-height:88px; } }
 
-/* Floating authentication routes. Direct /login and /signup visits keep their full-page layout. */
+/* Floating authentication routes. /login and /signup are compatibility URLs for this modal. */
 .auth-modal { position:fixed; inset:0; z-index:1000; display:grid; place-items:center; padding:28px; background:rgb(8 24 17 / 68%); animation:auth-modal-in .2s ease both; }
 .auth-modal__panel { position:relative; width:min(1120px,100%); max-height:min(900px,calc(100vh - 56px)); overflow:auto; border:1px solid rgb(255 255 255 / 18%); border-radius:24px; background:var(--paper); box-shadow:0 28px 90px rgb(0 0 0 / 38%); isolation:isolate; }
 .auth-modal__panel .reference-auth-page { min-height:0; margin:0 !important; }
