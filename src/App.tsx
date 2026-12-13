@@ -23,6 +23,7 @@ import { PrivacyPage, TermsPage } from './pages/PolicyPages';
 import { ProfilePage } from './pages/ProfilePage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { CoordinatorDashboardPage } from './pages/CoordinatorDashboardPage';
+import { UniversitySupervisionPage } from './pages/UniversitySupervisionPage';
 import { AboutPage, ContactPage } from './pages/AboutContactPages';
 import { AssessmentsPage, DeadlineCalendarPage, InsightsPage, InstitutionsPage, PlacementDetailPage, StudentDirectoryPage } from './pages/PlacementExtensions';
 
@@ -91,6 +92,7 @@ function AppRoutes() {
               <Route path="/notifications" element={<NotificationsPage />} />
               <Route path="/organization" element={<OrganizationDashboardPage />} />
               <Route path="/coordinator" element={<CoordinatorDashboardPage />} />
+              <Route path="/supervision" element={<UniversitySupervisionPage />} />
               <Route path="/assessments" element={<AssessmentsPage />} />
               <Route path="/logbook" element={<LogbookPage />} />
               <Route path="/skills" element={<SkillsPage />} />
