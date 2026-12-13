@@ -15,11 +15,12 @@ export function usePublishedSiteSettings(): PublishedSiteState {
       return;
     }
     let active = true;
+    const controller = new AbortController();
     setState((current) => ({ ...current, loading: true, error: '' }));
-    callApi<{ settings: unknown | null }>('getPublicSiteSettings')
+    callApi<{ settings: unknown | null }>('getPublicSiteSettings', {}, undefined, { signal: controller.signal })
       .then((result) => { if (active) setState({ settings: mergeSiteSettings(result.settings), loading: false, error: '', isPrototype: false }); })
       .catch((cause: unknown) => { if (active) setState({ settings: defaultSiteSettings, loading: false, error: cause instanceof Error ? cause.message : 'Site settings could not be loaded.', isPrototype: false }); });
-    return () => { active = false; };
+    return () => { active = false; controller.abort(); };
   }, []);
   return state;
 }
@@ -32,11 +33,12 @@ export function usePublishedInstitutions(): InstitutionsState {
       return;
     }
     let active = true;
+    const controller = new AbortController();
     setState((current) => ({ ...current, loading: true, error: '' }));
-    callApi<{ records: PublicInstitution[] }>('getPublicInstitutions')
+    callApi<{ records: PublicInstitution[] }>('getPublicInstitutions', {}, undefined, { signal: controller.signal })
       .then((result) => { if (active) setState({ records: result.records, loading: false, error: '', isPrototype: false }); })
       .catch((cause: unknown) => { if (active) setState({ records: [], loading: false, error: cause instanceof Error ? cause.message : 'Verified institutions could not be loaded.', isPrototype: false }); });
-    return () => { active = false; };
+    return () => { active = false; controller.abort(); };
   }, []);
   return state;
 }

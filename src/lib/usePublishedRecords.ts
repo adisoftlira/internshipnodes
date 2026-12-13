@@ -27,16 +27,17 @@ export function usePublishedRecords<T>(collectionName: string, prototypeRecords:
       return;
     }
     let active = true;
+    const controller = new AbortController();
     setState((current) => ({ ...current, loading: true, error: '' }));
     const action = collectionName === 'internships' ? 'getPublicInternshipListings' : 'getPublicContent';
-    callApi<{ records: T[] }>(action, collectionName === 'internships' ? {} : { collection: collectionName })
+    callApi<{ records: T[] }>(action, collectionName === 'internships' ? {} : { collection: collectionName }, undefined, { signal: controller.signal })
       .then(({ records }) => {
         if (active) setState({ records, loading: false, error: '', isPrototype: false, reload });
       })
       .catch((cause: unknown) => {
         if (active) setState({ records: [], loading: false, error: cause instanceof Error ? cause.message : 'Content could not be loaded.', isPrototype: false, reload });
       });
-    return () => { active = false; };
+    return () => { active = false; controller.abort(); };
   }, [collectionName, prototypeRecords, reloadToken]);
 
   return state;

@@ -85,9 +85,10 @@ export function useSitePage(key: SitePageKey) {
       return;
     }
     let active = true;
+    const controller = new AbortController();
     setLoading(true);
     setError('');
-    callApi<{ page: Partial<SitePage> | null }>('getPublicSitePage', { key })
+    callApi<{ page: Partial<SitePage> | null }>('getPublicSitePage', { key }, undefined, { signal: controller.signal })
       .then(({ page: published }) => {
         if (active && published) setPage({ ...sitePageDefaults[key], ...published });
         else if (active) setPage(sitePageDefaults[key]);
@@ -99,7 +100,7 @@ export function useSitePage(key: SitePageKey) {
         }
       })
       .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
+    return () => { active = false; controller.abort(); };
   }, [key]);
   return { page, loading, error };
 }
