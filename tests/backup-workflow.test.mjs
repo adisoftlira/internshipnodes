@@ -48,6 +48,7 @@ test('encrypted backup is downloaded, checksum-verified, decrypted, and fully re
   assert.match(script, /restore_test=passed/);
   assert.match(script, new RegExp(marker));
   assert.doesNotMatch(script, /\bDROP\s+SCHEMA\b|\bTRUNCATE\b/i, 'restore must not destructively clear a shared target');
+  assert.match(script, /pg_publication[\s\S]*supabase_realtime[\s\S]*CREATE PUBLICATION supabase_realtime/, 'restore target must provide the provider-managed realtime publication expected by the schema dump');
 });
 
 test('production DDL gate requires successful main-branch recovery evidence with the new exact marker', () => {
