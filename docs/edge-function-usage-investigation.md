@@ -96,6 +96,6 @@ If the release causes stale public data, unexpected retry volume, or client erro
 ## Branch and pull request
 
 - Branch: `feature/reduce-edge-function-usage`
-- Commit: recorded after final validation
-- Pull request: recorded after push
+- Commit: `0e0f229` (`Reduce duplicate Edge Function requests`)
+- Pull request: [#26](https://github.com/adisoftlira/internshipnodes/pull/26)
 - Merge status: not merged
