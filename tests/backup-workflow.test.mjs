@@ -6,8 +6,13 @@ const root = new URL('../', import.meta.url);
 const script = await readFile(new URL('scripts/backup-production-to-r2.sh', root), 'utf8');
 const backupWorkflow = await readFile(new URL('.github/workflows/backup-production-to-r2.yml', root), 'utf8');
 const migrationWorkflow = await readFile(new URL('.github/workflows/apply-supabase-migrations.yml', root), 'utf8');
+const supabaseConfig = await readFile(new URL('supabase/config.toml', root), 'utf8');
 
 const marker = 'backup_validation=download_checksum_decrypt_supabase_cli_dump_psql_restore_passed';
+
+test('Supabase CLI dump major version matches production PostgreSQL 17', () => {
+  assert.match(supabaseConfig, /^\[db\][\s\S]*?^major_version\s*=\s*17\s*$/m);
+});
 
 test('backup workflow installs the Supabase CLI and validates the non-production restore target', () => {
   assert.match(backupWorkflow, /supabase\/setup-cli@v1/, 'backup job must install Supabase CLI');
