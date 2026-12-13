@@ -25,6 +25,7 @@ jobs:
           test -f supabase/migrations/20261209040000_phase2_7_initial_application_schema.sql
           test -f supabase/migrations/20261209130000_reconciled_phase3_api_security.sql
           test -f supabase/migrations/20261213080000_phase1_core_digital_logbook.sql
+          test -f supabase/migrations/20261214090000_phase3_institution_configuration_analytics.sql
 
           # The target already records these three earlier migrations. Keep local
           # placeholders so db push can reconcile history without replaying them.
@@ -36,6 +37,7 @@ jobs:
           cp supabase/migrations/20261209040000_phase2_7_initial_application_schema.sql /tmp/release-migrations/
           cp supabase/migrations/20261209130000_reconciled_phase3_api_security.sql /tmp/release-migrations/
           cp supabase/migrations/20261213080000_phase1_core_digital_logbook.sql /tmp/release-migrations/
+          cp supabase/migrations/20261214090000_phase3_institution_configuration_analytics.sql /tmp/release-migrations/
 
           mv supabase/migrations /tmp/repository-migrations
           mv /tmp/release-migrations supabase/migrations
