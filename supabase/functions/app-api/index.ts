@@ -1074,7 +1074,627 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const normalizedFilters = { status, course, overdue: overdueFilter, from, to };
       return { institution: camel(institution), placements: filtered, nextCursor: placementRows.length === pageSize ? String(offset + pageSize) : null, hasMore: placementRows.length === pageSize, scanned: placementRows.length, filters: normalizedFilters, limits: { pageSize, placementPageSize: pageSize, placementScanSize: pageSize, logbookSummaryEntries: 104, skillsSummary: 10, endorsementsPerSkill: 10 } };
     }
-    case 'getMyCoordinatorVisits': {
+    case 'getMySupervisionWorkspace': {
+			active('universityCoordinator', 'hostSupervisor', 'student');
+			const role = String(actor!.profile.role);
+			let placementQuery = service()
+				.from('placements')
+				.select(
+					'id,student_id,institution_id,organization_id,supervisor_id,status,start_date,end_date,internship_id',
+				)
+				.in('status', ['active', 'completed'])
+				.limit(500);
+			if (role === 'universityCoordinator') {
+				const institutionId = String(actor!.profile.institution_id ?? '');
+				const institution = await service()
+					.from('institutions')
+					.select('id,name,status')
+					.eq('id', institutionId)
+					.maybeSingle();
+				if (institution.error) throw institution.error;
+				if (!institution.data || institution.data.status !== 'verified')
+					fail(
+						403,
+						'AFFILIATION_REQUIRED',
+						'Coordinator access requires a verified institution.',
+					);
+				placementQuery = placementQuery.eq('institution_id', institutionId);
+			} else if (role === 'hostSupervisor') {
+				const org = await service()
+					.from('organizations')
+					.select('status')
+					.eq('id', actor!.profile.organization_id)
+					.maybeSingle();
+				if (org.error) throw org.error;
+				if (org.data?.status !== 'verified')
+					fail(
+						403,
+						'AFFILIATION_REQUIRED',
+						'Supervisor access requires a verified organisation.',
+					);
+				placementQuery = placementQuery
+					.eq('supervisor_id', actor!.id)
+					.eq('organization_id', actor!.profile.organization_id);
+			} else placementQuery = placementQuery.eq('student_id', actor!.id);
+			const { data: placements, error: placementError } =
+				await placementQuery.order('assigned_at', { ascending: false });
+			if (placementError) throw placementError;
+			const rows = (placements ?? []) as Dict[];
+			const placementIds = rows.map((row) => String(row.id));
+			if (!placementIds.length)
+				return {
+					placements: [],
+					visits: [],
+					competencies: [],
+					assessments: [],
+					metrics: {
+						overdueVisits: 0,
+						competencyGaps: 0,
+						pendingAssessments: 0,
+						missingHours: 0,
+					},
+				};
+			const [visits, mappings, assessments] = await Promise.all([
+				service()
+					.from('coordinator_visits')
+					.select('*')
+					.in('placement_id', placementIds)
+					.order('visit_at', { ascending: false })
+					.limit(1000),
+				service()
+					.from('placement_competencies')
+					.select('*,competencies(*,competency_frameworks(*))')
+					.in('placement_id', placementIds)
+					.limit(2000),
+				service()
+					.from('placement_assessments')
+					.select('*,assessment_rubrics(name,assessment_period)')
+					.in('placement_id', placementIds)
+					.order('created_at', { ascending: false })
+					.limit(1000),
+			]);
+			if (visits.error) throw visits.error;
+			if (mappings.error) throw mappings.error;
+			if (assessments.error) throw assessments.error;
+			const studentIds = [
+				...new Set(rows.map((row) => String(row.student_id))),
+			];
+			const [
+				{ data: students, error: studentsError },
+				{ data: listings, error: listingsError },
+			] = await Promise.all([
+				service()
+					.from('profiles')
+					.select('id,display_name,course')
+					.in('id', studentIds),
+				service()
+					.from('internship_listings')
+					.select('id,title,role')
+					.in('id', [...new Set(rows.map((row) => String(row.internship_id)))]),
+			]);
+			if (studentsError) throw studentsError;
+			if (listingsError) throw listingsError;
+			const studentMap = new Map(
+				(students ?? []).map((row) => [String((row as Dict).id), row as Dict]),
+			);
+			const listingMap = new Map(
+				(listings ?? []).map((row) => [String((row as Dict).id), row as Dict]),
+			);
+			const mapped = rows.map((row) => ({
+				...asDict(camel(row)),
+				studentName: studentMap.get(String(row.student_id))?.display_name ?? '',
+				course: studentMap.get(String(row.student_id))?.course ?? '',
+				internshipTitle:
+					listingMap.get(String(row.internship_id))?.title ??
+					listingMap.get(String(row.internship_id))?.role ??
+					'',
+			}));
+			const competencyRows = (mappings.data ?? []) as Dict[];
+			const gapCount = competencyRows.filter((row) =>
+				['not_started', 'needs_support'].includes(String(row.status)),
+			).length;
+			const now = Date.now();
+			const overdueVisits = (visits.data ?? []).filter(
+				(row) =>
+					row.status === 'planned' &&
+					row.visit_at &&
+					Date.parse(String(row.visit_at)) < now,
+			).length;
+			return {
+				placements: mapped,
+				visits: (visits.data ?? []).map(camel),
+				competencies: competencyRows.map(camel),
+				assessments: (assessments.data ?? []).map(camel),
+				metrics: {
+					overdueVisits,
+					competencyGaps: gapCount,
+					pendingAssessments: (assessments.data ?? []).filter((row) =>
+						['draft', 'submitted'].includes(String(row.status)),
+					).length,
+					missingHours: 0,
+				},
+			};
+		}
+		case 'saveSupervisionConfiguration': {
+			active('universityCoordinator');
+			const institutionId = String(actor!.profile.institution_id ?? '');
+			const institution = await service()
+				.from('institutions')
+				.select('status')
+				.eq('id', institutionId)
+				.maybeSingle();
+			if (institution.error) throw institution.error;
+			if (institution.data?.status !== 'verified')
+				fail(
+					403,
+					'AFFILIATION_REQUIRED',
+					'Coordinator access requires a verified institution.',
+				);
+			const values = {
+				institution_id: institutionId,
+				programme_key:
+					text(payload.programmeKey, 'Programme key', 180, false) || null,
+				frequency_days: integer(
+					payload.frequencyDays ?? 30,
+					'Supervision frequency',
+					1,
+					365,
+				),
+				required_reports: Array.isArray(payload.requiredReports)
+					? (payload.requiredReports as unknown[]).map((item) =>
+							enumValue(item, 'Required report', [
+								'daily',
+								'weekly',
+								'visit',
+								'assessment',
+							]),
+						)
+					: ['daily', 'weekly', 'visit'],
+				approval_workflow: enumValue(
+					payload.approvalWorkflow ?? 'hostAndCoordinator',
+					'Approval workflow',
+					['hostSupervisor', 'hostAndCoordinator'],
+				),
+				reporting_requirements: object(
+					payload.reportingRequirements ?? {},
+					'Reporting requirements',
+				),
+				active: true,
+				created_by: actor!.id,
+			};
+			const existingConfiguration = await service()
+				.from('supervision_configurations')
+				.select('id')
+				.eq('institution_id', institutionId)
+				.eq('active', true)
+				.eq('programme_key', values.programme_key ?? '')
+				.maybeSingle();
+			if (existingConfiguration.error) throw existingConfiguration.error;
+			const result = existingConfiguration.data
+				? await service()
+						.from('supervision_configurations')
+						.update(values)
+						.eq('id', existingConfiguration.data.id)
+						.select('*')
+						.single()
+				: await service()
+						.from('supervision_configurations')
+						.insert(values)
+						.select('*')
+						.single();
+			if (result.error) throw result.error;
+			await audit(
+				ctx,
+				'supervision_configuration_saved',
+				'supervision_configuration',
+				String(result.data.id),
+				null,
+				result.data,
+			);
+			return { record: camel(result.data) };
+		}
+		case 'saveCompetencyFramework': {
+			active('universityCoordinator');
+			const institutionId = String(actor!.profile.institution_id ?? '');
+			const institution = await service()
+				.from('institutions')
+				.select('status')
+				.eq('id', institutionId)
+				.maybeSingle();
+			if (institution.error) throw institution.error;
+			if (institution.data?.status !== 'verified')
+				fail(
+					403,
+					'AFFILIATION_REQUIRED',
+					'Coordinator access requires a verified institution.',
+				);
+			const name = text(payload.name, 'Framework name', 180);
+			const description =
+				text(payload.description, 'Framework description', 5000, false) || null;
+			const { data: framework, error } = await service()
+				.from('competency_frameworks')
+				.insert({
+					institution_id: institutionId,
+					programme_key:
+						text(payload.programmeKey, 'Programme key', 180, false) || null,
+					name,
+					description,
+					created_by: actor!.id,
+				})
+				.select('*')
+				.single();
+			if (error) throw error;
+			const items = Array.isArray(payload.competencies)
+				? (payload.competencies as unknown[])
+				: [];
+			if (items.length > 100)
+				fail(
+					400,
+					'INVALID_INPUT',
+					'A framework may contain at most 100 competencies.',
+				);
+			const records = items.map((item, index) => {
+				const value = object(item, 'Competency');
+				return {
+					framework_id: framework.id,
+					code: text(value.code ?? `C${index + 1}`, 'Competency code', 40),
+					name: text(value.name, 'Competency name', 180),
+					assessment_criteria: text(
+						value.assessmentCriteria,
+						'Assessment criteria',
+						5000,
+					),
+					expected_proficiency: text(
+						value.expectedProficiency ?? 'Developing',
+						'Expected proficiency',
+						80,
+					),
+					sort_order: index,
+				};
+			});
+			if (records.length) {
+				const result = await service().from('competencies').insert(records);
+				if (result.error) throw result.error;
+			}
+			await audit(
+				ctx,
+				'competency_framework_saved',
+				'competency_framework',
+				String(framework.id),
+				null,
+				{ name, count: records.length },
+			);
+			return { id: framework.id, competencyCount: records.length };
+		}
+		case 'saveCompetencyAssessment': {
+			active('hostSupervisor', 'universityCoordinator');
+			const mappingId = uuid(
+				payload.placementCompetencyId,
+				'Placement competency ID',
+			);
+			const mapping = await getById(
+				service(),
+				'placement_competencies',
+				mappingId,
+			);
+			const placement = await getById(
+				service(),
+				'placements',
+				String(mapping.placement_id),
+			);
+			if (actor!.profile.role === 'hostSupervisor') {
+				await reviewablePlacement(ctx, String(placement.id));
+			} else {
+				if (placement.institution_id !== actor!.profile.institution_id)
+					fail(
+						403,
+						'FORBIDDEN',
+						'This competency is outside your institution.',
+					);
+			}
+			const status = enumValue(
+				payload.status ?? 'submitted',
+				'Assessment status',
+				['draft', 'submitted', 'finalised'],
+			);
+			if (
+				status === 'finalised' &&
+				actor!.profile.role !== 'universityCoordinator'
+			)
+				fail(
+					403,
+					'FORBIDDEN',
+					'Only a university assessor may finalise competency assessments.',
+				);
+			const existing = payload.id
+				? await getById(
+						service(),
+						'competency_assessments',
+						uuid(payload.id, 'Competency assessment ID'),
+					)
+				: null;
+			if (existing?.status === 'finalised')
+				fail(
+					409,
+					'FINALIZED_RECORD',
+					'Finalised competency assessments cannot be changed.',
+				);
+			const values = {
+				placement_competency_id: mappingId,
+				assessor_id: actor!.id,
+				assessor_role: actor!.profile.role,
+				rating: decimal(payload.rating, 'Rating', 0, 100),
+				evidence: text(payload.evidence, 'Evidence', 5000),
+				comment: text(payload.comment, 'Comment', 3000, false) || null,
+				status,
+				submitted_at: status === 'draft' ? null : new Date().toISOString(),
+				finalised_at: status === 'finalised' ? new Date().toISOString() : null,
+			};
+			const result = existing
+				? await service()
+						.from('competency_assessments')
+						.update(values)
+						.eq('id', existing.id)
+						.eq('status', 'draft')
+						.select('*')
+						.maybeSingle()
+				: await service()
+						.from('competency_assessments')
+						.insert(values)
+						.select('*')
+						.single();
+			if (result.error) throw result.error;
+			if (!result.data)
+				fail(
+					409,
+					'FINALIZED_RECORD',
+					'This competency assessment is no longer editable.',
+				);
+			await audit(
+				ctx,
+				'competency_assessment_saved',
+				'competency_assessment',
+				String(result.data.id),
+				existing,
+				result.data,
+			);
+			return { record: camel(result.data) };
+		}
+		case 'saveAssessmentRubric': {
+			active('universityCoordinator');
+			const institutionId = String(actor!.profile.institution_id ?? '');
+			const institution = await service()
+				.from('institutions')
+				.select('status')
+				.eq('id', institutionId)
+				.maybeSingle();
+			if (institution.error) throw institution.error;
+			if (institution.data?.status !== 'verified')
+				fail(
+					403,
+					'AFFILIATION_REQUIRED',
+					'Coordinator access requires a verified institution.',
+				);
+			const criteria = Array.isArray(payload.criteria)
+				? (payload.criteria as unknown[])
+				: [];
+			if (!criteria.length || criteria.length > 100)
+				fail(
+					400,
+					'INVALID_INPUT',
+					'A rubric must contain between 1 and 100 criteria.',
+				);
+			const weightTotal = criteria.reduce(
+				(sum, item) => sum + Number(asDict(item).weight ?? 0),
+				0,
+			);
+			if (Math.abs(weightTotal - 100) > 0.01)
+				fail(400, 'INVALID_INPUT', 'Rubric weights must total exactly 100.');
+			const { data: rubric, error } = await service()
+				.from('assessment_rubrics')
+				.insert({
+					institution_id: institutionId,
+					programme_key:
+						text(payload.programmeKey, 'Programme key', 180, false) || null,
+					name: text(payload.name, 'Rubric name', 180),
+					assessment_period: text(
+						payload.assessmentPeriod ?? 'placement',
+						'Assessment period',
+						80,
+					),
+					scoring_scale: object(
+						payload.scoringScale ?? { min: 0, max: 100 },
+						'Scoring scale',
+					),
+					recommendation_options: (Array.isArray(payload.recommendationOptions)
+						? payload.recommendationOptions
+						: ['pass', 'conditional', 'fail']
+					).map((item) => text(item, 'Recommendation', 80)),
+					created_by: actor!.id,
+				})
+				.select('*')
+				.single();
+			if (error) throw error;
+			const records = criteria.map((item, index) => {
+				const value = object(item, 'Criterion');
+				return {
+					rubric_id: rubric.id,
+					name: text(value.name, 'Criterion name', 180),
+					description: text(value.description, 'Criterion description', 5000),
+					weight: decimal(value.weight, 'Criterion weight', 0.001, 100),
+					max_score: decimal(
+						value.maxScore ?? 100,
+						'Maximum score',
+						0.01,
+						1000,
+					),
+					sort_order: index,
+				};
+			});
+			const inserted = await service()
+				.from('assessment_criteria')
+				.insert(records);
+			if (inserted.error) throw inserted.error;
+			await audit(
+				ctx,
+				'assessment_rubric_saved',
+				'assessment_rubric',
+				String(rubric.id),
+				null,
+				{ name: rubric.name, criteria: records.length },
+			);
+			return { id: rubric.id, criteriaCount: records.length };
+		}
+		case 'savePlacementAssessment': {
+			active('hostSupervisor', 'universityCoordinator');
+			const placementId = uuid(payload.placementId, 'Placement ID');
+			const placement = await getById(service(), 'placements', placementId);
+			const rubricId = uuid(payload.rubricId, 'Rubric ID');
+			const rubric = await getById(service(), 'assessment_rubrics', rubricId);
+			if (rubric.institution_id !== placement.institution_id)
+				fail(
+					403,
+					'FORBIDDEN',
+					'This rubric is outside the placement institution.',
+				);
+			if (actor!.profile.role === 'hostSupervisor')
+				await reviewablePlacement(ctx, placementId);
+			else if (placement.institution_id !== actor!.profile.institution_id)
+				fail(403, 'FORBIDDEN', 'This placement is outside your institution.');
+			const status = enumValue(
+				payload.status ?? 'submitted',
+				'Assessment status',
+				['draft', 'submitted', 'finalised'],
+			);
+			if (
+				status === 'finalised' &&
+				actor!.profile.role !== 'universityCoordinator'
+			)
+				fail(
+					403,
+					'FORBIDDEN',
+					'Only a university assessor may finalise assessments.',
+				);
+			const existing = payload.id
+				? await getById(
+						service(),
+						'placement_assessments',
+						uuid(payload.id, 'Assessment ID'),
+					)
+				: null;
+			if (existing?.status === 'finalised')
+				fail(
+					409,
+					'FINALIZED_RECORD',
+					'Finalised assessments cannot be changed.',
+				);
+			const criterionResult = await service()
+				.from('assessment_criteria')
+				.select('*')
+				.eq('rubric_id', rubricId)
+				.order('sort_order');
+			if (criterionResult.error) throw criterionResult.error;
+			const criterionRows = (criterionResult.data ?? []) as Dict[];
+			const scores = Array.isArray(payload.scores)
+				? (payload.scores as unknown[])
+				: [];
+			if (scores.length !== criterionRows.length)
+				fail(
+					400,
+					'INVALID_INPUT',
+					'Provide one score for every rubric criterion.',
+				);
+			const scoreMap = new Map(
+				scores.map((item) => [String(asDict(item).criterionId), asDict(item)]),
+			);
+			let overall = 0;
+			for (const criterion of criterionRows) {
+				const score = scoreMap.get(String(criterion.id));
+				if (!score)
+					fail(400, 'INVALID_INPUT', 'A rubric criterion is missing.');
+				const value = decimal(
+					score.score,
+					'Criterion score',
+					0,
+					Number(criterion.max_score),
+				);
+				overall +=
+					(value / Number(criterion.max_score)) * Number(criterion.weight);
+			}
+			const values = {
+				placement_id: placementId,
+				rubric_id: rubricId,
+				assessor_id: actor!.id,
+				assessor_role: actor!.profile.role,
+				assessment_period: text(
+					payload.assessmentPeriod ?? rubric.assessment_period,
+					'Assessment period',
+					80,
+				),
+				status,
+				overall_score: Math.round(overall * 100) / 100,
+				final_recommendation:
+					text(
+						payload.finalRecommendation,
+						'Final recommendation',
+						120,
+						false,
+					) || null,
+				comments:
+					text(payload.comments, 'Assessment comments', 5000, false) || null,
+				submitted_at: status === 'draft' ? null : new Date().toISOString(),
+				finalised_at: status === 'finalised' ? new Date().toISOString() : null,
+			};
+			const result = existing
+				? await service()
+						.from('placement_assessments')
+						.update(values)
+						.eq('id', existing.id)
+						.eq('status', 'draft')
+						.select('*')
+						.maybeSingle()
+				: await service()
+						.from('placement_assessments')
+						.insert(values)
+						.select('*')
+						.single();
+			if (result.error) throw result.error;
+			if (!result.data)
+				fail(409, 'FINALIZED_RECORD', 'This assessment is no longer editable.');
+			await service()
+				.from('placement_assessment_scores')
+				.delete()
+				.eq('assessment_id', result.data.id);
+			const scoreRows = criterionRows.map((criterion) => {
+				const score = scoreMap.get(String(criterion.id))!;
+				return {
+					assessment_id: result.data.id,
+					criterion_id: criterion.id,
+					score: decimal(
+						score.score,
+						'Criterion score',
+						0,
+						Number(criterion.max_score),
+					),
+					comment:
+						text(score.comment, 'Criterion comment', 3000, false) || null,
+				};
+			});
+			const inserted = await service()
+				.from('placement_assessment_scores')
+				.insert(scoreRows);
+			if (inserted.error) throw inserted.error;
+			await audit(
+				ctx,
+				'placement_assessment_saved',
+				'placement_assessment',
+				String(result.data.id),
+				existing,
+				{ ...result.data, scoreCount: scoreRows.length },
+			);
+			return { record: camel(result.data), overallScore: values.overall_score };
+		}
+		    case 'getMyCoordinatorVisits': {
       active('universityCoordinator');
       const institutionId = String(actor!.profile.institution_id ?? ''); const offset = offsetFrom(payload.cursor); const limit = 25;
       const { data: institution, error: institutionError } = await service().from('institutions').select('status').eq('id', institutionId).maybeSingle();
@@ -1138,8 +1758,8 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const visitStatus = enumValue(payload.status ?? 'planned', 'Visit status', ['planned', 'completed', 'cancelled']);
       const notes = text(payload.notes, 'Visit notes', 3000, false) || null;
       if (visitStatus === 'completed' && !notes) fail(400, 'INVALID_INPUT', 'Completed visits require notes.');
-      const { data, error } = await db!.from('coordinator_visits').insert({ placement_id: placementId, institution_id: actor!.profile.institution_id, coordinator_id: actor!.id, visit_at: visitAt, purpose: text(payload.purpose, 'Visit purpose', 1000), notes, status: visitStatus }).select('id').single();
-      if (error) throw error; return { id: data.id };
+      const { data, error } = await service().from('coordinator_visits').insert({ placement_id: placementId, institution_id: actor!.profile.institution_id, coordinator_id: actor!.id, visit_at: visitAt, purpose: text(payload.purpose, 'Visit purpose', 1000), notes, status: visitStatus, meeting_method: enumValue(payload.meetingMethod ?? 'physical', 'Meeting method', ['physical', 'virtual']), location: text(payload.location, 'Location or meeting link', 500, false) || null, participants: text(payload.participants, 'Participants', 2000, false) || null, discussion_notes: text(payload.discussionNotes, 'Discussion notes', 5000, false) || null, observations: text(payload.observations, 'Observations', 5000, false) || null, student_progress: text(payload.studentProgress, 'Student progress', 5000, false) || null, challenges_identified: text(payload.challengesIdentified, 'Challenges identified', 5000, false) || null, recommendations: text(payload.recommendations, 'Recommendations', 5000, false) || null, follow_up_actions: text(payload.followUpActions, 'Follow-up actions', 5000, false) || null, responsible_person: text(payload.responsiblePerson, 'Responsible person', 180, false) || null, follow_up_date: parseDate(payload.followUpDate, 'Follow-up date') }).select('id').single();
+      if (error) throw error; await audit(ctx, 'supervision_visit_saved', 'coordinator_visit', String(data.id), null, { placementId, meetingMethod: payload.meetingMethod ?? 'physical', visitStatus }); return { id: data.id };
     }
     case 'getMySupportConversations': {
       active('hostSupervisor'); const { data, error } = await db!.from('support_conversations').select('*').eq('host_id', actor!.id).order('updated_at', { ascending: false }).limit(100);

@@ -11,6 +11,7 @@
     "lint": "biome lint --only=correctness/noUnusedVariables --only=correctness/noUnreachable --only=correctness/noUnusedImports --only=suspicious/noDebugger --only=complexity/noUselessSwitchCase src tests/e2e/navigation.spec.mjs playwright.config.mjs",
     "typecheck": "tsc --noEmit",
     "test:database-schema": "node --test tests/database-schema.test.mjs tests/phase2-6-reconciliation.test.mjs tests/phase2-7-preparation.test.mjs",
+    "test:phase2-supervision": "node --test tests/phase2-university-supervision.test.mjs",
     "test:security-bundle": "node --test tests/frontend-security.test.mjs tests/phase3-api-security.test.mjs tests/hosting-security.test.mjs",
     "test:e2e": "playwright test"
   },

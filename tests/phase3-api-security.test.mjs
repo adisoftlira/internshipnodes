@@ -61,13 +61,16 @@ test('logbook and coordinator RLS permit the connected workflows only for active
   contains(migration, /visits_coordinator_insert[\s\S]*?i\.status = 'verified'[\s\S]*?p\.institution_id = c\.institution_id/, 'coordinator visits must be institution-scoped');
 });
 
-test('assessment writes are disabled until a field-safe, placement-scoped write workflow exists', () => {
+test('assessment writes are field-safe, placement-scoped, role-limited, and finalization-protected', () => {
   contains(migration, /drop policy if exists assessments_assessor_update/, 'security invariant failed');
   contains(migration, /revoke update on public\.assessments from authenticated/, 'security invariant failed');
   contains(migration, /assessments_related_select[\s\S]*?i\.status = 'verified'/, 'security invariant failed');
   assert.doesNotMatch(migration, /assessments\.organization_id/, 'assessment scope must use the linked placement because the table has no organization_id column');
   contains(migration, /assessments_related_select[\s\S]*?join public\.placements pl on pl\.id = assessments\.placement_id[\s\S]*?a\.organization_id = pl\.organization_id/, 'host assessment scope must follow the linked placement organization');
-  assert.doesNotMatch(api, /case ['"](?:save|update|review)Assessment/);
+  contains(api, /case 'savePlacementAssessment':/, 'Phase 2 assessment write workflow is required');
+  contains(api, /case 'saveCompetencyAssessment':/, 'Phase 2 competency assessment workflow is required');
+  contains(api, /Only a university assessor may finalise assessments/, 'finalization must be role-limited');
+  contains(api, /Finalised assessments cannot be changed/, 'finalized assessments must be immutable');
 });
 
 test('the canonical Phase 3 artifact is review-only and does not re-archive legacy relations', () => {
