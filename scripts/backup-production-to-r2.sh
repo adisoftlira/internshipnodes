@@ -21,10 +21,8 @@ trap 'rm -rf "$work_dir"' EXIT
 umask 077
 
 dump_dir="$work_dir/dump"
-archive_file="$work_dir/internshipnodes-backup.tar.gz"
 encrypted_file="$work_dir/internshipnodes.dump.enc"
 downloaded_file="$work_dir/internshipnodes.downloaded.dump.enc"
-restored_archive="$work_dir/internshipnodes.restored.tar.gz"
 restore_dir="$work_dir/restored"
 mkdir -m 700 "$dump_dir" "$restore_dir"
 
@@ -44,14 +42,21 @@ for file in roles.sql schema.sql data.sql; do
   test -s "$dump_dir/$file" || { echo "Supabase CLI produced an empty $file" >&2; exit 1; }
 done
 
-tar -czf "$archive_file" -C "$dump_dir" roles.sql schema.sql data.sql
-openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:BACKUP_ENCRYPTION_KEY -in "$archive_file" -out "$encrypted_file"
+echo "Temporary storage before archive creation:"
+df -h "$work_dir"
+du -sh "$dump_dir"
+tar -czf - -C "$dump_dir" roles.sql schema.sql data.sql |
+  openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:BACKUP_ENCRYPTION_KEY -out "$encrypted_file"
+test -s "$encrypted_file" || { echo "Encrypted backup archive is empty" >&2; exit 1; }
+du -sh "$encrypted_file"
+rm -f "$dump_dir/roles.sql" "$dump_dir/schema.sql" "$dump_dir/data.sql"
 
 sha256="$(sha256sum "$encrypted_file" | cut -d' ' -f1)"
 aws s3 cp "$encrypted_file" "s3://${R2_BUCKET_NAME}/${BACKUP_OBJECT_KEY}" \
   --endpoint-url "$R2_ENDPOINT" \
   --only-show-errors \
   --metadata "sha256=${sha256},source=internshipnodes,format=supabase-cli-sql-tar-gz"
+rm -f "$encrypted_file"
 
 aws s3 cp "s3://${R2_BUCKET_NAME}/${BACKUP_OBJECT_KEY}" "$downloaded_file" \
   --endpoint-url "$R2_ENDPOINT" \
@@ -60,11 +65,9 @@ aws s3 cp "s3://${R2_BUCKET_NAME}/${BACKUP_OBJECT_KEY}" "$downloaded_file" \
 downloaded_sha256="$(sha256sum "$downloaded_file" | cut -d' ' -f1)"
 test "$downloaded_sha256" = "$sha256" || { echo "Downloaded backup checksum does not match uploaded backup" >&2; exit 1; }
 
-openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BACKUP_ENCRYPTION_KEY -in "$downloaded_file" -out "$restored_archive"
-tar -tzf "$restored_archive" | grep -Fxq 'roles.sql'
-tar -tzf "$restored_archive" | grep -Fxq 'schema.sql'
-tar -tzf "$restored_archive" | grep -Fxq 'data.sql'
-tar -xzf "$restored_archive" -C "$restore_dir"
+openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BACKUP_ENCRYPTION_KEY -in "$downloaded_file" |
+  tar -xzf - -C "$restore_dir"
+rm -f "$downloaded_file"
 for file in roles.sql schema.sql data.sql; do
   test -s "$restore_dir/$file" || { echo "Encrypted backup is missing $file" >&2; exit 1; }
 done
