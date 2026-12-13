@@ -84,6 +84,20 @@ const integer = (value: unknown, name: string, min: number, max: number): number
   if (!Number.isInteger(number) || number < min || number > max) fail(400, 'INVALID_INPUT', `${name} must be a whole number between ${min} and ${max}.`);
   return number;
 };
+const decimal = (value: unknown, name: string, min: number, max: number): number => {
+  const number = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(number) || number < min || number > max) fail(400, 'INVALID_INPUT', `${name} must be between ${min} and ${max}.`);
+  return Math.round(number * 100) / 100;
+};
+const timeValue = (value: unknown, name: string, required = false): string | null => {
+  if (value === '' || value === null || value === undefined) {
+    if (required) fail(400, 'INVALID_INPUT', `${name} is required.`);
+    return null;
+  }
+  const result = text(value, name, 5);
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(result)) fail(400, 'INVALID_INPUT', `${name} must use HH:MM format.`);
+  return result;
+};
 const enumValue = (value: unknown, name: string, values: string[]): string => {
   const result = text(value, name, 80);
   if (!values.includes(result)) fail(400, 'INVALID_INPUT', `${name} is not supported.`);
@@ -254,6 +268,39 @@ async function getById(db: SupabaseClient, table: string, id: string, selection 
   if (error) throw error;
   if (!data) return fail(404, 'NOT_FOUND', 'The requested record was not found.');
   return data as unknown as Dict;
+}
+async function activeStudentPlacement(ctx: Context, placementId: string): Promise<Dict> {
+  const placement = await getById(ctx.service(), 'placements', placementId, 'id,student_id,institution_id,organization_id,supervisor_id,status,start_date,end_date');
+  if (placement.student_id !== ctx.actor!.id || placement.status !== 'active') fail(403, 'FORBIDDEN', 'This record is outside your active placement.');
+  return placement;
+}
+async function reviewablePlacement(ctx: Context, placementId: string): Promise<Dict> {
+  const placement = await getById(ctx.service(), 'placements', placementId, 'id,student_id,institution_id,organization_id,supervisor_id,status,start_date,end_date');
+  const role = String(ctx.actor!.profile.role);
+  if (role === 'hostSupervisor') {
+    if (placement.supervisor_id !== ctx.actor!.id || placement.organization_id !== ctx.actor!.profile.organization_id || !['active', 'completed'].includes(String(placement.status))) fail(403, 'FORBIDDEN', 'This record is outside your assigned placements.');
+    const org = await ctx.service().from('organizations').select('status').eq('id', ctx.actor!.profile.organization_id).maybeSingle();
+    if (org.error) throw org.error;
+    if (org.data?.status !== 'verified') fail(403, 'AFFILIATION_REQUIRED', 'Supervisor access requires a verified organisation.');
+  } else if (role === 'platformAdmin') admin(ctx.actor!);
+  else fail(403, 'FORBIDDEN', 'Only the assigned host supervisor or an administrator may review this record.');
+  return placement;
+}
+async function logbookConfiguration(ctx: Context, placement: Dict): Promise<Dict> {
+  const db = ctx.service();
+  const institutionId = String(placement.institution_id ?? '');
+  const organizationId = String(placement.organization_id ?? '');
+  const programmeKey = text(ctx.actor!.profile.course, 'Programme', 180, false);
+  const candidates = [
+    institutionId ? await db.from('logbook_configurations').select('*').eq('active', true).eq('institution_id', institutionId).order('updated_at', { ascending: false }).limit(1).maybeSingle() : { data: null, error: null },
+    organizationId ? await db.from('logbook_configurations').select('*').eq('active', true).eq('organization_id', organizationId).order('updated_at', { ascending: false }).limit(1).maybeSingle() : { data: null, error: null },
+    programmeKey ? await db.from('logbook_configurations').select('*').eq('active', true).eq('programme_key', programmeKey).is('institution_id', null).is('organization_id', null).order('updated_at', { ascending: false }).limit(1).maybeSingle() : { data: null, error: null },
+  ];
+  for (const result of candidates) {
+    if (result.error) throw result.error;
+    if (result.data) return camel(result.data) as Dict;
+  }
+  return { requiredFields: ['activity_date', 'title', 'work_description', 'hours_spent'], activityCategories: ['orientation', 'technical', 'administrative', 'community', 'other'], targetHours: 160, minimumWeeklyHours: 0, maximumDailyHours: 24, evidenceRequired: false, approvalWorkflow: 'hostSupervisor' };
 }
 async function authenticatedActor(request: Request, url: string, anonKey: string): Promise<Actor | null> {
   const auth = request.headers.get('authorization');
@@ -548,56 +595,87 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
     }
     case 'getMyLogbookWorkspace': {
       active();
-      if (!['student', 'hostSupervisor'].includes(String(actor!.profile.role))) return { role: actor!.profile.role, placements: [], entries: [], affiliation: null };
-      let placementsQuery = db!.from('placements').select('*').order('assigned_at', { ascending: false }).limit(100);
-      if (actor!.profile.role === 'student') placementsQuery = placementsQuery.eq('student_id', actor!.id);
-      else placementsQuery = placementsQuery.eq('supervisor_id', actor!.id);
+      const role = String(actor!.profile.role);
+      if (!['student', 'hostSupervisor', 'universityCoordinator'].includes(role)) return { role: actor!.profile.role, placements: [], entries: [], dailyRecords: [], attendance: [], weeklyReports: [], affiliation: null };
+      const workspaceDb = role === 'student' ? db! : service();
+      let placementsQuery = workspaceDb.from('placements').select('*').order('assigned_at', { ascending: false }).limit(100);
+      if (role === 'student') placementsQuery = placementsQuery.eq('student_id', actor!.id);
+      else if (role === 'hostSupervisor') placementsQuery = placementsQuery.eq('supervisor_id', actor!.id);
+      else {
+        if (!actor!.profile.institution_id) fail(403, 'AFFILIATION_REQUIRED', 'Your account is not linked to an institution.');
+        const institution = await service().from('institutions').select('id,name,status,town,region,contact_email').eq('id', actor!.profile.institution_id).maybeSingle();
+        if (institution.error) throw institution.error;
+        if (institution.data?.status !== 'verified') fail(403, 'AFFILIATION_REQUIRED', 'Coordinator access requires a verified institution.');
+        placementsQuery = placementsQuery.eq('institution_id', actor!.profile.institution_id);
+      }
       const { data: placementsData, error } = await placementsQuery;
       if (error) throw error;
       const placements = (placementsData ?? []) as Dict[];
       const placementIds = placements.map((row) => String(row.id));
-      const [listingResult, studentResult, entriesResult] = await Promise.all([
-        placementIds.length ? db!.from('internship_listings').select('id,title,role').in('id', [...new Set(placements.map((row) => String(row.internship_id)))]) : Promise.resolve({ data: [], error: null }),
-        actor!.profile.role === 'hostSupervisor' && placementIds.length ? service().from('profiles').select('id,display_name,course').in('id', [...new Set(placements.map((row) => String(row.student_id)))]) : Promise.resolve({ data: [], error: null }),
-        placementIds.length ? db!.from('logbook_entries').select('id,placement_id,student_id,week,date_start,date_end,hours,topic,tasks,result,challenges,lessons,notes,status,submitted_at,reviewed_by,review_note,reviewed_at,created_at,updated_at').in('placement_id', placementIds).order('week').limit(2000) : Promise.resolve({ data: [], error: null }),
+      const studentIdsForScope = [...new Set(placements.map((row) => String(row.student_id)))];
+      const [listingResult, studentResult, entriesResult, dailyResult, attendanceResult, reportResult] = await Promise.all([
+        placementIds.length ? service().from('internship_listings').select('id,title,role').in('id', [...new Set(placements.map((row) => String(row.internship_id)))]) : Promise.resolve({ data: [], error: null }),
+        role !== 'student' && placementIds.length ? service().from('profiles').select('id,display_name,course').in('id', studentIdsForScope) : Promise.resolve({ data: [], error: null }),
+        placementIds.length ? workspaceDb.from('logbook_entries').select('id,placement_id,student_id,week,date_start,date_end,hours,topic,category,objectives,theory,tasks,tools_used,result,skills_acquired,challenges,lessons,notes,status,submitted_at,reviewed_by,review_note,reviewed_at,created_at,updated_at').in('placement_id', placementIds).order('week').limit(2000) : Promise.resolve({ data: [], error: null }),
+        placementIds.length ? service().from('logbook_daily_records').select('*').in('placement_id', placementIds).order('activity_date', { ascending: false }).limit(5000) : Promise.resolve({ data: [], error: null }),
+        placementIds.length ? service().from('logbook_attendance').select('*').in('placement_id', placementIds).order('attendance_date', { ascending: false }).limit(5000) : Promise.resolve({ data: [], error: null }),
+        placementIds.length ? service().from('logbook_weekly_reports').select('*').in('placement_id', placementIds).order('week_start', { ascending: false }).limit(1000) : Promise.resolve({ data: [], error: null }),
       ]);
       if (listingResult.error) throw listingResult.error;
       if (studentResult.error) throw studentResult.error;
       if (entriesResult.error) throw entriesResult.error;
+      if (dailyResult.error) throw dailyResult.error;
+      if (attendanceResult.error) throw attendanceResult.error;
+      if (reportResult.error) throw reportResult.error;
       const listingMap = new Map((listingResult.data ?? []).map((row) => [String((row as Dict).id), row as Dict]));
       const studentMap = new Map((studentResult.data ?? []).map((row) => [String((row as Dict).id), row as Dict]));
       const entryIds = (entriesResult.data ?? []).map((row) => String((row as Dict).id));
+      const dailyIds = (dailyResult.data ?? []).map((row) => String((row as Dict).id));
       const studentIds = [...new Set(placements.map((row) => String(row.student_id)))];
-      const [{ data: attachmentRows, error: attachmentError }, { data: cvRows, error: cvError }] = await Promise.all([
+      const [{ data: attachmentRows, error: attachmentError }, { data: dailyAttachmentRows, error: dailyAttachmentError }, { data: cvRows, error: cvError }] = await Promise.all([
         entryIds.length ? service().from('logbook_attachments').select('entry_id,original_name,content_type,size_bytes').eq('active', true).in('entry_id', entryIds).limit(2000) : Promise.resolve({ data: [], error: null }),
+        dailyIds.length ? service().from('logbook_attachments').select('daily_record_id,original_name,content_type,size_bytes').eq('active', true).in('daily_record_id', dailyIds).limit(5000) : Promise.resolve({ data: [], error: null }),
         actor!.profile.role === 'hostSupervisor' && studentIds.length ? service().from('profile_files').select('profile_id,kind').eq('kind', 'cv').eq('active', true).in('profile_id', studentIds).limit(100) : Promise.resolve({ data: [], error: null }),
       ]);
       if (attachmentError) throw attachmentError;
+      if (dailyAttachmentError) throw dailyAttachmentError;
       if (cvError) throw cvError;
       const attachmentMap = new Map((attachmentRows ?? []).map((row) => [String((row as Dict).entry_id), row as Dict]));
+      const dailyAttachmentMap = new Map((dailyAttachmentRows ?? []).map((row) => [String((row as Dict).daily_record_id), row as Dict]));
       const cvStudentIds = new Set((cvRows ?? []).map((row) => String((row as Dict).profile_id)));
       const resultPlacements = placements.map((p) => {
         const listing = listingMap.get(String(p.internship_id)) ?? {};
         const student = studentMap.get(String(p.student_id)) ?? {};
-        return { id: p.id, studentUid: p.student_id, studentName: student.display_name ?? '', studentCourse: student.course ?? '', supervisorUid: p.supervisor_id, status: p.status, internshipTitle: listing.title ?? listing.role ?? '', startDate: p.start_date, endDate: p.end_date, studentCvAvailable: cvStudentIds.has(String(p.student_id)) };
+        return { id: p.id, studentUid: p.student_id, studentName: student.display_name ?? '', studentCourse: student.course ?? '', supervisorUid: p.supervisor_id, institutionId: p.institution_id, organizationId: p.organization_id, status: p.status, internshipTitle: listing.title ?? listing.role ?? '', startDate: p.start_date, endDate: p.end_date, studentCvAvailable: cvStudentIds.has(String(p.student_id)) };
       });
       const resultEntries = (entriesResult.data ?? []).map((row) => { const entry = row as Dict; const attachment = attachmentMap.get(String(entry.id)); return { ...asDict(camel(entry)), studentUid: entry.student_id, attachmentName: attachment?.original_name ?? undefined, attachmentContentType: attachment?.content_type ?? undefined, attachmentSize: attachment?.size_bytes ?? undefined }; });
+      const resultDailyRecords = (dailyResult.data ?? []).map((row) => { const daily = row as Dict; const attachment = dailyAttachmentMap.get(String(daily.id)); return { ...asDict(camel(row)), studentUid: daily.student_id, attachmentName: attachment?.original_name ?? undefined, attachmentContentType: attachment?.content_type ?? undefined, attachmentSize: attachment?.size_bytes ?? undefined }; });
+      const resultAttendance = (attendanceResult.data ?? []).map((row) => ({ ...asDict(camel(row)), studentUid: (row as Dict).student_id }));
+      const resultWeeklyReports = (reportResult.data ?? []).map((row) => ({ ...asDict(camel(row)), studentUid: (row as Dict).student_id }));
       let affiliation = null;
       if (actor!.profile.role === 'hostSupervisor' && actor!.profile.organization_id) {
         const org = await service().from('organizations').select('id,name,status,town,region,contact_email').eq('id', actor!.profile.organization_id).maybeSingle();
         if (org.error) throw org.error;
         affiliation = org.data ? camel(org.data) : null;
       }
-      return { role: actor!.profile.role, placements: resultPlacements, entries: resultEntries, affiliation, entriesMayBeTruncated: resultEntries.length >= 2000 };
+      const configuration = placementIds.length ? await logbookConfiguration(ctx, placements[0]) : { requiredFields: ['activity_date', 'title', 'work_description', 'hours_spent'], activityCategories: ['orientation', 'technical', 'administrative', 'community', 'other'], targetHours: 160, minimumWeeklyHours: 0, maximumDailyHours: 24, evidenceRequired: false, approvalWorkflow: 'hostSupervisor' };
+      return { role: actor!.profile.role, placements: resultPlacements, entries: resultEntries, dailyRecords: resultDailyRecords, attendance: resultAttendance, weeklyReports: resultWeeklyReports, configuration, affiliation, entriesMayBeTruncated: resultEntries.length >= 2000 };
     }
     case 'saveLogbookDraft':
     case 'submitLogbookEntry': {
       active('student');
       const placementId = uuid(payload.placementId, 'Placement ID');
+      const placement = await activeStudentPlacement(ctx, placementId);
       const week = integer(payload.week, 'Week', 1, 104);
-      const values = { date_start: parseDate(payload.dateStart, 'Start date'), date_end: parseDate(payload.dateEnd, 'End date'), hours: payload.hours === '' ? 0 : Number(payload.hours ?? 0), topic: text(payload.topic, 'Topic', 180), theory: text(payload.theory, 'Theory', 5000, false) || null, tasks: text(payload.tasks, 'Tasks', 10000), result: text(payload.result, 'Result', 5000, false) || null, challenges: text(payload.challenges, 'Challenges', 5000, false) || null, lessons: text(payload.lessons, 'Lessons', 5000, false) || null, notes: text(payload.notes, 'Notes', 5000, false) || null };
+      const values = { date_start: parseDate(payload.dateStart, 'Start date'), date_end: parseDate(payload.dateEnd, 'End date'), hours: payload.hours === '' ? 0 : Number(payload.hours ?? 0), topic: text(payload.topic, 'Topic', 180), category: text(payload.category, 'Activity category', 100, false) || null, objectives: text(payload.objectives, 'Objectives', 5000, false) || null, theory: text(payload.theory, 'Theory', 5000, false) || null, tasks: text(payload.tasks, 'Tasks', 10000), tools_used: text(payload.toolsUsed, 'Tools used', 5000, false) || null, result: text(payload.result, 'Result', 5000, false) || null, skills_acquired: text(payload.skillsAcquired, 'Skills acquired', 5000, false) || null, challenges: text(payload.challenges, 'Challenges', 5000, false) || null, lessons: text(payload.lessons, 'Lessons', 5000, false) || null, notes: text(payload.notes, 'Notes', 5000, false) || null };
       if (!Number.isFinite(values.hours) || values.hours < 0 || values.hours > 168) fail(400, 'INVALID_INPUT', 'Hours must be between 0 and 168.');
       const submit = action === 'submitLogbookEntry';
+      if (submit) {
+        const configuration = await logbookConfiguration(ctx, placement);
+        const required = Array.isArray(configuration.requiredFields) ? configuration.requiredFields as unknown[] : [];
+        const requiredValues: Record<string, unknown> = { activity_date: values.date_start, title: values.topic, work_description: values.tasks, hours_spent: values.hours, category: values.category, objectives: values.objectives, tools_used: values.tools_used, skills_acquired: values.skills_acquired };
+        for (const field of required) if (!requiredValues[String(field)]) fail(400, 'INVALID_INPUT', `The configured required field ${String(field)} is missing.`);
+      }
       if (payload.entryId) {
         const entryId = uuid(payload.entryId, 'Entry ID');
         const patch = { ...values, week, status: submit ? 'pending' : undefined, submitted_at: submit ? new Date().toISOString() : undefined };
@@ -632,6 +710,115 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       await audit(ctx, 'logbook_entry_reviewed', 'logbook_entry', entryId, { status: entry.status }, { status: decision, note });
       await notify(ctx, String(entry.student_id), `logbook_${decision}`, 'Logbook update', decision === 'signed' ? 'Your weekly logbook entry was signed.' : 'Your weekly logbook entry was returned with feedback.', '/logbook');
       return { id: entryId, status: decision };
+    }
+    case 'saveLogbookDailyRecord':
+    case 'submitLogbookDailyRecord': {
+      active('student');
+      const placementId = uuid(payload.placementId, 'Placement ID');
+      await activeStudentPlacement(ctx, placementId);
+      const activityDate = parseDate(payload.activityDate, 'Activity date', false)!;
+      const category = text(payload.category, 'Activity category', 100);
+      const title = text(payload.title, 'Activity title', 180);
+      const workDescription = text(payload.workDescription, 'Work description', 10000);
+      const hoursSpent = decimal(payload.hoursSpent, 'Hours spent', 0, 24);
+      const values = {
+        placement_id: placementId, student_id: actor!.id, activity_date: activityDate, category, title,
+        objective: text(payload.objective, 'Objective', 5000, false) || null,
+        work_description: workDescription,
+        tools_used: text(payload.toolsUsed, 'Tools used', 5000, false) || null,
+        outcomes: text(payload.outcomes, 'Outcomes', 5000, false) || null,
+        skills_acquired: text(payload.skillsAcquired, 'Skills acquired', 5000, false) || null,
+        challenges: text(payload.challenges, 'Challenges', 5000, false) || null,
+        lessons_learned: text(payload.lessonsLearned, 'Lessons learned', 5000, false) || null,
+        hours_spent: hoursSpent,
+        status: action === 'submitLogbookDailyRecord' ? 'pending' : 'draft',
+        submitted_at: action === 'submitLogbookDailyRecord' ? new Date().toISOString() : null,
+      };
+      if (payload.recordId) {
+        const recordId = uuid(payload.recordId, 'Daily record ID');
+        const { data, error } = await service().from('logbook_daily_records').update(values).eq('id', recordId).eq('student_id', actor!.id).in('status', ['draft', 'returned']).select('id,status').maybeSingle();
+        if (error) throw error;
+        if (!data) fail(409, 'INVALID_STATE', 'This daily record can no longer be edited.');
+        return { id: data.id, status: data.status };
+      }
+      const { data, error } = await service().from('logbook_daily_records').insert(values).select('id,status').single();
+      if (error) throw error;
+      return { id: data.id, status: data.status };
+    }
+    case 'saveLogbookAttendance': {
+      active('student');
+      const placementId = uuid(payload.placementId, 'Placement ID');
+      await activeStudentPlacement(ctx, placementId);
+      const attendanceDate = parseDate(payload.attendanceDate, 'Attendance date', false)!;
+      const status = enumValue(payload.status, 'Attendance status', ['present', 'absent', 'leave', 'holiday']);
+      const checkIn = timeValue(payload.checkIn, 'Check-in time', status === 'present');
+      const checkOut = timeValue(payload.checkOut, 'Check-out time', status === 'present');
+      const breakMinutes = integer(payload.breakMinutes ?? 0, 'Break minutes', 0, 480);
+      let hoursWorked = 0;
+      if (status === 'present') {
+        const start = Number(checkIn!.slice(0, 2)) * 60 + Number(checkIn!.slice(3));
+        const end = Number(checkOut!.slice(0, 2)) * 60 + Number(checkOut!.slice(3));
+        const minutes = end - start - breakMinutes;
+        if (minutes <= 0 || minutes > 1440) fail(400, 'INVALID_INPUT', 'Check-out must be after check-in and the recorded work time must be positive.');
+        hoursWorked = Math.round((minutes / 60) * 100) / 100;
+      }
+      const values = { placement_id: placementId, student_id: actor!.id, attendance_date: attendanceDate, status, check_in: checkIn, check_out: checkOut, break_minutes: breakMinutes, hours_worked: hoursWorked, absence_reason: text(payload.absenceReason, 'Absence reason', 1000, false) || null, notes: text(payload.notes, 'Attendance notes', 2000, false) || null };
+      const attendanceId = payload.attendanceId ? uuid(payload.attendanceId, 'Attendance ID') : null;
+      const query = attendanceId
+        ? service().from('logbook_attendance').update(values).eq('id', attendanceId).eq('student_id', actor!.id)
+        : service().from('logbook_attendance').upsert(values, { onConflict: 'placement_id,attendance_date' });
+      const { data, error } = await query.select('id,status,hours_worked').single();
+      if (error) throw error;
+      return { id: data.id, status: data.status, hoursWorked: data.hours_worked };
+    }
+    case 'saveLogbookWeeklyReport':
+    case 'submitLogbookWeeklyReport': {
+      active('student');
+      const placementId = uuid(payload.placementId, 'Placement ID');
+      await activeStudentPlacement(ctx, placementId);
+      const weekStart = parseDate(payload.weekStart, 'Week start', false)!;
+      const weekEnd = parseDate(payload.weekEnd, 'Week end', false)!;
+      if (Date.parse(weekEnd) < Date.parse(weekStart) || Date.parse(weekEnd) - Date.parse(weekStart) > 6 * 86400000) fail(400, 'INVALID_INPUT', 'A weekly report must cover one calendar week.');
+      const values = {
+        placement_id: placementId, student_id: actor!.id, week_start: weekStart, week_end: weekEnd,
+        activities: text(payload.activities, 'Activities', 10000),
+        achievements: text(payload.achievements, 'Achievements', 5000, false) || null,
+        skills: text(payload.skills, 'Skills', 5000, false) || null,
+        challenges: text(payload.challenges, 'Challenges', 5000, false) || null,
+        reflections: text(payload.reflections, 'Reflections', 10000),
+        total_hours: decimal(payload.totalHours, 'Total hours', 0, 168),
+        upcoming_objectives: text(payload.upcomingObjectives, 'Upcoming objectives', 5000, false) || null,
+        status: action === 'submitLogbookWeeklyReport' ? 'pending' : 'draft',
+        submitted_at: action === 'submitLogbookWeeklyReport' ? new Date().toISOString() : null,
+      };
+      if (payload.reportId) {
+        const reportId = uuid(payload.reportId, 'Weekly report ID');
+        const { data, error } = await service().from('logbook_weekly_reports').update(values).eq('id', reportId).eq('student_id', actor!.id).in('status', ['draft', 'returned']).select('id,status').maybeSingle();
+        if (error) throw error;
+        if (!data) fail(409, 'INVALID_STATE', 'This weekly report can no longer be edited.');
+        return { id: data.id, status: data.status };
+      }
+      const { data, error } = await service().from('logbook_weekly_reports').insert(values).select('id,status').single();
+      if (error) throw error;
+      return { id: data.id, status: data.status };
+    }
+    case 'reviewLogbookDailyRecord':
+    case 'reviewLogbookWeeklyReport': {
+      active('hostSupervisor', 'platformAdmin');
+      const target = action === 'reviewLogbookDailyRecord' ? 'logbook_daily_records' : 'logbook_weekly_reports';
+      const recordId = uuid(action === 'reviewLogbookDailyRecord' ? payload.recordId : payload.reportId, action === 'reviewLogbookDailyRecord' ? 'Daily record ID' : 'Weekly report ID');
+      const decision = enumValue(payload.decision, 'Decision', ['approved', 'returned']);
+      if (actor!.profile.role === 'platformAdmin' && decision === 'approved') fail(403, 'FORBIDDEN', 'Administrators may return records but cannot approve on behalf of a supervisor.');
+      const record = await getById(service(), target, recordId);
+      await reviewablePlacement(ctx, String(record.placement_id));
+      if (record.status !== 'pending') fail(409, 'INVALID_STATE', 'Only pending records can be reviewed.');
+      const note = text(payload.note, 'Review note', 2000, false) || null;
+      const { data, error } = await service().from(target).update({ status: decision, reviewed_by: actor!.id, reviewed_at: new Date().toISOString(), review_note: note }).eq('id', recordId).eq('status', 'pending').select('id,status,student_id').maybeSingle();
+      if (error) throw error;
+      if (!data) fail(409, 'INVALID_STATE', 'This record was already reviewed. Reload the workspace and try again.');
+      await audit(ctx, `${target}_reviewed`, target, recordId, { status: record.status }, { status: decision, note });
+      await notify(ctx, String(data.student_id), `${target}_${decision}`, 'Logbook review update', decision === 'approved' ? 'Your logbook record was approved.' : 'Your logbook record was returned with feedback.', '/logbook');
+      return { id: recordId, status: decision };
     }
     case 'getMySkills': {
       active('student');
@@ -1248,38 +1435,46 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
     }
     case 'createLogbookAttachmentUpload': {
       active('student');
-      const entryId = uuid(payload.entryId, 'Entry ID');
       const placementId = uuid(payload.placementId, 'Placement ID');
-      const entry = await getById(service(), 'logbook_entries', entryId, 'id,placement_id,student_id,status');
-      if (entry.student_id !== actor!.id || entry.placement_id !== placementId) fail(403, 'FORBIDDEN', 'This logbook entry is outside your account.');
-      if (!['draft', 'returned'].includes(String(entry.status))) fail(409, 'INVALID_STATE', 'Attachments can be added only to draft or returned entries.');
+      const entryId = payload.entryId ? uuid(payload.entryId, 'Entry ID') : null;
+      const dailyRecordId = payload.dailyRecordId ? uuid(payload.dailyRecordId, 'Daily record ID') : null;
+      if ((entryId ? 1 : 0) + (dailyRecordId ? 1 : 0) !== 1) fail(400, 'INVALID_INPUT', 'Provide exactly one logbook entry or daily record.');
+      const target = entryId ? await getById(service(), 'logbook_entries', entryId, 'id,placement_id,student_id,status') : await getById(service(), 'logbook_daily_records', dailyRecordId!, 'id,placement_id,student_id,status');
+      if (target.student_id !== actor!.id || target.placement_id !== placementId) fail(403, 'FORBIDDEN', 'This logbook record is outside your account.');
+      if (!['draft', 'returned'].includes(String(target.status))) fail(409, 'INVALID_STATE', 'Attachments can be added only to draft or returned records.');
       const file = fileValidation('logbookAttachment', payload.fileName, payload.contentType, payload.size);
-      const key = objectKey('logbook', actor!.id, entryId, file.extension);
+      const key = objectKey(entryId ? 'logbook' : 'logbook-daily', actor!.id, entryId ?? dailyRecordId!, file.extension);
       const uploadUrl = await signedUploadUrl(r2Config(), key, file.contentType);
-      return { uploadUrl, path: key, contentType: file.contentType, size: file.size, expiresIn: 300 };
+      return { uploadUrl, path: key, contentType: file.contentType, size: file.size, expiresIn: 300, entryId, dailyRecordId };
     }
     case 'completeLogbookAttachmentUpload': {
       active('student');
-      const entryId = uuid(payload.entryId, 'Entry ID');
       const placementId = uuid(payload.placementId, 'Placement ID');
-      const entry = await getById(service(), 'logbook_entries', entryId, 'id,placement_id,student_id,status');
-      if (entry.student_id !== actor!.id || entry.placement_id !== placementId) fail(403, 'FORBIDDEN', 'This logbook entry is outside your account.');
-      if (!['draft', 'returned'].includes(String(entry.status))) fail(409, 'INVALID_STATE', 'Attachments can be added only to draft or returned entries.');
+      const entryId = payload.entryId ? uuid(payload.entryId, 'Entry ID') : null;
+      const dailyRecordId = payload.dailyRecordId ? uuid(payload.dailyRecordId, 'Daily record ID') : null;
+      if ((entryId ? 1 : 0) + (dailyRecordId ? 1 : 0) !== 1) fail(400, 'INVALID_INPUT', 'Provide exactly one logbook entry or daily record.');
+      const target = entryId ? await getById(service(), 'logbook_entries', entryId, 'id,placement_id,student_id,status') : await getById(service(), 'logbook_daily_records', dailyRecordId!, 'id,placement_id,student_id,status');
+      if (target.student_id !== actor!.id || target.placement_id !== placementId) fail(403, 'FORBIDDEN', 'This logbook record is outside your account.');
+      if (!['draft', 'returned'].includes(String(target.status))) fail(409, 'INVALID_STATE', 'Attachments can be added only to draft or returned records.');
       const file = fileValidation('logbookAttachment', payload.fileName, payload.contentType, payload.size);
-      const key = assertR2Key(payload.path, `logbook/${actor!.id}/${entryId}`, file.extension);
+      const key = assertR2Key(payload.path, `${entryId ? 'logbook' : 'logbook-daily'}/${actor!.id}/${entryId ?? dailyRecordId}`, file.extension);
       const config = r2Config();
       await verifyUploadedObject(config, key, file);
-      const { error: deactivateError } = await service().from('logbook_attachments').update({ active: false }).eq('entry_id', entryId).eq('active', true);
+      let deactivateQuery = service().from('logbook_attachments').update({ active: false }).eq('active', true);
+      deactivateQuery = entryId ? deactivateQuery.eq('entry_id', entryId) : deactivateQuery.eq('daily_record_id', dailyRecordId!);
+      const { error: deactivateError } = await deactivateQuery;
       if (deactivateError) throw deactivateError;
-      const { data, error } = await service().from('logbook_attachments').insert({ entry_id: entryId, object_key: key, original_name: file.fileName, content_type: file.contentType, size_bytes: file.size, active: true }).select('id').single();
+      const { data, error } = await service().from('logbook_attachments').insert({ entry_id: entryId, daily_record_id: dailyRecordId, object_key: key, original_name: file.fileName, content_type: file.contentType, size_bytes: file.size, active: true }).select('id').single();
       if (error) throw error;
-      await audit(ctx, 'logbook_attachment_uploaded', 'logbook_attachment', String(data.id), null, { entryId, size: file.size });
+      await audit(ctx, 'logbook_attachment_uploaded', 'logbook_attachment', String(data.id), null, { entryId, dailyRecordId, size: file.size });
       return { id: data.id, fileName: file.fileName };
     }
     case 'getLogbookAttachmentDownload': {
       active();
-      const entryId = uuid(payload.entryId, 'Entry ID');
-      const entry = await getById(service(), 'logbook_entries', entryId, 'id,placement_id,student_id');
+      const entryId = payload.entryId ? uuid(payload.entryId, 'Entry ID') : null;
+      const dailyRecordId = payload.dailyRecordId ? uuid(payload.dailyRecordId, 'Daily record ID') : null;
+      if ((entryId ? 1 : 0) + (dailyRecordId ? 1 : 0) !== 1) fail(400, 'INVALID_INPUT', 'Provide exactly one logbook entry or daily record.');
+      const entry = entryId ? await getById(service(), 'logbook_entries', entryId, 'id,placement_id,student_id') : await getById(service(), 'logbook_daily_records', dailyRecordId!, 'id,placement_id,student_id');
       if (actor!.profile.role === 'student') {
         if (entry.student_id !== actor!.id) fail(403, 'FORBIDDEN', 'This attachment is outside your account.');
       } else if (actor!.profile.role === 'hostSupervisor') {
@@ -1288,7 +1483,9 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
         await verifiedHostAccess(ctx, String(placement.student_id), String(placement.id));
       } else if (actor!.profile.role !== 'platformAdmin') fail(403, 'FORBIDDEN', 'This private attachment is not available to your account.');
       else admin(actor!);
-      const { data, error } = await service().from('logbook_attachments').select('object_key,content_type,original_name,size_bytes').eq('entry_id', entryId).eq('active', true).maybeSingle();
+      let attachmentQuery = service().from('logbook_attachments').select('object_key,content_type,original_name,size_bytes').eq('active', true);
+      attachmentQuery = entryId ? attachmentQuery.eq('entry_id', entryId) : attachmentQuery.eq('daily_record_id', dailyRecordId!);
+      const { data, error } = await attachmentQuery.maybeSingle();
       if (error) throw error;
       if (!data) return fail(404, 'NOT_FOUND', 'The requested private attachment is not available.');
       const url = await signedDownloadUrl(r2Config(), String(data.object_key), String(data.content_type));
