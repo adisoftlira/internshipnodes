@@ -32,3 +32,11 @@ Phase 2 defines the PostgreSQL tables, relationships, constraints, triggers, vie
 The production GitHub Actions job deploys the Edge Function and Firebase Hosting only after repository variable `SUPABASE_PHASE3_MIGRATION_APPLIED=true` is set. Apply and verify the Phase 3 migration on the intended Supabase project before setting that variable. The function requires `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`, and `R2_ENDPOINT` in Supabase Edge Function configuration, plus optional `APP_API_ALLOWED_ORIGINS`. Never expose server credentials to frontend code.
 
 Private CVs, verification documents, and logbook attachments use Cloudflare R2 through short-lived signed upload and download URLs issued by `app-api`. Supabase PostgreSQL stores only metadata and object keys in `profile_files` and `logbook_attachments`; R2 objects are not public. The Edge Function validates role, ownership, affiliation, file type, extension, and size before issuing URLs or completing metadata.
+
+## Phase 4 production-readiness controls
+
+Phase 4 adds the additive migration `supabase/migrations/20261214100000_phase4_production_readiness.sql`. It introduces account-scoped notification preferences and delivery tracking, webhook/integration endpoint metadata without raw credentials, bulk data-exchange job status, operational indexes, best-effort API throttling, and database guards that prevent mutation of approved daily and weekly logbook records.
+
+The production workflow requires both `SUPABASE_PHASE3_MIGRATION_APPLIED=true` and `SUPABASE_PHASE4_MIGRATION_APPLIED=true`. These variables are release gates, not proof that the live migrations or RLS matrix have been verified. Review [`docs/phase4-production-readiness-report.md`](docs/phase4-production-readiness-report.md) for the audit, limitations, release sequence, backup/recovery expectations, and manual verification steps.
+
+The notification preference screen controls in-app and email intent. Actual email delivery requires a separately configured provider/worker that consumes `notification_deliveries`; no provider credentials are committed. Integration and bulk exchange tables provide permission-controlled, auditable contracts, but no unverified third-party system is activated automatically.
