@@ -5,6 +5,8 @@ import { Button, Card, EmptyState, MetricCard, PageHeading, Tag, useToast } from
 import { useAuth, type AccountRole } from '../lib/AuthContext';
 import { callApi as callAdminApi } from '../lib/api';
 import { AdminWorkflowQueues } from './AdminWorkflowQueues';
+import { AdminAuditCenter } from './AdminAuditCenter';
+import { AdminOperationalCenter } from './AdminOperationalCenter';
 import { AdminSitePagesPanel } from './AdminSitePagesPanel';
 import { AdminLogbookOversight } from './AdminLogbookOversight';
 import { defaultSiteSettings, mergeSiteSettings, type SiteSocialLink, type SocialPlatform } from '../lib/siteSettings';
@@ -27,13 +29,13 @@ type AdminData = {
   templates: Row[]; enquiries: Row[]; auditLogs: Row[]; organizations: Row[]; institutions: Row[]; placementRequests: Row[]; skills: Row[]; siteSettings: Record<string, unknown> | null;
   metrics: Record<string, { total: number; byStatus: Record<string, number>; byRole: Record<string, number>; byRoleStatus?: Record<string, number>; students?: number; placedStudents?: number; seekingStudents?: number; availableSlots?: number }>;
 };
-type Section = 'overview' | 'reports' | 'logbookOversight' | 'hostWorkflows' | 'placementRequests' | 'internships' | 'operations' | 'users' | 'partners' | 'skills' | 'content' | 'sitePages' | 'siteSettings' | 'enquiries' | 'audit';
+type Section = 'overview' | 'reports' | 'logbookOversight' | 'universityOversight' | 'assessmentOversight' | 'notificationOperations' | 'integrationOperations' | 'hostWorkflows' | 'placementRequests' | 'internships' | 'operations' | 'users' | 'partners' | 'skills' | 'content' | 'sitePages' | 'siteSettings' | 'enquiries' | 'audit';
 type ContentCollection = 'events' | 'resources' | 'faqs' | 'templates' | 'news' | 'testimonials';
 type NetworkKind = 'organization' | 'institution';
 const emptyData: AdminData = { users: [], internships: [], applications: [], placements: [], logbookEntries: [], events: [], resources: [], faqs: [], news: [], testimonials: [], templates: [], enquiries: [], auditLogs: [], organizations: [], institutions: [], placementRequests: [], skills: [], siteSettings: null, metrics: {} };
 const roleLabels: Record<AccountRole, string> = { student: 'Student', hostSupervisor: 'Host supervisor', universityCoordinator: 'University coordinator', institutionAdmin: 'Institution admin', platformAdmin: 'Platform admin' };
 const sections: { id: Section; label: string }[] = [
-  { id: 'overview', label: 'Overview' }, { id: 'reports', label: 'Reports & search' }, { id: 'logbookOversight', label: 'Logbook oversight' }, { id: 'hostWorkflows', label: 'Reports, support & changes' }, { id: 'placementRequests', label: 'Host requests' }, { id: 'internships', label: 'Internships' },
+  { id: 'overview', label: 'Overview' }, { id: 'reports', label: 'Reports & search' }, { id: 'logbookOversight', label: 'Logbook oversight' }, { id: 'universityOversight', label: 'University supervision' }, { id: 'assessmentOversight', label: 'Assessments & competencies' }, { id: 'notificationOperations', label: 'Notification operations' }, { id: 'integrationOperations', label: 'Integrations & exchange' }, { id: 'hostWorkflows', label: 'Reports, support & changes' }, { id: 'placementRequests', label: 'Host requests' }, { id: 'internships', label: 'Internships' },
   { id: 'operations', label: 'Applications & progress' }, { id: 'users', label: 'Users' }, { id: 'partners', label: 'Partners & affiliations' }, { id: 'skills', label: 'Skills & endorsements' },
   { id: 'content', label: 'Public content' }, { id: 'sitePages', label: 'Site pages' }, { id: 'siteSettings', label: 'Site settings' }, { id: 'enquiries', label: 'Enquiries' }, { id: 'audit', label: 'Audit log' },
 ];
@@ -473,11 +475,10 @@ export function AdminPage() {
     </section>;
   }
   function renderAudit() {
-    const sorted = data.auditLogs.slice().sort((a, b) => dateTimestamp(b.createdAt) - dateTimestamp(a.createdAt));
-    return <section className="stack"><div><h2>Administrative audit log</h2><p className="muted small">History entries cannot be edited or deleted. They show who made each change and when, without including private document contents.</p></div><Card>{sorted.length ? <div className="table-wrap"><table><thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Fields</th></tr></thead><tbody>{sorted.map((item) => <tr key={item.id}><td>{dateLabel(item.createdAt)}</td><td>{asString(item.actorUid, 'Operator bootstrap')}<br /><span className="muted small">{asString(item.actorType)}</span></td><td>{asString(item.action)}</td><td>{asString(item.targetType)} / {asString(item.targetId)}</td><td>{Array.isArray(item.changedFields) ? item.changedFields.join(', ') : '—'}</td></tr>)}</tbody></table></div> : <EmptyState title="Audit log is empty">Important admin changes will be recorded here.</EmptyState>}</Card></section>;
+    return <AdminAuditCenter />;
   }
 
-  const sectionContent: Record<Section, () => React.ReactNode> = { overview: renderOverview, reports: renderReports, logbookOversight: () => <AdminLogbookOversight verified={verified} />, hostWorkflows: () => <AdminWorkflowQueues />, placementRequests: renderPlacementRequests, internships: renderInternships, operations: renderOperations, users: renderUsers, partners: renderPartners, skills: renderSkills, content: renderContent, sitePages: () => <AdminSitePagesPanel />, siteSettings: renderSiteSettings, enquiries: renderEnquiries, audit: renderAudit };
+  const sectionContent: Record<Section, () => React.ReactNode> = { overview: renderOverview, reports: renderReports, logbookOversight: () => <AdminLogbookOversight verified={verified} />, universityOversight: () => <AdminOperationalCenter category="supervision" />, assessmentOversight: () => <AdminOperationalCenter category="assessments" />, notificationOperations: () => <AdminOperationalCenter category="notifications" />, integrationOperations: () => <AdminOperationalCenter category="integrations" />, hostWorkflows: () => <AdminWorkflowQueues />, placementRequests: renderPlacementRequests, internships: renderInternships, operations: renderOperations, users: renderUsers, partners: renderPartners, skills: renderSkills, content: renderContent, sitePages: () => <AdminSitePagesPanel />, siteSettings: renderSiteSettings, enquiries: renderEnquiries, audit: renderAudit };
   return <div className="shell admin-shell">
     <aside className="side" aria-label="Administration"><p className="k k admin-label">Admin workspace</p><p className="muted small muted small admin-label--wide">{verifiedAdmin?.email || user?.email || 'Authorized administrator'}</p>{sections.map((item) => <button key={item.id} type="button" aria-pressed={section === item.id} onClick={() => { setSection(item.id); setSearch(''); setActionErrorText(''); }}>{item.label}</button>)}<Button size="small" variant="secondary" className="admin-refresh" onClick={() => void reload()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh data'}</Button></aside>
     <main className="admin-main"><div className="reference-dashboard-heading"><div><span className="k">Platform administration · Uganda</span><h1 className="mt-12">Keep the network <em>moving</em>.</h1><p className="muted">Review records, publish approved opportunities, and maintain the platform from one protected workspace.</p></div><Tag tone="accent">Authorized admin</Tag></div>

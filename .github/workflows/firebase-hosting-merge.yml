@@ -1,18 +1,54 @@
 name: Deploy InternshipNodes to production
 on:
-  push:
+  workflow_run:
+    workflows:
+      - Apply InternshipNodes Supabase migrations
+    types:
+      - completed
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      migration_run_id:
+        description: "Successful production migration workflow run ID for the exact current main commit"
+        required: true
+        type: string
 concurrency:
   group: internshipnodes-production-deploy
   cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read
 jobs:
   build_and_deploy:
-    if: github.ref == 'refs/heads/main'
+    if: (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || 'main' }}
+      - name: Verify successful migration run and exact main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MIGRATION_RUN_ID: ${{ github.event.workflow_run.id || inputs.migration_run_id }}
+          EVENT_NAME: ${{ github.event_name }}
+          EXPECTED_MIGRATION_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$MIGRATION_RUN_ID" =~ ^[0-9]{6,20}$ ]] || { echo "::error::A migration workflow run ID is required"; exit 1; }
+          migration_json="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${MIGRATION_RUN_ID}")"
+          workflow_name="$(jq -r '.name // empty' <<<"$migration_json")"
+          status="$(jq -r '.status // empty' <<<"$migration_json")"
+          conclusion="$(jq -r '.conclusion // empty' <<<"$migration_json")"
+          branch="$(jq -r '.head_branch // empty' <<<"$migration_json")"
+          migration_sha="$(jq -r '.head_sha // empty' <<<"$migration_json")"
+          [[ "$workflow_name" == "Apply InternshipNodes Supabase migrations" && "$status" == "completed" && "$conclusion" == "success" && "$branch" == "main" ]] || { echo "::error::Production deployment requires a successful migration workflow on main"; exit 1; }
+          if [[ "$EVENT_NAME" == "workflow_run" && "$migration_sha" != "$EXPECTED_MIGRATION_SHA" ]]; then echo "::error::Migration workflow event SHA does not match its run"; exit 1; fi
+          checked_out_sha="$(git rev-parse HEAD)"
+          [[ "$checked_out_sha" == "$migration_sha" ]] || { echo "::error::Checked-out source does not match the migrated commit"; exit 1; }
+          current_main_sha="$(git ls-remote origin refs/heads/main | awk '{print $1}')"
+          [[ "$current_main_sha" == "$migration_sha" ]] || { echo "::error::main advanced after migration; apply the approved migrations for the current main commit before deployment"; exit 1; }
+          echo "Verified migration run ${MIGRATION_RUN_ID} for current main commit ${migration_sha}."
       - uses: pnpm/action-setup@v4
         with:
           version: 11.25.0
@@ -21,7 +57,7 @@ jobs:
           node-version: 22
           cache: pnpm
       - name: Run production readiness checks
-        run: pnpm install --frozen-lockfile && pnpm test:all && pnpm test:phase4
+        run: pnpm install --frozen-lockfile && pnpm test:all && pnpm test:phase4 && pnpm test:e2e
       - name: Verify deployment configuration
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}

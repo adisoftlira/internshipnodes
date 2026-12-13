@@ -7,9 +7,14 @@ on:
         description: "Confirm a verified recoverable backup or tested logical dump exists before applying production DDL"
         required: true
         type: boolean
+      restore_test_run_id:
+        description: "Run ID of a successful production backup workflow that logged restore_test=passed"
+        required: true
+        type: string
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   apply_migrations:
@@ -17,9 +22,46 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Verify release source is current main
+        env:
+          EXPECTED_REF: ${{ github.ref }}
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_REF" == "refs/heads/main" ]] || { echo "::error::Production migrations may only run from main"; exit 1; }
+          checked_out_sha="$(git rev-parse HEAD)"
+          [[ "$checked_out_sha" == "$EXPECTED_SHA" ]] || { echo "::error::Checked-out source does not match the workflow commit"; exit 1; }
+          current_main_sha="$(git ls-remote origin refs/heads/main | awk '{print $1}')"
+          [[ "$current_main_sha" == "$EXPECTED_SHA" ]] || { echo "::error::main advanced after this migration run started; dispatch again from current main"; exit 1; }
+
       - uses: supabase/setup-cli@v1
         with:
           version: latest
+
+      - name: Verify recent recovery evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESTORE_TEST_RUN_ID: ${{ inputs.restore_test_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RESTORE_TEST_RUN_ID" =~ ^[0-9]{6,20}$ ]] || { echo "::error::Provide a numeric restore-test workflow run ID"; exit 1; }
+          run_json="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RESTORE_TEST_RUN_ID}")"
+          workflow_name="$(jq -r '.name // empty' <<<"$run_json")"
+          status="$(jq -r '.status // empty' <<<"$run_json")"
+          conclusion="$(jq -r '.conclusion // empty' <<<"$run_json")"
+          branch="$(jq -r '.head_branch // empty' <<<"$run_json")"
+          created_at="$(jq -r '.created_at // empty' <<<"$run_json")"
+          [[ "$workflow_name" == "Backup InternshipNodes production database to R2" ]] || { echo "::error::Recovery evidence must come from the production backup workflow"; exit 1; }
+          [[ "$status" == "completed" && "$conclusion" == "success" && "$branch" == "main" ]] || { echo "::error::The referenced backup workflow must have completed successfully on main"; exit 1; }
+          created_epoch="$(date -u -d "$created_at" +%s)"
+          now_epoch="$(date -u +%s)"
+          (( now_epoch >= created_epoch && now_epoch - created_epoch <= 2592000 )) || { echo "::error::Recovery evidence must be no older than 30 days"; exit 1; }
+          log_file="$(mktemp)"
+          trap 'rm -f "$log_file"' EXIT
+          gh run view "$RESTORE_TEST_RUN_ID" --repo "$GITHUB_REPOSITORY" --log >"$log_file"
+          grep -Fq 'restore_test=passed' "$log_file" || { echo "::error::Backup run did not log a successful restore_test"; exit 1; }
+          grep -Fq 'backup_validation=download_checksum_decrypt_pg_restore_list_and_restore_passed' "$log_file" || { echo "::error::Backup run did not log complete encrypted backup and restore validation"; exit 1; }
+          echo "Verified recoverability evidence from workflow run ${RESTORE_TEST_RUN_ID} (${created_at}); no secret values were read or printed."
 
       - name: Apply only the approved migration sequence
         env:
@@ -38,6 +80,7 @@ jobs:
           test -f supabase/migrations/20261213090000_phase2_university_supervision_assessment.sql
           test -f supabase/migrations/20261214090000_phase3_institution_configuration_analytics.sql
           test -f supabase/migrations/20261214100000_phase4_production_readiness.sql
+          test -f supabase/migrations/20261214110000_phase2_admin_operational_workflows.sql
 
           # The target already records these three earlier migrations. Keep local
           # placeholders so db push can reconcile history without replaying them.
@@ -54,10 +97,11 @@ jobs:
           cp supabase/migrations/20261213090000_phase2_university_supervision_assessment.sql /tmp/release-migrations/
           cp supabase/migrations/20261214090000_phase3_institution_configuration_analytics.sql /tmp/release-migrations/
           cp supabase/migrations/20261214100000_phase4_production_readiness.sql /tmp/release-migrations/
+          cp supabase/migrations/20261214110000_phase2_admin_operational_workflows.sql /tmp/release-migrations/
 
           mv supabase/migrations /tmp/repository-migrations
           mv /tmp/release-migrations supabase/migrations
           # The temporary directory is the reviewed release set above; include-all
           # is limited to that set so Phase 2 can be inserted before remote Phase 3.
-          supabase db push --project-ref stgxmbocnxpchndpdutr --yes --include-all
+          supabase db push --db-url "$SUPABASE_DB_URL" --yes --include-all
           scripts/verify-production-schema.sh
