@@ -26,12 +26,47 @@ downloaded_file="$work_dir/internshipnodes.downloaded.dump.enc"
 restore_dir="$work_dir/restored"
 mkdir -m 700 "$dump_dir" "$restore_dir"
 
+critical_tables=(
+  organizations institutions profiles internship_listings applications placements
+  logbook_entries notifications audit_logs support_conversations
+  supervision_configurations competency_frameworks placement_assessments
+  notification_deliveries integration_endpoints data_exchange_jobs
+  api_rate_limit_events support_internal_notes
+)
+
+source_major="$(psql "$SUPABASE_DB_URL" --no-psqlrc --tuples-only --no-align --set ON_ERROR_STOP=1 \
+  --command "SELECT current_setting('server_version_num')::integer / 10000;" | tr -d '[:space:]')"
+restore_major="$(psql "$RESTORE_TEST_DB_URL" --no-psqlrc --tuples-only --no-align --set ON_ERROR_STOP=1 \
+  --command "SELECT current_setting('server_version_num')::integer / 10000;" | tr -d '[:space:]')"
+if [[ "$source_major" != "$restore_major" ]]; then
+  echo "RESTORE_TEST_DB_URL PostgreSQL major version $restore_major does not match production major version $source_major; provision a compatible restore target before retrying" >&2
+  exit 1
+fi
+
+source_has_realtime="$(psql "$SUPABASE_DB_URL" --no-psqlrc --tuples-only --no-align --set ON_ERROR_STOP=1 \
+  --command "SELECT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime');" | tr -d '[:space:]')"
+if [[ "$source_has_realtime" != "t" ]]; then
+  echo "Production database does not expose the expected supabase_realtime publication; refusing to validate an incomplete provider-managed restore" >&2
+  exit 1
+fi
+
 target_has_app_state="$(psql "$RESTORE_TEST_DB_URL" --no-psqlrc --tuples-only --no-align --set ON_ERROR_STOP=1 \
   --command "SELECT (to_regclass('public.profiles') IS NOT NULL) OR EXISTS (SELECT 1 FROM auth.users LIMIT 1);")"
 if [[ "$target_has_app_state" != "f" ]]; then
   echo "RESTORE_TEST_DB_URL must point to a fresh, separate Supabase test project with no public.profiles table or Auth users; provision a new target before retrying" >&2
   exit 1
 fi
+
+target_has_realtime="$(psql "$RESTORE_TEST_DB_URL" --no-psqlrc --tuples-only --no-align --set ON_ERROR_STOP=1 \
+  --command "SELECT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime');" | tr -d '[:space:]')"
+if [[ "$target_has_realtime" != "t" ]]; then
+  psql "$RESTORE_TEST_DB_URL" --no-psqlrc --set ON_ERROR_STOP=1 \
+    --command="CREATE PUBLICATION supabase_realtime;"
+fi
+target_has_realtime="$(psql "$RESTORE_TEST_DB_URL" --no-psqlrc --tuples-only --no-align --set ON_ERROR_STOP=1 \
+  --command "SELECT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime');" | tr -d '[:space:]')"
+[[ "$target_has_realtime" == "t" ]] || { echo "Restore target could not provide the supabase_realtime publication" >&2; exit 1; }
+echo "restore_target_compatibility=passed postgres_major=$source_major supabase_realtime=present"
 
 # Supabase's CLI applies platform-specific filtering for managed schemas and roles.
 supabase db dump --remote="$SUPABASE_DB_URL" -f "$dump_dir/roles.sql" --role-only
@@ -40,6 +75,15 @@ supabase db dump --remote="$SUPABASE_DB_URL" -f "$dump_dir/data.sql" --use-copy 
   -x "storage.buckets_vectors" -x "storage.vector_indexes"
 for file in roles.sql schema.sql data.sql; do
   test -s "$dump_dir/$file" || { echo "Supabase CLI produced an empty $file" >&2; exit 1; }
+done
+
+counts_file="$work_dir/source-counts.tsv"
+: > "$counts_file"
+for table in "${critical_tables[@]}"; do
+  count="$(psql "$SUPABASE_DB_URL" --no-psqlrc --tuples-only --no-align --set ON_ERROR_STOP=1 \
+    --command "SELECT count(*) FROM public.\"$table\";" | tr -d '[:space:]')"
+  [[ "$count" =~ ^[0-9]+$ ]] || { echo "Could not fingerprint production row count for public.$table" >&2; exit 1; }
+  printf '%s\t%s\n' "$table" "$count" >> "$counts_file"
 done
 
 echo "Temporary storage before archive creation:"
@@ -73,11 +117,26 @@ for file in roles.sql schema.sql data.sql; do
 done
 
 psql "$RESTORE_TEST_DB_URL" --no-psqlrc --single-transaction --set ON_ERROR_STOP=1 \
-  --command="DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN EXECUTE 'CREATE PUBLICATION supabase_realtime'; END IF; END \$\$;" \
   --file="$restore_dir/roles.sql" \
   --file="$restore_dir/schema.sql" \
   --command='SET session_replication_role = replica' \
   --file="$restore_dir/data.sql"
+
+while IFS=$'\t' read -r table expected_count; do
+  actual_count="$(psql "$RESTORE_TEST_DB_URL" --no-psqlrc --tuples-only --no-align --set ON_ERROR_STOP=1 \
+    --command "SELECT count(*) FROM public.\"$table\";" | tr -d '[:space:]')"
+  [[ "$actual_count" == "$expected_count" ]] || {
+    echo "Restored row-count fingerprint mismatch for public.$table: production=$expected_count restore=$actual_count; refusing to mark backup valid" >&2
+    exit 1
+  }
+done < "$counts_file"
+for table in "${critical_tables[@]}"; do
+  restored_relation="$(psql "$RESTORE_TEST_DB_URL" --no-psqlrc --tuples-only --no-align --set ON_ERROR_STOP=1 \
+    --command "SELECT to_regclass('public.$table') IS NOT NULL;" | tr -d '[:space:]')"
+  [[ "$restored_relation" == "t" ]] || { echo "Restored catalog is missing public.$table" >&2; exit 1; }
+done
+echo "restore_catalog=passed critical_tables=${#critical_tables[@]}"
+echo "restore_row_counts=passed critical_tables=${#critical_tables[@]}"
 echo "restore_test=passed"
 
 echo "backup_object=s3://${R2_BUCKET_NAME}/${BACKUP_OBJECT_KEY}"
