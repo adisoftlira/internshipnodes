@@ -73,6 +73,7 @@ for file in roles.sql schema.sql data.sql; do
 done
 
 psql "$RESTORE_TEST_DB_URL" --no-psqlrc --single-transaction --set ON_ERROR_STOP=1 \
+  --command="DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN EXECUTE 'CREATE PUBLICATION supabase_realtime'; END IF; END \$\$;" \
   --file="$restore_dir/roles.sql" \
   --file="$restore_dir/schema.sql" \
   --command='SET session_replication_role = replica' \
