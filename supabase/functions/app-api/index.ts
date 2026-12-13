@@ -1961,6 +1961,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
     }
     case 'dashboard': return adminDashboard(ctx);
     case 'adminQueryRecords': return adminQuery(payload, ctx);
+    case 'getAdminLogbookOversight': return adminLogbookOversight(payload, ctx);
     case 'getAdminSitePages': {
       mustAdmin(); const { data, error } = await service().from('site_pages').select('*').order('key'); if (error) throw error;
       return { pages: [...SITE_KEYS].map((key) => { const page = (data ?? []).find((row) => String((row as Dict).key) === key) as Dict | undefined; return { key, page: page ? { ...asDict(camel(page)), ...flattenSiteData(page.sections) } : null }; }) };
@@ -2384,6 +2385,92 @@ async function adminQuery(payload: Dict, ctx: Context): Promise<unknown> {
     return result;
   }));
   return { records: converted, nextCursor: rows.length === pageSize ? String(offset + pageSize) : null, pageSize, total: count ?? 0, filteredTotal: count ?? 0, scanned: converted.length, scanCapReached: false, sortBy, sortDir };
+}
+
+async function adminLogbookOversight(payload: Dict, ctx: Context): Promise<unknown> {
+  if (!ctx.actor) return fail(401, 'UNAUTHENTICATED', 'Sign in to continue.'); admin(ctx.actor);
+  const db = ctx.service();
+  const pageSize = Math.min(integer(payload.pageSize ?? 20, 'Page size', 1, 50), 50);
+  const offset = offsetFrom(payload.cursor);
+  const status = payload.status ? enumValue(payload.status, 'Placement status', ['active', 'completed', 'cancelled', 'archived']) : '';
+  const attention = enumValue(payload.attention ?? 'all', 'Attention filter', ['all', 'pending', 'overdue', 'missing']);
+  const institutionId = payload.institutionId ? uuid(payload.institutionId, 'Institution ID') : '';
+  const organizationId = payload.organizationId ? uuid(payload.organizationId, 'Organisation ID') : '';
+  const studentId = payload.studentId ? uuid(payload.studentId, 'Student ID') : '';
+  const from = payload.from ? parseDate(payload.from, 'From date', false)! : '';
+  const to = payload.to ? parseDate(payload.to, 'To date', false)! : '';
+  if (from && to && Date.parse(from) > Date.parse(to)) fail(400, 'INVALID_INPUT', 'The start date must not be after the end date.');
+  const requestedSort = text(payload.sortBy ?? 'start_date', 'Sort field', 40, false) || 'start_date';
+  const sortBy = ['start_date', 'created_at', 'status'].includes(requestedSort) ? requestedSort : fail(400, 'INVALID_INPUT', 'This oversight sort field is not supported.');
+  const sortDir = enumValue(payload.sortDir ?? 'desc', 'Sort direction', ['asc', 'desc']);
+  const ascending = sortDir === 'asc';
+  const q = payload.q ? text(payload.q, 'Search', 120).replace(/[%_,()]/g, ' ').trim() : '';
+
+  let placementQuery = db.from('placements').select('id,student_id,organization_id,institution_id,supervisor_id,internship_id,status,start_date,end_date,created_at,assigned_at', { count: 'exact' });
+  if (status) placementQuery = placementQuery.eq('status', status);
+  if (institutionId) placementQuery = placementQuery.eq('institution_id', institutionId);
+  if (organizationId) placementQuery = placementQuery.eq('organization_id', organizationId);
+  if (studentId) placementQuery = placementQuery.eq('student_id', studentId);
+  if (from) placementQuery = placementQuery.gte('start_date', from.slice(0, 10));
+  if (to) placementQuery = placementQuery.lte('start_date', to.slice(0, 10));
+  if (/^[0-9a-f-]{36}$/i.test(q)) placementQuery = placementQuery.eq('id', q);
+  const allPlacementResult = await placementQuery.order(sortBy, { ascending, nullsFirst: false }).order('id', { ascending }).limit(10001);
+  if (allPlacementResult.error) throw allPlacementResult.error;
+  const rawPlacements = (allPlacementResult.data ?? []) as Dict[];
+  const allPlacements = rawPlacements.slice(0, 10000);
+  const placementIds = allPlacements.map((row) => String(row.id));
+  const capReached = rawPlacements.length > 10000;
+  const [{ data: daily, error: dailyError }, { data: attendance, error: attendanceError }, { data: weekly, error: weeklyError }] = await Promise.all([
+    placementIds.length ? db.from('logbook_daily_records').select('id,placement_id,student_id,activity_date,category,title,hours_spent,status,submitted_at,reviewed_at,review_note').in('placement_id', placementIds).order('activity_date', { ascending: false }).limit(20000) : Promise.resolve({ data: [], error: null }),
+    placementIds.length ? db.from('logbook_attendance').select('id,placement_id,student_id,attendance_date,status,hours_worked,check_in,check_out,verified_by,verified_at,absence_reason').in('placement_id', placementIds).order('attendance_date', { ascending: false }).limit(20000) : Promise.resolve({ data: [], error: null }),
+    placementIds.length ? db.from('logbook_weekly_reports').select('id,placement_id,student_id,week_start,week_end,total_hours,status,submitted_at,reviewed_at,review_note').in('placement_id', placementIds).order('week_start', { ascending: false }).limit(20000) : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (dailyError) throw dailyError; if (attendanceError) throw attendanceError; if (weeklyError) throw weeklyError;
+  const dailyRows = (daily ?? []) as Dict[]; const attendanceRows = (attendance ?? []) as Dict[]; const weeklyRows = (weekly ?? []) as Dict[];
+  const idsFor = (rows: Dict[]) => [...new Set(rows.map((row) => String(row.student_id)).filter(Boolean))];
+  const studentIds = [...new Set([...allPlacements.map((row) => String(row.student_id)), ...idsFor(dailyRows), ...idsFor(attendanceRows), ...idsFor(weeklyRows)])];
+  const organizationIds = [...new Set(allPlacements.map((row) => String(row.organization_id)).filter(Boolean))];
+  const institutionIds = [...new Set(allPlacements.map((row) => String(row.institution_id)).filter(Boolean))];
+  const supervisorIds = [...new Set(allPlacements.map((row) => String(row.supervisor_id)).filter(Boolean))];
+  const listingIds = [...new Set(allPlacements.map((row) => String(row.internship_id)).filter(Boolean))];
+  const [{ data: students, error: studentsError }, { data: organizations, error: organizationsError }, { data: institutions, error: institutionsError }, { data: supervisors, error: supervisorsError }, { data: listings, error: listingsError }] = await Promise.all([
+    studentIds.length ? db.from('profiles').select('id,display_name,email,course,role').in('id', studentIds) : Promise.resolve({ data: [], error: null }),
+    organizationIds.length ? db.from('organizations').select('id,name,status').in('id', organizationIds) : Promise.resolve({ data: [], error: null }),
+    institutionIds.length ? db.from('institutions').select('id,name,status').in('id', institutionIds) : Promise.resolve({ data: [], error: null }),
+    supervisorIds.length ? db.from('profiles').select('id,display_name,email,role').in('id', supervisorIds) : Promise.resolve({ data: [], error: null }),
+    listingIds.length ? db.from('internship_listings').select('id,title,role').in('id', listingIds) : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (studentsError) throw studentsError; if (organizationsError) throw organizationsError; if (institutionsError) throw institutionsError; if (supervisorsError) throw supervisorsError; if (listingsError) throw listingsError;
+  const byId = (rows: unknown[]) => new Map((rows as Dict[]).map((row) => [String(row.id), row]));
+  const studentById = byId(students ?? []); const organizationById = byId(organizations ?? []); const institutionById = byId(institutions ?? []); const supervisorById = byId(supervisors ?? []); const listingById = byId(listings ?? []);
+  const dailyByPlacement = new Map<string, Dict[]>(); const attendanceByPlacement = new Map<string, Dict[]>(); const weeklyByPlacement = new Map<string, Dict[]>();
+  const bucket = (map: Map<string, Dict[]>, row: Dict) => map.set(String(row.placement_id), [...(map.get(String(row.placement_id)) ?? []), row]);
+  for (const row of dailyRows) bucket(dailyByPlacement, row); for (const row of attendanceRows) bucket(attendanceByPlacement, row); for (const row of weeklyRows) bucket(weeklyByPlacement, row);
+  const today = new Date(); const recentDate = new Date(today.getTime() - 6 * 86400000).toISOString().slice(0, 10);
+  const weekStart = new Date(today); weekStart.setUTCDate(today.getUTCDate() - ((today.getUTCDay() + 6) % 7)); const weekStartIso = weekStart.toISOString().slice(0, 10);
+  const summarize = (placement: Dict) => {
+    const id = String(placement.id); const dailyFor = dailyByPlacement.get(id) ?? []; const attendanceFor = attendanceByPlacement.get(id) ?? []; const weeklyFor = weeklyByPlacement.get(id) ?? [];
+    const active = placement.status === 'active'; const pending = dailyFor.some((row) => row.status === 'pending') || weeklyFor.some((row) => row.status === 'pending');
+    const overdueDaily = active && !dailyFor.some((row) => String(row.activity_date) >= recentDate);
+    const overdueWeekly = active && !weeklyFor.some((row) => String(row.week_start) >= weekStartIso);
+    const attendanceGap = active && !attendanceFor.some((row) => String(row.attendance_date) >= recentDate);
+    const missing = overdueDaily || overdueWeekly || attendanceGap;
+    const attentionFlags = [...(pending ? ['pending_review'] : []), ...(overdueDaily ? ['daily_submission_overdue'] : []), ...(overdueWeekly ? ['weekly_report_overdue'] : []), ...(attendanceGap ? ['attendance_gap'] : [])];
+    return { pending, missing, overdue: overdueDaily || overdueWeekly, attentionFlags, dailyFor, attendanceFor, weeklyFor };
+  };
+  const filtered = allPlacements.filter((placement) => {
+    const student = studentById.get(String(placement.student_id)); const org = organizationById.get(String(placement.organization_id)); const institution = institutionById.get(String(placement.institution_id));
+    const matchesSearch = !q || [placement.id, student?.display_name, student?.email, org?.name, institution?.name].some((value) => String(value ?? '').toLowerCase().includes(q.toLowerCase()));
+    const summary = summarize(placement); const matchesAttention = attention === 'all' || (attention === 'pending' && summary.pending) || (attention === 'overdue' && summary.overdue) || (attention === 'missing' && summary.missing);
+    return matchesSearch && matchesAttention;
+  });
+  const page = filtered.slice(offset, offset + pageSize);
+  const records = page.map((placement) => {
+    const summary = summarize(placement); const student = studentById.get(String(placement.student_id)); const supervisor = supervisorById.get(String(placement.supervisor_id));
+    const details = { dailyRecords: summary.dailyFor.slice(0, 20), attendance: summary.attendanceFor.slice(0, 20), weeklyReports: summary.weeklyFor.slice(0, 20) };
+    return { id: placement.id, placementId: placement.id, student: student ? camel(student) : null, supervisor: supervisor ? camel(supervisor) : null, institution: institutionById.get(String(placement.institution_id)) ? camel(institutionById.get(String(placement.institution_id))!) : null, organization: organizationById.get(String(placement.organization_id)) ? camel(organizationById.get(String(placement.organization_id))!) : null, internship: listingById.get(String(placement.internship_id)) ? camel(listingById.get(String(placement.internship_id))!) : null, placement: camel(placement), summary: { dailyRecords: summary.dailyFor.length, pendingDailyRecords: summary.dailyFor.filter((row) => row.status === 'pending').length, returnedDailyRecords: summary.dailyFor.filter((row) => row.status === 'returned').length, approvedDailyRecords: summary.dailyFor.filter((row) => row.status === 'approved').length, attendanceDays: summary.attendanceFor.length, attendanceHours: Math.round(summary.attendanceFor.reduce((sum, row) => sum + Number(row.hours_worked ?? 0), 0) * 100) / 100, unverifiedAttendance: summary.attendanceFor.filter((row) => !row.verified_at).length, weeklyReports: summary.weeklyFor.length, pendingWeeklyReports: summary.weeklyFor.filter((row) => row.status === 'pending').length, returnedWeeklyReports: summary.weeklyFor.filter((row) => row.status === 'returned').length, approvedWeeklyReports: summary.weeklyFor.filter((row) => row.status === 'approved').length, attentionFlags: summary.attentionFlags }, details };
+  });
+  return { records, nextCursor: offset + page.length < filtered.length ? String(offset + page.length) : null, pageSize, total: allPlacementResult.count ?? allPlacements.length, filteredTotal: filtered.length, scanned: allPlacements.length, scanCapReached: capReached, filters: { status, attention, institutionId: institutionId || null, organizationId: organizationId || null, studentId: studentId || null, from: from || null, to: to || null, q: q || null }, generatedAt: new Date().toISOString() };
 }
 
 async function readLimitedBody(request: Request): Promise<string> {
