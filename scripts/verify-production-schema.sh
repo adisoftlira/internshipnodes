@@ -10,6 +10,7 @@ insert into expected_migrations(version) values
   ('20261209040000'),
   ('20261209130000'),
   ('20261213080000'),
+  ('20261213140000'),
   ('20261213090000'),
   ('20261214090000'),
   ('20261214100000');
@@ -29,6 +30,7 @@ end $$;
 
 create temporary table expected_tables(name text primary key);
 insert into expected_tables(name) values
+  ('placement_history'),
   ('supervision_configurations'), ('competency_frameworks'), ('competencies'),
   ('placement_competencies'), ('competency_assessments'), ('assessment_rubrics'),
   ('assessment_criteria'), ('placement_assessments'), ('placement_assessment_scores'),
@@ -65,6 +67,7 @@ end $$;
 create temporary table expected_functions(name text primary key);
 insert into expected_functions(name) values
   ('set_updated_at'), ('is_platform_admin'),
+  ('admin_change_placement_status'), ('admin_change_placement_supervisor'), ('admin_dashboard_metrics'),
   ('prevent_finalised_assessment_mutation'), ('prevent_approved_logbook_mutation');
 do $$
 declare missing text;
@@ -82,6 +85,9 @@ end $$;
 
 create temporary table expected_objects(object_type text, object_name text, primary key(object_type, object_name));
 insert into expected_objects values
+  ('trigger','placement_history_append_only_guard'),
+  ('trigger','profiles_institution_admin_affiliation_guard'),
+  ('trigger','institutions_institution_admin_status_guard'),
   ('trigger','supervision_configurations_updated_at'),
   ('trigger','competency_frameworks_updated_at'),
   ('trigger','competency_assessments_updated_at'),
@@ -110,6 +116,8 @@ insert into expected_objects values
   ('index','api_rate_limit_window_idx'),
   ('index','api_rate_limit_cleanup_idx'),
   ('index','placements_institution_status_dates_idx'),
+  ('index','placement_history_placement_occurred_idx'),
+  ('index','profiles_institution_role_status_created_idx'),
   ('index','logbook_entries_placement_status_submitted_idx'),
   ('index','assessments_due_status_idx'),
   ('policy','supervision_configuration_institution_select'),
