@@ -80,6 +80,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(supabaseConfigured);
   const [error, setError] = useState('');
   const sequence = useRef(0);
+  const profileRequest = useRef<Promise<WhoAmI> | null>(null);
+  const lastProfileRefresh = useRef(0);
 
   useEffect(() => {
     if (!supabase) {
@@ -121,7 +123,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setProfile(null);
       return;
     }
-    const result = await callApi<WhoAmI>('whoAmI', {}, token);
+    if (!profileRequest.current) profileRequest.current = callApi<WhoAmI>('whoAmI', {}, token).finally(() => { profileRequest.current = null; });
+    const result = await profileRequest.current;
+    lastProfileRefresh.current = Date.now();
     setProfile(result.profile);
     setError(statusMessage(result.profile.status));
   }, []);
@@ -129,6 +133,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!session?.access_token) return;
     const handleFocus = () => {
+      if (Date.now() - lastProfileRefresh.current < 30_000) return;
       void refreshProfile().catch((cause: unknown) => {
         setError(cause instanceof Error ? cause.message : 'Your account permissions could not be refreshed.');
       });
@@ -148,8 +153,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let active = true;
     setLoading(true);
     setError('');
-    void callApi<WhoAmI>('whoAmI', {}, session.access_token).then((result) => {
+    if (!profileRequest.current) profileRequest.current = callApi<WhoAmI>('whoAmI', {}, session.access_token).finally(() => { profileRequest.current = null; });
+    const request = profileRequest.current;
+    void request.then((result) => {
       if (!active || current !== sequence.current) return;
+      lastProfileRefresh.current = Date.now();
       setProfile(result.profile);
       if (result.profile.status !== 'active') setError(statusMessage(result.profile.status));
     }).catch((cause: unknown) => {

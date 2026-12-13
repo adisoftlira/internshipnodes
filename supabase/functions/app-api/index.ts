@@ -10,6 +10,8 @@ const MAX_BODY_BYTES = 64 * 1024;
 const RATE_WINDOW_MS = 60_000;
 const RATE_LIMITS = { anonymous: 60, authenticated: 120 };
 const rateBuckets = new Map<string, { startedAt: number; count: number }>();
+let publicInsightsCache: { expiresAt: number; data: unknown } | null = null;
+let publicInsightsInFlight: Promise<unknown> | null = null;
 const DEFAULT_ORIGINS = new Set([
   'https://aditernship.web.app', 'https://aditernship.firebaseapp.com',
   'http://localhost:5173', 'http://127.0.0.1:5173',
@@ -543,17 +545,24 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       return { records: (data ?? []).map((row) => ({ ...asDict(camel(row)), placementCount: counts.get(String((row as Dict).id)) ?? 0 })) };
     }
     case 'getPublicInsights': {
-      const { data, error } = await client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY')).from('public_internship_listings').select('id,slots_available,region,district,discipline,institution_name,published_at').limit(5000);
-      if (error) throw error;
-      const rows = (data ?? []) as Dict[];
-      const counts = (key: string) => {
-        const map = new Map<string, number>();
-        for (const row of rows) { const label = String(row[key] ?? '').trim(); if (label) map.set(label, (map.get(label) ?? 0) + 1); }
-        return [...map].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
-      };
-      const months = new Map<string, number>();
-      for (const row of rows) { const date = new Date(String(row.published_at ?? '')); if (!Number.isNaN(date.getTime())) { const key = date.toISOString().slice(0, 7); months.set(key, (months.get(key) ?? 0) + 1); } }
-      return { totals: { placements: rows.length, slots: rows.reduce((sum, row) => sum + Number(row.slots_available ?? 0), 0), regions: new Set(rows.map((row) => row.region)).size }, byRegion: counts('region'), byDistrict: counts('district'), byDiscipline: counts('discipline'), byInstitution: counts('institution_name'), trends: [...months].sort(([a], [b]) => a.localeCompare(b)).map(([label, count]) => ({ label, count })) };
+      const now = Date.now();
+      if (publicInsightsCache && publicInsightsCache.expiresAt > now) return publicInsightsCache.data;
+      if (!publicInsightsInFlight) {
+        publicInsightsInFlight = (async () => {
+          const { data, error } = await client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY')).from('public_internship_listings').select('id,slots_available,region,district,discipline,institution_name,published_at').limit(5000);
+          if (error) throw error;
+          const rows = (data ?? []) as Dict[];
+          const counts = (key: string) => {
+            const map = new Map<string, number>();
+            for (const row of rows) { const label = String(row[key] ?? '').trim(); if (label) map.set(label, (map.get(label) ?? 0) + 1); }
+            return [...map].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+          };
+          const months = new Map<string, number>();
+          for (const row of rows) { const date = new Date(String(row.published_at ?? '')); if (!Number.isNaN(date.getTime())) { const key = date.toISOString().slice(0, 7); months.set(key, (months.get(key) ?? 0) + 1); } }
+          return { totals: { placements: rows.length, slots: rows.reduce((sum, row) => sum + Number(row.slots_available ?? 0), 0), regions: new Set(rows.map((row) => row.region)).size }, byRegion: counts('region'), byDistrict: counts('district'), byDiscipline: counts('discipline'), byInstitution: counts('institution_name'), trends: [...months].sort(([a], [b]) => a.localeCompare(b)).map(([label, count]) => ({ label, count })) };
+        })().then((data) => { publicInsightsCache = { data, expiresAt: Date.now() + 5 * 60_000 }; return data; }).finally(() => { publicInsightsInFlight = null; });
+      }
+      return await publicInsightsInFlight;
     }
     case 'getPublicStudentDirectory': {
       const elevated = service();
