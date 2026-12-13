@@ -27,7 +27,16 @@ test('backup uses Supabase-aware role, schema, and data dumps instead of raw pg_
   assert.match(script, /supabase db dump --remote="\$SUPABASE_DB_URL" -f .*schema\.sql"/);
   assert.match(script, /supabase db dump --remote="\$SUPABASE_DB_URL" -f .*data\.sql" --use-copy --data-only/);
   assert.doesNotMatch(script, /(^|\s)pg_dump\b|\bpg_restore\b/m, 'raw pg_dump/pg_restore path must not return');
-  assert.match(script, /tar -czf/, 'SQL dump files must be packaged before encryption');
+  assert.match(script, /tar -czf - -C "\$dump_dir" roles\.sql schema\.sql data\.sql\s*\|\s*openssl enc/s, 'compressed SQL stream must go directly into encryption');
+  assert.doesNotMatch(script, /archive_file|restored_archive/, 'avoid duplicate plaintext archive files on the runner');
+});
+
+test('backup minimizes temporary storage and streams decryption into restore extraction', () => {
+  assert.match(script, /df -h "\$work_dir"/);
+  assert.match(script, /du -sh "\$dump_dir"/);
+  assert.match(script, /openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BACKUP_ENCRYPTION_KEY -in "\$downloaded_file"\s*\|\s*tar -xzf - -C "\$restore_dir"/);
+  assert.match(script, /rm -f "\$encrypted_file"/);
+  assert.match(script, /rm -f "\$downloaded_file"/);
 });
 
 test('encrypted backup is downloaded, checksum-verified, decrypted, and fully restored atomically', () => {
