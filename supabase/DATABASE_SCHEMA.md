@@ -48,6 +48,8 @@ The Edge Function contract, action permissions, request/response format, require
 
 Static tests run with `pnpm test:database-schema` and `pnpm test:security-bundle`. The security tests inspect auth, role and ownership boundaries, application slot RPCs, logbook review compare-and-set, assessment mutation removal, support participants, notification scoping, public column grants, request limits, and the R2 file authorization contract. These are source/schema regression tests. They do not substitute for running policies and transactions against PostgreSQL.
 
+Live cross-institution verification is defined in [`tests/integration/README.md`](../tests/integration/README.md) and runs with `pnpm test:integration:rls` against a dedicated Supabase project. It signs in dedicated fixture users through Auth, tests direct RLS reads/mutations and deployed Edge Function RBAC, and intentionally skips when `SUPABASE_TEST_URL`, `SUPABASE_TEST_ANON_KEY`, or `SUPABASE_RLS_FIXTURE` is absent. It never uses the service-role key or production data.
+
 ## Cloudflare R2 file storage
 
 `profile_files` and `logbook_attachments` store metadata and private R2 object keys. The Edge Function issues five-minute signed upload and download URLs after authenticated ownership, role, affiliation, file-type, and size checks. Completion performs an R2 `HeadObject` verification before inserting metadata. R2 credentials remain Supabase Edge Function secrets, and no public bucket or frontend credential is used.

@@ -1,0 +1,42 @@
+{
+  "institutions": {
+    "institutionA": "00000000-0000-0000-0000-000000000001",
+    "institutionB": "00000000-0000-0000-0000-000000000002"
+  },
+  "users": {
+    "studentA": {
+      "id": "00000000-0000-0000-0000-000000000011",
+      "email": "rls-student-a@example.invalid",
+      "password": "replace-with-dedicated-test-password"
+    },
+    "coordinatorA": {
+      "id": "00000000-0000-0000-0000-000000000012",
+      "email": "rls-coordinator-a@example.invalid",
+      "password": "replace-with-dedicated-test-password"
+    },
+    "institutionAdminA": {
+      "id": "00000000-0000-0000-0000-000000000013",
+      "email": "rls-institution-admin-a@example.invalid",
+      "password": "replace-with-dedicated-test-password"
+    },
+    "unverifiedCoordinator": {
+      "id": "00000000-0000-0000-0000-000000000014",
+      "email": "rls-unverified-coordinator@example.invalid",
+      "password": "replace-with-dedicated-test-password"
+    },
+    "platformAdmin": {
+      "id": "00000000-0000-0000-0000-000000000015",
+      "email": "rls-platform-admin@example.invalid",
+      "password": "replace-with-dedicated-test-password"
+    }
+  },
+  "records": {
+    "placementA": "00000000-0000-0000-0000-000000000101",
+    "placementB": "00000000-0000-0000-0000-000000000102",
+    "configurationB": "00000000-0000-0000-0000-000000000103",
+    "logbookTemplateB": "00000000-0000-0000-0000-000000000104",
+    "reportTemplateB": "00000000-0000-0000-0000-000000000105",
+    "activeConfigurationA": "00000000-0000-0000-0000-000000000106",
+    "retiredConfigurationA": "00000000-0000-0000-0000-000000000107"
+  }
+}
