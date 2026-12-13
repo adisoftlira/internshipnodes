@@ -43,7 +43,7 @@ openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BACKUP_ENCRYPTION_KEY -in "$downlo
 pg_restore --list "$restored_file" > "$work_dir/restore-manifest.txt"
 test -s "$work_dir/restore-manifest.txt"
 
-pg_restore --exit-on-error --no-owner --no-acl --dbname="$RESTORE_TEST_DB_URL" "$restored_file"
+pg_restore --exit-on-error --clean --if-exists --no-owner --no-acl --dbname="$RESTORE_TEST_DB_URL" "$restored_file"
 echo "restore_test=passed"
 
 echo "backup_object=s3://${R2_BUCKET_NAME}/${BACKUP_OBJECT_KEY}"
