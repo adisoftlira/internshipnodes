@@ -8,9 +8,11 @@
     "dev": "vite --host 0.0.0.0",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 0.0.0.0",
+    "lint": "biome lint --only=correctness/noUnusedVariables --only=correctness/noUnreachable --only=correctness/noUnusedImports --only=suspicious/noDebugger --only=complexity/noUselessSwitchCase src tests/e2e/navigation.spec.mjs playwright.config.mjs",
     "typecheck": "tsc --noEmit",
     "test:database-schema": "node --test tests/database-schema.test.mjs tests/phase2-6-reconciliation.test.mjs tests/phase2-7-preparation.test.mjs",
-    "test:security-bundle": "node --test tests/frontend-security.test.mjs tests/phase3-api-security.test.mjs tests/hosting-security.test.mjs"
+    "test:security-bundle": "node --test tests/frontend-security.test.mjs tests/phase3-api-security.test.mjs tests/hosting-security.test.mjs",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",
@@ -19,6 +21,8 @@
     "react-router-dom": "7.18.7"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
+    "@playwright/test": "^1.66.0",
     "@types/react": "19.3.2",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.0",

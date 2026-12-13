@@ -1,5 +1,5 @@
 import { AuthLink } from '../components/AuthLink';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Card, EmptyState, PageHeading, Tag, useToast } from '../components/ui';
 import { useAuth } from '../lib/AuthContext';
@@ -41,21 +41,26 @@ export function OrganizationDashboardPage() {
   const [error, setError] = useState('');
   const [errorScope, setErrorScope] = useState('');
   const [formError, setFormError] = useState('');
+  const [openingCvId, setOpeningCvId] = useState('');
   const [retry, setRetry] = useState(0);
   const [reviewPage, setReviewPage] = useState(0);
+  const loadSequence = useRef(0);
 
   const load = useCallback(async () => {
+    const sequence = ++loadSequence.current;
     if (!scopeKey) return;
     setLoading(true);
     setError('');
     try {
       const result = await callApi<Workspace>('getMyLogbookWorkspace');
+      if (sequence !== loadSequence.current) return;
       setWorkspace(result);
       if (result.affiliation?.status === 'verified') {
         const [requestResult, skillResult] = await Promise.all([
           callApi<{ records: HostRequest[] }>('getMyPlacementRequests'),
           callApi<{ records: HostSkill[] }>('getMySkillWorkspace'),
         ]);
+        if (sequence !== loadSequence.current) return;
         setRequests(requestResult.records);
         setSkills(skillResult.records);
       } else {
@@ -64,16 +69,33 @@ export function OrganizationDashboardPage() {
       }
       setWorkspaceScope(scopeKey);
     } catch (cause) {
+      if (sequence !== loadSequence.current) return;
       setError(cause instanceof Error ? cause.message : 'The host workspace could not be loaded.');
       setErrorScope(scopeKey);
-    } finally { setLoading(false); }
+    } finally { if (sequence === loadSequence.current) setLoading(false); }
   }, [scopeKey]);
 
   useEffect(() => {
-    if (!scopeKey) { setWorkspace(emptyWorkspace); setRequests([]); setSkills([]); setWorkspaceScope(''); setLoading(false); setError(''); setErrorScope(''); return; }
+    if (!scopeKey) { loadSequence.current += 1; setWorkspace(emptyWorkspace); setRequests([]); setSkills([]); setWorkspaceScope(''); setLoading(false); setError(''); setErrorScope(''); return; }
     setWorkspace(emptyWorkspace); setRequests([]); setSkills([]); setWorkspaceScope(''); setLoading(true); setError(''); setErrorScope('');
     void load();
+    return () => { loadSequence.current += 1; };
   }, [scopeKey, retry, load]);
+
+  async function openStudentCv(placement: Placement) {
+    const popup = window.open('about:blank', '_blank');
+    if (!popup) { setFormError('Allow pop-ups for this site to open the private student CV.'); return; }
+    popup.opener = null;
+    setOpeningCvId(placement.id);
+    setFormError('');
+    try {
+      const result = await callApi<{ url: string }>('createProfileDownload', { uid: placement.studentUid, kind: 'cv' });
+      popup.location.replace(result.url);
+    } catch (cause) {
+      popup.close();
+      setFormError(cause instanceof Error ? cause.message : 'Student attachment is unavailable.');
+    } finally { setOpeningCvId(''); }
+  }
 
   function beginResubmit(request: HostRequest) {
     setEditingRequestId(request.id);
@@ -133,7 +155,7 @@ export function OrganizationDashboardPage() {
 
     <section className="section"><div className="section-heading"><div><h2>Assigned interns and placement progress</h2><p className="muted small">Only placements assigned to your supervisor account are shown.</p></div></div><Card>{currentWorkspace.placements.length ? <div className="table-wrap"><table><thead><tr><th>Student and programme</th><th>Placement</th><th>Logbook entries</th><th>Status</th></tr></thead><tbody>{currentWorkspace.placements.map((placement) => <tr key={placement.id}><td><strong>{placement.studentName || 'Student'}</strong><br /><span className="muted small">{placement.studentCourse || 'Programme not listed'}</span></td><td>{placement.internshipTitle || 'Field placement'}<br /><span className="muted small">{formatDate(placement.startDate)} – {formatDate(placement.endDate)}</span></td><td>{entryCounts.get(placement.id) ?? 0}</td><td><Tag tone={statusTone(placement.status)}>{formatStatus(placement.status || 'unknown')}</Tag></td></tr>)}</tbody></table></div> : <EmptyState title={currentLoading ? 'Loading placements' : currentError ? 'Placement records unavailable' : 'No assigned placements yet'}>{currentLoading ? 'Your placement records will appear here.' : currentError ? 'Try loading the workspace again to check for assigned placements.' : verified ? 'Placements appear here after an administrator assigns a student to your supervisor account.' : 'Placements will be available after your organisation is verified.'}</EmptyState>}</Card></section>
 
-    <section className="section"><div className="section-heading"><div><h2>Intern progress summaries</h2><p className="muted small">Status totals, signed/pending/returned weeks, hours, and most recent submission across the logbook records available for each assigned placement.</p></div></div><div className="grid">{currentWorkspace.placements.map((placement) => { const rows = currentWorkspace.entries.filter((entry) => entry.placementId === placement.id); const count = (status: string) => rows.filter((entry) => entry.status === status).length; const weeks = (status: string) => new Set(rows.filter((entry) => entry.status === status).map((entry) => entry.week)).size; const endorsements = skills.filter((skill) => skill.placementId === placement.id && skill.endorsedForPlacement); const latest = [...rows.filter((entry) => entry.status !== 'draft')].sort((a, b) => new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime())[0]; return <Card key={placement.id}><h3>{placement.studentName || 'Student'}</h3><p className="muted small">{placement.internshipTitle} · {formatDate(placement.startDate)} – {formatDate(placement.endDate)} · {formatStatus(placement.status)}</p><p className="small">Logbook entries: {rows.length} total · {count('signed')} signed · {count('pending')} pending · {count('returned')} returned</p><p className="small">Weeks: {weeks('signed')} signed · {weeks('pending')} pending · {weeks('returned')} returned</p><p className="small">Hours recorded: {rows.reduce((sum, entry) => sum + Number(entry.hours || 0), 0)} · Skill endorsements: {endorsements.length}{endorsements.length ? ` (${endorsements.map((skill) => skill.name).join(', ')})` : ''} · Latest submission: {latest ? `Week ${latest.week}, ${formatDate(latest.createdAt)}` : 'None'}</p><div className="cluster">{placement.studentCvAvailable && <Button size="small" variant="secondary" onClick={async () => { try { const result = await callApi<{ url: string }>('createProfileDownload', { uid: placement.studentUid, kind: 'cv' }); window.open(result.url, '_blank', 'noopener,noreferrer'); } catch (cause) { setFormError(cause instanceof Error ? cause.message : 'Student attachment is unavailable.'); } }}>Open student CV (private)</Button>}<Link className="button button--secondary button--small" to={rows[0] ? `/logbook#logbook-entry-${rows[0].id}` : '/logbook'}>Open placement logbook</Link></div></Card>; })}</div></section>
+    <section className="section"><div className="section-heading"><div><h2>Intern progress summaries</h2><p className="muted small">Status totals, signed/pending/returned weeks, hours, and most recent submission across the logbook records available for each assigned placement.</p></div></div><div className="grid">{currentWorkspace.placements.map((placement) => { const rows = currentWorkspace.entries.filter((entry) => entry.placementId === placement.id); const count = (status: string) => rows.filter((entry) => entry.status === status).length; const weeks = (status: string) => new Set(rows.filter((entry) => entry.status === status).map((entry) => entry.week)).size; const endorsements = skills.filter((skill) => skill.placementId === placement.id && skill.endorsedForPlacement); const latest = [...rows.filter((entry) => entry.status !== 'draft')].sort((a, b) => new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime())[0]; return <Card key={placement.id}><h3>{placement.studentName || 'Student'}</h3><p className="muted small">{placement.internshipTitle} · {formatDate(placement.startDate)} – {formatDate(placement.endDate)} · {formatStatus(placement.status)}</p><p className="small">Logbook entries: {rows.length} total · {count('signed')} signed · {count('pending')} pending · {count('returned')} returned</p><p className="small">Weeks: {weeks('signed')} signed · {weeks('pending')} pending · {weeks('returned')} returned</p><p className="small">Hours recorded: {rows.reduce((sum, entry) => sum + Number(entry.hours || 0), 0)} · Skill endorsements: {endorsements.length}{endorsements.length ? ` (${endorsements.map((skill) => skill.name).join(', ')})` : ''} · Latest submission: {latest ? `Week ${latest.week}, ${formatDate(latest.createdAt)}` : 'None'}</p><div className="cluster">{placement.studentCvAvailable && <Button size="small" variant="secondary" disabled={Boolean(openingCvId)} onClick={() => void openStudentCv(placement)}>{openingCvId === placement.id ? 'Opening CV…' : 'Open student CV (private)'}</Button>}<Link className="button button--secondary button--small" to={rows[0] ? `/logbook#logbook-entry-${rows[0].id}` : '/logbook'}>Open placement logbook</Link></div></Card>; })}</div></section>
     {currentWorkspace.entriesMayBeTruncated && <p className="form-hint section" role="status">The workspace reached its safety bound of 2,000 logbook records per assigned placement. This dashboard includes the records returned within that bound; contact an administrator if you need older records beyond it.</p>}
     <section className="section"><div className="section-heading"><div><h2>Logbooks awaiting review</h2><p className="muted small">Review, comment, and sign only entries for placements assigned to you.</p></div><Link className="button button--secondary button--small" to="/logbook">Open logbook</Link></div><Card>{pendingEntries.length ? <div className="table-wrap"><table><thead><tr><th>Week and learning focus</th><th>Student</th><th>Placement</th><th>Submitted</th></tr></thead><tbody>{pendingEntries.slice(reviewPage * 25, reviewPage * 25 + 25).map((entry) => { const placement = currentWorkspace.placements.find((item) => item.id === entry.placementId); return <tr key={entry.id}><td><Link to={`/logbook#logbook-entry-${entry.id}`}>Week {entry.week} · {entry.topic}</Link> <span className="muted small">({entry.hours} hours)</span></td><td>{placement?.studentName || 'Student'}</td><td>{placement?.internshipTitle || 'Field placement'}</td><td>{formatDate(entry.createdAt)}</td></tr>; })}</tbody></table></div> : <EmptyState title={currentLoading ? 'Loading logbooks' : 'No entries awaiting review'}>New student logbook entries for your assigned placements will appear here.</EmptyState>}{pendingEntries.length > 25 && <div className="cluster cluster--between section"><span className="muted small">Page {reviewPage + 1} of {Math.ceil(pendingEntries.length / 25)} · {pendingEntries.length} entries in this workspace</span><div className="cluster"><Button size="small" variant="secondary" disabled={reviewPage === 0} onClick={() => setReviewPage((page) => Math.max(0, page - 1))}>Previous</Button><Button size="small" variant="secondary" disabled={(reviewPage + 1) * 25 >= pendingEntries.length} onClick={() => setReviewPage((page) => page + 1)}>Next</Button></div></div>}</Card></section>
 

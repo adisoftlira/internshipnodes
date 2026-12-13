@@ -3,11 +3,12 @@ import { Link, useLocation, useNavigate, useSearchParams, type Location } from '
 import { Button } from '../components/ui';
 import { callApi } from '../lib/api';
 import { useAuth } from '../lib/AuthContext';
+import { workspacePathForRole } from '../lib/navigation';
 import { supabase } from '../lib/supabase';
 
 type RegistrationRole = 'student' | 'hostSupervisor' | 'universityCoordinator';
-type WhoAmI = { profile: { role: string; status: string } };
-type LocationState = { from?: string; backgroundLocation?: Location } | null;
+type WhoAmI = { profile: { role: 'student' | 'hostSupervisor' | 'universityCoordinator' | 'platformAdmin'; status: string } };
+type LocationState = { from?: string; backgroundLocation?: Location; modalHistoryEntry?: boolean } | null;
 
 const roles: { id: RegistrationRole; label: string; description: string }[] = [
   { id: 'student', label: 'Student', description: 'Find placements, submit applications, and track your learning.' },
@@ -39,7 +40,7 @@ export function SignupPage() {
   const [searchParams] = useSearchParams();
   const location = useLocation();
   const routeState = location.state as LocationState;
-  const authState = routeState?.backgroundLocation ? { backgroundLocation: routeState.backgroundLocation, from: routeState.from } : undefined;
+  const authState = routeState?.backgroundLocation ? { backgroundLocation: routeState.backgroundLocation, from: routeState.from, modalHistoryEntry: true } : undefined;
   const requestedRole = searchParams.get('role');
   const initialRole: RegistrationRole = requestedRole === 'hostSupervisor' || requestedRole === 'universityCoordinator' ? requestedRole : 'student';
   const [role, setRole] = useState<RegistrationRole>(initialRole);
@@ -235,7 +236,7 @@ export function SignupPage() {
           return;
         }
         setMessage('Your account is ready. Opening your dashboard…');
-        navigate(result.profile.role === 'platformAdmin' ? '/admin' : '/dashboard', { replace: true });
+        navigate(workspacePathForRole(result.profile.role), { replace: true });
       } catch {
         setMessage('Your account was created. Confirm your email, then sign in to continue.');
         setStep(4);
@@ -368,6 +369,8 @@ export function SignupPage() {
               <Link className="button button--primary button button--primary mt-20" to="/login?modal=1" state={authState} >Continue to sign in</Link>
             </section>}
 
+            {!configured && step < 4 && <p className="ban" role="alert">Account registration is temporarily unavailable. Please try again later or contact the platform team.</p>}
+            {configured && loading && step < 4 && <p className="form-hint" role="status" aria-live="polite">Checking your existing account session…</p>}
             {error && <p className="ban" role="alert">{error}</p>}
             {step < 4 && <div className="cluster cluster--between cluster cluster--between mt-24" >
               <Link className="button button--quiet" to="/" state={null}>Back</Link>

@@ -16,6 +16,8 @@ type News = { id: string; title: string; body: string; category?: string };
 type Testimonial = { id: string; quote: string; author: string; organization?: string };
 type PublicInsights = { totals: { activeUsers: number; activeStudents: number; placedStudents: number; completedPlacements: number; verifiedOrganizations: number; verifiedInstitutions: number } };
 const prototypeListings: Listing[] = placements.map((item) => ({ ...item, id: String(item.id), title: item.role }));
+const emptyNews: News[] = [];
+const emptyTestimonials: Testimonial[] = [];
 const lifecycle = [
   ['01', 'Discover', 'Search approved opportunities by discipline, district, region, or institution.', '/internships'],
   ['02', 'Prepare', 'Build your profile, CV, skills evidence, and application with practical guidance.', '/resources'],
@@ -73,8 +75,8 @@ function AnimatedMetric({ value, label }: { value: number | '—'; label: string
 export function HomePage() {
   const { settings } = usePublishedSiteSettings();
   const { records: published, loading, isPrototype } = usePublishedRecords<Listing>('internships', prototypeListings);
-  const { records: news } = usePublishedRecords<News>('news', []);
-  const { records: testimonials } = usePublishedRecords<Testimonial>('testimonials', []);
+  const { records: news } = usePublishedRecords<News>('news', emptyNews);
+  const { records: testimonials } = usePublishedRecords<Testimonial>('testimonials', emptyTestimonials);
   const { page } = useSitePage('home');
   const home = settings.home;
   const [partners, setPartners] = useState<Partner[]>([]);

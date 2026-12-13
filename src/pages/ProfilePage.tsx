@@ -27,7 +27,7 @@ export function ProfilePage() {
   }, [profile]);
 
   if (loading) return <Card><p className="form-hint">Loading your profile…</p></Card>;
-  if (!profile) return <Navigate to="/login?modal=1" replace state={{ backgroundLocation: location, from: `${location.pathname}${location.search}${location.hash}` }} />;
+  if (!profile) return <Navigate to="/login?modal=1" replace state={{ backgroundLocation: { ...location, pathname: '/', search: '', hash: '', state: null }, from: `${location.pathname}${location.search}${location.hash}` }} />;
   if (profile.role === 'platformAdmin') return <Navigate to="/admin" replace />;
 
   const set = (key: string, value: string) => setValues((current) => ({ ...current, [key]: value }));

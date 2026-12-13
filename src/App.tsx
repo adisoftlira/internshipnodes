@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useCallback, useEffect, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, type Location } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
 import { ProtectedAdminRoute } from './components/ProtectedAdminRoute';
@@ -26,25 +26,29 @@ import { CoordinatorDashboardPage } from './pages/CoordinatorDashboardPage';
 import { AboutPage, ContactPage } from './pages/AboutContactPages';
 import { AssessmentsPage, DeadlineCalendarPage, InsightsPage, InstitutionsPage, PlacementDetailPage, StudentDirectoryPage } from './pages/PlacementExtensions';
 
-type RouteState = { backgroundLocation?: Location; from?: string } | null;
+type RouteState = { backgroundLocation?: Location; from?: string; modalHistoryEntry?: boolean } | null;
 const fallbackBackgroundLocation: Location = { pathname: '/', search: '', hash: '', state: null, key: 'default' };
 
 function AuthModal({ children, backgroundLocation }: { children: ReactNode; backgroundLocation?: Location }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const returnFromModal = useCallback(() => {
+    if ((location.state as RouteState)?.modalHistoryEntry) navigate(-1);
+    else navigate(backgroundLocation || '/', { replace: true, state: null });
+  }, [backgroundLocation, location.state, navigate]);
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') navigate(backgroundLocation || '/', { replace: true }); };
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') returnFromModal(); };
     document.addEventListener('keydown', closeOnEscape);
     return () => { document.body.style.overflow = previousOverflow; document.removeEventListener('keydown', closeOnEscape); };
-  }, [backgroundLocation, navigate]);
+  }, [returnFromModal]);
 
   return (
-    <div className="auth-modal" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) navigate(backgroundLocation || '/', { replace: true }); }}>
+    <div className="auth-modal" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) returnFromModal(); }}>
       <div className="auth-modal__panel" role="dialog" aria-modal="true" aria-label={location.pathname === '/signup' ? 'Create an account' : 'Sign in'}>
-        <button className="auth-modal__close" type="button" aria-label="Close" onClick={() => navigate(backgroundLocation || '/', { replace: true })}>×</button>
+        <button className="auth-modal__close" type="button" aria-label="Close" onClick={returnFromModal}>×</button>
         {children}
       </div>
     </div>
@@ -76,8 +80,8 @@ function AppRoutes() {
               <Route path="/institutions" element={<InstitutionsPage />} />
               <Route path="/students" element={<StudentDirectoryPage />} />
               <Route path="/insights" element={<InsightsPage />} />
-              <Route path="/login" element={<Navigate to={authModalPath} replace />} />
-              <Route path="/signup" element={<Navigate to={authModalPath} replace />} />
+              <Route path="/login" element={<Navigate to={authModalPath} replace state={routeState} />} />
+              <Route path="/signup" element={<Navigate to={authModalPath} replace state={routeState} />} />
               <Route path="/terms" element={<TermsPage />} />
               <Route path="/privacy" element={<PrivacyPage />} />
               <Route path="/auth/callback" element={<EmailConfirmationPage />} />
@@ -99,7 +103,7 @@ function AppRoutes() {
               <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </AppShell>
-      {isAuthRoute && !modalRequested && <Navigate to={authModalPath} replace />}
+      {isAuthRoute && !modalRequested && <Navigate to={authModalPath} replace state={routeState} />}
       {modalRequested && location.pathname === '/login' && <AuthModal key={`${location.pathname}${location.search}`} backgroundLocation={backgroundLocation}><LoginPage /></AuthModal>}
       {modalRequested && location.pathname === '/signup' && <AuthModal key={`${location.pathname}${location.search}`} backgroundLocation={backgroundLocation}><SignupPage /></AuthModal>}
     </>
