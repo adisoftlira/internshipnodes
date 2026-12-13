@@ -5,6 +5,7 @@ import fs from 'node:fs';
 const api = fs.readFileSync('supabase/functions/app-api/index.ts', 'utf8');
 const adminPage = fs.readFileSync('src/pages/AdminPage.tsx', 'utf8');
 const migration = fs.readFileSync('supabase/migrations/20261213140000_phase1_admin_access_data_integrity.sql', 'utf8');
+const laterConfigurationMigration = fs.readFileSync('supabase/migrations/20261214090000_phase3_institution_configuration_analytics.sql', 'utf8');
 
 function normalized(value) { return value.toLowerCase(); }
 
@@ -68,4 +69,10 @@ test('institution and placement indexes support bounded authorized queries', () 
   assert.match(migration, /admin_dashboard_metrics/);
   assert.match(migration, /placedStudents/);
   assert.match(migration, /seekingStudents/);
+});
+
+test('Phase 1 owns the audit scope prerequisite before later migrations reuse it', () => {
+  assert.match(migration, /alter table public\.audit_logs[\s\S]*add column if not exists institution_id uuid references public\.institutions\(id\)/);
+  assert.match(migration, /insert into public\.audit_logs \([^)]*institution_id/);
+  assert.match(laterConfigurationMigration, /alter table public\.audit_logs add column if not exists institution_id/);
 });

@@ -3,6 +3,12 @@ begin;
 -- Phase 1 admin access and data integrity. This migration is additive and keeps
 -- all historical migrations unchanged.
 
+-- The Phase 1 RPCs record institution scope in audit logs. Declare this
+-- prerequisite here because the later configuration migration also uses
+-- IF NOT EXISTS when it reconciles the same column.
+alter table public.audit_logs
+  add column if not exists institution_id uuid references public.institutions(id) on delete set null;
+
 create or replace function public.enforce_institution_admin_affiliation()
 returns trigger
 language plpgsql
