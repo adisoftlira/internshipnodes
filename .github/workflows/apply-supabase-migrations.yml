@@ -50,9 +50,11 @@ jobs:
           status="$(jq -r '.status // empty' <<<"$run_json")"
           conclusion="$(jq -r '.conclusion // empty' <<<"$run_json")"
           branch="$(jq -r '.head_branch // empty' <<<"$run_json")"
+          backup_sha="$(jq -r '.head_sha // empty' <<<"$run_json")"
           created_at="$(jq -r '.created_at // empty' <<<"$run_json")"
           [[ "$workflow_name" == "Backup InternshipNodes production database to R2" ]] || { echo "::error::Recovery evidence must come from the production backup workflow"; exit 1; }
           [[ "$status" == "completed" && "$conclusion" == "success" && "$branch" == "main" ]] || { echo "::error::The referenced backup workflow must have completed successfully on main"; exit 1; }
+          [[ "$backup_sha" == "${GITHUB_SHA}" ]] || { echo "::error::Recovery evidence must be produced from the exact main commit being migrated"; exit 1; }
           created_epoch="$(date -u -d "$created_at" +%s)"
           now_epoch="$(date -u +%s)"
           (( now_epoch >= created_epoch && now_epoch - created_epoch <= 2592000 )) || { echo "::error::Recovery evidence must be no older than 30 days"; exit 1; }

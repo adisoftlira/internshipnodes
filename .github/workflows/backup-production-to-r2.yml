@@ -15,10 +15,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: production-backup
+  cancel-in-progress: false
+
 jobs:
   backup:
     if: inputs.confirm_backup == true
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
@@ -31,6 +36,7 @@ jobs:
           R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
           BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
           RESTORE_TEST_DB_URL: ${{ secrets.RESTORE_TEST_DB_URL }}
+          BACKUP_OBJECT_KEY: ${{ inputs.backup_object_key }}
         run: |
           set -euo pipefail
           test -n "$SUPABASE_DB_URL" || { echo "::error::Missing SUPABASE_DB_URL"; exit 1; }
@@ -40,6 +46,7 @@ jobs:
           test -n "$R2_BUCKET_NAME" || { echo "::error::Missing R2_BUCKET_NAME"; exit 1; }
           test -n "$BACKUP_ENCRYPTION_KEY" || { echo "::error::Missing BACKUP_ENCRYPTION_KEY"; exit 1; }
           test -n "$RESTORE_TEST_DB_URL" || { echo "::error::Missing RESTORE_TEST_DB_URL; use a separate non-production database"; exit 1; }
+          test -n "$BACKUP_OBJECT_KEY" || { echo "::error::Backup object key must not be empty"; exit 1; }
           test -x scripts/backup-production-to-r2.sh
 
       - uses: supabase/setup-cli@v1
@@ -50,9 +57,13 @@ jobs:
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends postgresql-client
 
       - name: Configure R2-compatible S3 client
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: |
-          aws configure set aws_access_key_id "${{ secrets.R2_ACCESS_KEY_ID }}"
-          aws configure set aws_secret_access_key "${{ secrets.R2_SECRET_ACCESS_KEY }}"
+          set -euo pipefail
+          aws configure set aws_access_key_id "$R2_ACCESS_KEY_ID"
+          aws configure set aws_secret_access_key "$R2_SECRET_ACCESS_KEY"
           aws configure set region auto
 
       - name: Create, upload, download, and validate encrypted backup
