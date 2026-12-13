@@ -6,8 +6,9 @@ import { createClient } from '@supabase/supabase-js';
 const supabaseUrl = process.env.SUPABASE_TEST_URL;
 const anonKey = process.env.SUPABASE_TEST_ANON_KEY;
 const fixturePath = process.env.SUPABASE_RLS_FIXTURE;
-const enabled = Boolean(supabaseUrl && anonKey && fixturePath);
-const fixture = enabled ? JSON.parse(fs.readFileSync(fixturePath, 'utf8')) : null;
+const fixtureJson = process.env.SUPABASE_RLS_FIXTURE_JSON;
+const enabled = Boolean(supabaseUrl && anonKey && (fixturePath || fixtureJson));
+const fixture = enabled ? JSON.parse(fixtureJson || fs.readFileSync(fixturePath, 'utf8')) : null;
 const clients = new Map();
 
 const requireFixture = (name) => {

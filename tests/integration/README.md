@@ -6,7 +6,7 @@
 
 Run this suite only against a disposable or dedicated Supabase project after the reviewed migrations have been applied. The project must contain two verified institutions and the fixture identities described below. Never point the suite at production. The fixture password accounts should be dedicated test accounts with no administrator privileges beyond the explicitly provisioned `platformAdmin` test identity.
 
-Copy `tests/integration/rls-rbac.fixture.example.json`, replace every placeholder, and set:
+Copy `tests/integration/rls-rbac.fixture.example.json` to an untracked location such as `tests/integration/rls-rbac.fixture.json`, replace every placeholder, and set:
 
 ```bash
 export SUPABASE_TEST_URL="https://<test-project>.supabase.co"
@@ -14,6 +14,8 @@ export SUPABASE_TEST_ANON_KEY="<publishable-or-anon-key>"
 export SUPABASE_RLS_FIXTURE="$PWD/tests/integration/rls-rbac.fixture.json"
 pnpm test:integration:rls
 ```
+
+For GitHub Actions, store the fixture JSON itself in the repository secret `SUPABASE_RLS_FIXTURE_JSON` and set `SUPABASE_TEST_URL` and `SUPABASE_TEST_ANON_KEY` as repository or environment secrets. The test accepts `SUPABASE_RLS_FIXTURE_JSON` directly, so CI does not need to materialize a credential file.
 
 The suite signs in these accounts:
 
@@ -45,7 +47,7 @@ A successful empty result is intentional for denied `select` queries: PostgreSQL
 
 ## CI policy
 
-The test module skips as one explicit skipped test when the three environment variables are absent, so the regular source/security suite remains deterministic without live credentials. A protected CI environment should run `pnpm test:integration:rls` as a separate job with repository secrets and an isolated database fixture. Do not add the service-role key to CI variables for this suite.
+The test module skips as one explicit skipped test when the URL, anon key, and either fixture variable are absent, so the regular source/security suite remains deterministic without live credentials. A protected CI environment should run `pnpm test:integration:rls` as a separate job with repository secrets and an isolated database fixture. Do not add the service-role key to CI variables for this suite.
 
 ## Provisioning and cleanup
 
