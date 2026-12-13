@@ -34,20 +34,20 @@ const CONTENT_TABLES: Record<string, { table: string; fields: string[] }> = {
   news: { table: 'news', fields: ['id', 'title', 'body', 'category', 'status'] },
   testimonials: { table: 'testimonials', fields: ['id', 'quote', 'author', 'organization', 'status'] },
 };
-const ADMIN_COLLECTIONS: Record<string, { table: string; search?: string; status?: string; region?: string }> = {
-  users: { table: 'profiles', search: 'display_name', status: 'status', region: 'region' },
-  organizations: { table: 'organizations', search: 'name', status: 'status', region: 'region' },
-  institutions: { table: 'institutions', search: 'name', status: 'status', region: 'region' },
-  placementRequests: { table: 'placement_requests', search: 'title_or_field', status: 'status', region: 'region' },
-  internships: { table: 'internship_listings', search: 'title', status: 'status', region: 'region' },
-  applications: { table: 'applications', status: 'status' },
-  placements: { table: 'placements', status: 'status' },
-  logbookEntries: { table: 'logbook_entries', search: 'topic', status: 'status' },
-  enquiries: { table: 'enquiries', search: 'name', status: 'status' },
-  auditLogs: { table: 'audit_logs', search: 'action' },
-  contentReports: { table: 'content_reports', search: 'reason', status: 'status' },
-  supportConversations: { table: 'support_conversations', search: 'subject', status: 'status' },
-  hostPlacementChangeRequests: { table: 'placement_change_requests', status: 'status' },
+const ADMIN_COLLECTIONS: Record<string, { table: string; search?: string[]; status?: string; region?: string; sort?: string[] }> = {
+  users: { table: 'profiles', search: ['display_name', 'email', 'town'], status: 'status', region: 'region', sort: ['created_at', 'display_name', 'status', 'role'] },
+  organizations: { table: 'organizations', search: ['name', 'town', 'contact_email'], status: 'status', region: 'region', sort: ['created_at', 'name', 'status'] },
+  institutions: { table: 'institutions', search: ['name', 'town', 'contact_email'], status: 'status', region: 'region', sort: ['created_at', 'name', 'status'] },
+  placementRequests: { table: 'placement_requests', search: ['title_or_field', 'town', 'supervisor_name'], status: 'status', region: 'region', sort: ['created_at', 'title_or_field', 'status'] },
+  internships: { table: 'internship_listings', search: ['title', 'role', 'town', 'district'], status: 'status', region: 'region', sort: ['created_at', 'title', 'application_deadline', 'status'] },
+  applications: { table: 'applications', status: 'status', sort: ['created_at', 'submitted_at', 'status'] },
+  placements: { table: 'placements', status: 'status', sort: ['created_at', 'start_date', 'status'] },
+  logbookEntries: { table: 'logbook_entries', search: ['topic', 'tasks'], status: 'status', sort: ['created_at', 'submitted_at', 'status'] },
+  enquiries: { table: 'enquiries', search: ['name', 'email', 'subject'], status: 'status', sort: ['created_at', 'name', 'status'] },
+  auditLogs: { table: 'audit_logs', search: ['action', 'target_type'], sort: ['created_at', 'action'] },
+  contentReports: { table: 'content_reports', search: ['reason'], status: 'status', sort: ['created_at', 'status'] },
+  supportConversations: { table: 'support_conversations', search: ['subject'], status: 'status', sort: ['created_at', 'status'] },
+  hostPlacementChangeRequests: { table: 'placement_change_requests', status: 'status', sort: ['created_at', 'status'] },
 };
 const SITE_KEYS = new Set(['home', 'about', 'contact', 'terms', 'privacy', 'cv', 'report']);
 const SITE_FIELDS = new Set(['eyebrow', 'title', 'description', 'body', 'announcement', 'checklist', 'chapters', 'chapterGuidance', 'status']);
@@ -2134,16 +2134,14 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       await audit(ctx, 'registration_reviewed', 'profile', targetId, { status: target.status }, { status: decision === 'approved' ? 'active' : 'rejected' }); return { id: targetId, status: decision === 'approved' ? 'active' : 'rejected' };
     }
     case 'assignPlacementSupervisor': {
-      mustAdmin(); const placementId = uuid(payload.placementId, 'Placement ID'); const supervisorUid = uuid(payload.supervisorUid, 'Supervisor ID'); const p = await getById(service(), 'placements', placementId); const supervisor = await getById(service(), 'profiles', supervisorUid);
-      if (supervisor.role !== 'hostSupervisor' || supervisor.status !== 'active' || supervisor.organization_id !== p.organization_id) fail(409, 'INVALID_STATE', 'The supervisor must be active and linked to the placement’s host organisation.');
-      const org = await getById(service(), 'organizations', String(p.organization_id)); if (org.status !== 'verified') fail(409, 'INVALID_STATE', 'The host organisation is not verified.');
-      const { error } = await service().from('placements').update({ supervisor_id: supervisorUid }).eq('id', placementId); if (error) throw error;
-      await audit(ctx, 'placement_supervisor_assigned', 'placement', placementId, { supervisorId: p.supervisor_id }, { supervisorId: supervisorUid }); return { id: placementId, supervisorUid };
+      mustAdmin(); const placementId = uuid(payload.placementId, 'Placement ID'); const supervisorUid = payload.supervisorUid ? uuid(payload.supervisorUid, 'Supervisor ID') : null; const reason = text(payload.reason, 'Reason', 1000, false);
+      const { data, error } = await service().rpc('admin_change_placement_supervisor', { p_actor: actor!.id, p_placement_id: placementId, p_supervisor_id: supervisorUid, p_reason: reason || null, p_request_id: ctx.requestId }); if (error) throw error;
+      return { id: placementId, supervisorUid, status: asDict(data).status ?? null };
     }
     case 'setPlacementStatus': {
-      mustAdmin(); const placementId = uuid(payload.placementId, 'Placement ID'); const status = enumValue(payload.status, 'Placement status', ['completed', 'cancelled', 'archived']); const p = await getById(service(), 'placements', placementId);
-      const { error } = await service().from('placements').update({ status, completed_at: status === 'completed' ? new Date().toISOString() : null, archived_at: status === 'archived' ? new Date().toISOString() : null }).eq('id', placementId); if (error) throw error;
-      await audit(ctx, 'placement_status_changed', 'placement', placementId, { status: p.status }, { status }); return { id: placementId, status };
+      mustAdmin(); const placementId = uuid(payload.placementId, 'Placement ID'); const status = enumValue(payload.status, 'Placement status', ['completed', 'cancelled', 'archived']); const reason = text(payload.reason, 'Reason', 2000, status !== 'completed');
+      const { data, error } = await service().rpc('admin_change_placement_status', { p_actor: actor!.id, p_placement_id: placementId, p_to_status: status, p_reason: reason || null, p_request_id: ctx.requestId }); if (error) throw error;
+      return { id: placementId, status: asDict(data).status ?? status };
     }
     case 'resolveEnquiry': {
       mustAdmin(); const enquiryId = uuid(payload.id, 'Enquiry ID'); const status = enumValue(payload.status, 'Enquiry status', ['new', 'inProgress', 'resolved']);
@@ -2306,6 +2304,9 @@ async function adminDashboard(ctx: Context): Promise<unknown> {
     for (const row of rows) { if (row.status) byStatus[String(row.status)] = (byStatus[String(row.status)] ?? 0) + 1; if (row.role) byRole[String(row.role)] = (byRole[String(row.role)] ?? 0) + 1; }
     metrics[key === 'internships' ? 'internships' : key] = { total: count ?? rows.length, byStatus, byRole, ...(key === 'internships' ? { availableSlots: rows.filter((row) => row.status === 'published').reduce((sum, row) => sum + Number(row.slots_available ?? 0), 0) } : {}) };
   }));
+  const { data: aggregateMetrics, error: aggregateError } = await db.rpc('admin_dashboard_metrics', { p_actor: ctx.actor.id });
+  if (aggregateError) throw aggregateError;
+  for (const [key, value] of Object.entries(asDict(aggregateMetrics))) metrics[key] = { ...asDict(metrics[key]), ...asDict(value) };
   const tables = ['events', 'resources', 'faqs', 'templates', 'news', 'testimonials', 'audit_logs', 'student_skills'];
   const extra: Record<string, Dict[]> = {};
   await Promise.all(tables.map(async (table) => { const { data, error } = await db.from(table).select('*').order(table === 'audit_logs' ? 'created_at' : 'updated_at', { ascending: false }).limit(table === 'audit_logs' ? 100 : 500); if (error) throw error; extra[table] = (data ?? []) as Dict[]; }));
@@ -2333,9 +2334,7 @@ async function adminDashboard(ctx: Context): Promise<unknown> {
   }));
   const placementView = placementRows.map((row) => ({ ...asDict(camel(row)), studentUid: row.student_id, supervisorUid: row.supervisor_id, internshipTitle: listingRows.find((item) => item.id === row.internship_id)?.title }));
   const applicationsByStatus = asDict(asDict(metrics.applications).byStatus);
-  const userMetric = asDict(metrics.users); userMetric.students = snapshots.users?.filter((row) => row.role === 'student').length ?? 0;
-  const activePlaced = new Set(placementRows.filter((row) => ['active', 'completed'].includes(String(row.status))).map((row) => String(row.student_id))).size;
-  userMetric.placedStudents = activePlaced; userMetric.seekingStudents = Math.max(0, Number(userMetric.students) - activePlaced);
+  const userMetric = asDict(metrics.users);
   const recordsByTable: Record<string, Dict[]> = { ...snapshots, organizations: orgs, institutions, internship_listings: listingRows };
   const accountsPage = await db.auth.admin.listUsers({ page: 1, perPage: 1000 });
   if (accountsPage.error) throw accountsPage.error;
@@ -2350,13 +2349,30 @@ async function adminQuery(payload: Dict, ctx: Context): Promise<unknown> {
   if (!ctx.actor) return fail(401, 'UNAUTHENTICATED', 'Sign in to continue.'); admin(ctx.actor);
   const collection = text(payload.collection, 'Collection', 60); const spec = ADMIN_COLLECTIONS[collection]; if (!spec) fail(400, 'INVALID_INPUT', 'This administrator collection is not supported.');
   const pageSize = Math.min(integer(payload.pageSize ?? 25, 'Page size', 1, 100), 100); const offset = offsetFrom(payload.cursor);
-  let query = ctx.service().from(spec.table).select('*').order('created_at', { ascending: false }).range(offset, offset + pageSize - 1);
-  if (payload.status && spec.status) query = query.eq(spec.status, text(payload.status, 'Status', 40));
-  if (payload.region && spec.region) query = query.eq(spec.region, enumValue(payload.region, 'Region', [...REGIONS]));
-  if (payload.from) query = query.gte('created_at', parseDate(payload.from, 'From date', false)!);
-  if (payload.to) query = query.lte('created_at', parseDate(payload.to, 'To date', false)!);
-  if (payload.q && spec.search) { const q = text(payload.q, 'Search', 120).replace(/[%_,()]/g, ' ').trim(); if (q) query = query.ilike(spec.search, `%${q}%`); }
-  const { data, error } = await query; if (error) throw error;
+  const requestedSort = text(payload.sortBy ?? 'created_at', 'Sort field', 60, false) || 'created_at';
+  const sortBy = spec.sort?.includes(requestedSort)
+    ? requestedSort
+    : requestedSort === 'name' ? (spec.sort?.find((field) => ['name', 'display_name'].includes(field)) ?? 'created_at')
+      : requestedSort === 'title' ? (spec.sort?.includes('title') ? 'title' : 'created_at')
+        : requestedSort === 'status' ? (spec.sort?.includes('status') ? 'status' : 'created_at')
+          : fail(400, 'INVALID_INPUT', 'This sort field is not supported for the selected collection.');
+  const sortDir = enumValue(payload.sortDir ?? 'desc', 'Sort direction', ['asc', 'desc']);
+  const ascending = sortDir === 'asc';
+  const applyFilters = (query: any) => {
+    if (payload.status && spec.status) query = query.eq(spec.status, text(payload.status, 'Status', 40));
+    if (payload.region && spec.region) query = query.eq(spec.region, enumValue(payload.region, 'Region', [...REGIONS]));
+    if (payload.from) query = query.gte('created_at', parseDate(payload.from, 'From date', false)!);
+    if (payload.to) query = query.lte('created_at', parseDate(payload.to, 'To date', false)!);
+    if (payload.q && spec.search?.length) {
+      const q = text(payload.q, 'Search', 120).replace(/[%_,()]/g, ' ').trim();
+      if (q) query = query.or(spec.search.map((column) => `${column}.ilike.%${q}%`).join(','));
+    }
+    return query;
+  };
+  let query = applyFilters(ctx.service().from(spec.table).select('*').order(sortBy, { ascending }).order('id', { ascending }).range(offset, offset + pageSize - 1));
+  let countQuery = applyFilters(ctx.service().from(spec.table).select('id', { count: 'exact', head: true }));
+  const [{ data, error }, { count, error: countError }] = await Promise.all([query, countQuery]);
+  if (error) throw error; if (countError) throw countError;
   const rows = (data ?? []) as Dict[];
   const converted = await Promise.all(rows.map(async (row) => {
     const result = asDict(camel(row));
@@ -2367,7 +2383,7 @@ async function adminQuery(payload: Dict, ctx: Context): Promise<unknown> {
     if (collection === 'users') { result.uid = row.id; }
     return result;
   }));
-  return { ...paged(converted, offset, pageSize), scanned: converted.length, bounded: offset + converted.length >= 100000 };
+  return { records: converted, nextCursor: rows.length === pageSize ? String(offset + pageSize) : null, pageSize, total: count ?? 0, filteredTotal: count ?? 0, scanned: converted.length, scanCapReached: false, sortBy, sortDir };
 }
 
 async function readLimitedBody(request: Request): Promise<string> {

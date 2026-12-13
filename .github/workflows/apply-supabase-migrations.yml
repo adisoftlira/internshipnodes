@@ -34,6 +34,7 @@ jobs:
           test -f supabase/migrations/20261209040000_phase2_7_initial_application_schema.sql
           test -f supabase/migrations/20261209130000_reconciled_phase3_api_security.sql
           test -f supabase/migrations/20261213080000_phase1_core_digital_logbook.sql
+          test -f supabase/migrations/20261213140000_phase1_admin_access_data_integrity.sql
           test -f supabase/migrations/20261213090000_phase2_university_supervision_assessment.sql
           test -f supabase/migrations/20261214090000_phase3_institution_configuration_analytics.sql
           test -f supabase/migrations/20261214100000_phase4_production_readiness.sql
@@ -49,6 +50,7 @@ jobs:
           cp supabase/migrations/20261209040000_phase2_7_initial_application_schema.sql /tmp/release-migrations/
           cp supabase/migrations/20261209130000_reconciled_phase3_api_security.sql /tmp/release-migrations/
           cp supabase/migrations/20261213080000_phase1_core_digital_logbook.sql /tmp/release-migrations/
+          cp supabase/migrations/20261213140000_phase1_admin_access_data_integrity.sql /tmp/release-migrations/
           cp supabase/migrations/20261213090000_phase2_university_supervision_assessment.sql /tmp/release-migrations/
           cp supabase/migrations/20261214090000_phase3_institution_configuration_analytics.sql /tmp/release-migrations/
           cp supabase/migrations/20261214100000_phase4_production_readiness.sql /tmp/release-migrations/
