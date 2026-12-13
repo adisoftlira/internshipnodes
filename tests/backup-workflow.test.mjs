@@ -24,6 +24,9 @@ test('backup workflow installs the Supabase CLI and validates the non-production
   assert.match(script, /source_major.*restore_major/, 'fail closed when restore target major version differs');
   assert.match(script, /source_has_realtime/, 'verify production provider-managed publication before dumping');
   assert.match(script, /target_has_realtime/, 'prepare and recheck restore provider-managed publication before dumping');
+  assert.match(script, /PGCONNECT_TIMEOUT/, 'bound database connection attempts');
+  assert.match(script, /AWS_RETRY_MODE/, 'enable bounded AWS client retries');
+  assert.match(script, /AWS_MAX_ATTEMPTS/, 'cap AWS client retry attempts');
 });
 
 test('backup uses Supabase-aware role, schema, and data dumps instead of raw pg_dump archives', () => {
@@ -58,6 +61,8 @@ test('encrypted backup is downloaded, checksum-verified, decrypted, and fully re
   assert.match(script, /row-count fingerprint mismatch/, 'fail closed on a restored row-count mismatch');
   assert.match(script, /restore_catalog=passed/, 'emit a catalog completeness marker');
   assert.match(script, /restore_row_counts=passed/, 'emit a row-count completeness marker');
+  assert.match(script, /aws s3api head-object/, 'verify uploaded object metadata before downloading');
+  assert.match(script, /remote_sha256.*sha256/, 'fail closed when remote checksum metadata differs');
 });
 
 test('production DDL gate requires successful main-branch recovery evidence with the new exact marker', () => {
@@ -68,4 +73,14 @@ test('production DDL gate requires successful main-branch recovery evidence with
   assert.match(migrationWorkflow, /restore_row_counts=passed/);
   assert.match(migrationWorkflow, new RegExp(marker));
   assert.match(migrationWorkflow, /restore_test_run_id/);
+  assert.match(migrationWorkflow, /head_sha/);
+  assert.match(migrationWorkflow, /backup_sha.*GITHUB_SHA/, 'recovery evidence must match the exact migration commit');
+});
+
+test('backup workflow serializes runs, bounds execution, and validates the requested object key', () => {
+  assert.match(backupWorkflow, /concurrency:\s+group: production-backup[\s\S]*cancel-in-progress: false/);
+  assert.match(backupWorkflow, /timeout-minutes:\s+120/);
+  assert.match(backupWorkflow, /BACKUP_OBJECT_KEY/);
+  assert.match(backupWorkflow, /Backup object key must not be empty/);
+  assert.match(backupWorkflow, /aws configure set aws_access_key_id "\$R2_ACCESS_KEY_ID"/);
 });

@@ -10,6 +10,13 @@ set -euo pipefail
 : "${BACKUP_OBJECT_KEY:?BACKUP_OBJECT_KEY must be configured}"
 : "${RESTORE_TEST_DB_URL:?RESTORE_TEST_DB_URL must be configured for recovery validation}"
 
+# Keep provider and database calls from hanging indefinitely, while allowing
+# the workflow to override these bounded defaults when operationally needed.
+export PGCONNECT_TIMEOUT="${PGCONNECT_TIMEOUT:-30}"
+export AWS_RETRY_MODE="${AWS_RETRY_MODE:-standard}"
+export AWS_MAX_ATTEMPTS="${AWS_MAX_ATTEMPTS:-5}"
+export AWS_CLI_AUTO_PROMPT=off
+
 for command in supabase psql openssl aws tar sha256sum; do
   command -v "$command" >/dev/null 2>&1 || { echo "$command is required" >&2; exit 1; }
 done
@@ -101,6 +108,17 @@ aws s3 cp "$encrypted_file" "s3://${R2_BUCKET_NAME}/${BACKUP_OBJECT_KEY}" \
   --only-show-errors \
   --metadata "sha256=${sha256},source=internshipnodes,format=supabase-cli-sql-tar-gz"
 rm -f "$encrypted_file"
+
+remote_sha256="$(aws s3api head-object \
+  --bucket "$R2_BUCKET_NAME" \
+  --key "$BACKUP_OBJECT_KEY" \
+  --endpoint-url "$R2_ENDPOINT" \
+  --query 'Metadata.sha256' \
+  --output text)"
+[[ "$remote_sha256" == "$sha256" ]] || {
+  echo "Uploaded backup metadata checksum does not match the local checksum" >&2
+  exit 1
+}
 
 aws s3 cp "s3://${R2_BUCKET_NAME}/${BACKUP_OBJECT_KEY}" "$downloaded_file" \
   --endpoint-url "$R2_ENDPOINT" \
