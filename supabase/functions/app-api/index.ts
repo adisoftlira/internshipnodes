@@ -1842,8 +1842,35 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       active('hostSupervisor', 'platformAdmin'); const conversationId = uuid(payload.id, 'Conversation ID');
       const conversation = await getById(db!, 'support_conversations', conversationId);
       if (actor!.profile.role === 'hostSupervisor' && conversation.host_id !== actor!.id) fail(403, 'FORBIDDEN', 'This conversation is not available to your account.');
-      const { data, error } = await db!.from('support_messages').select('*').eq('conversation_id', conversationId).order('created_at').limit(300);
-      if (error) throw error; return { messages: (data ?? []).map(camel) };
+      const { data, error } = await service().from('support_messages').select('id,conversation_id,sender_id,sender_role,message,created_at').eq('conversation_id', conversationId).order('created_at').limit(300);
+      if (error) throw error;
+      let internalNotes: Dict[] = [];
+      if (actor!.profile.role === 'platformAdmin') {
+        const notes = await service().from('support_internal_notes').select('id,conversation_id,author_id,note,created_at').eq('conversation_id', conversationId).order('created_at').limit(300);
+        if (notes.error) throw notes.error;
+        const noteRows = (notes.data ?? []) as Dict[];
+        const authorIds = [...new Set(noteRows.map((row) => String(row.author_id)))];
+        const authors = authorIds.length ? await service().from('profiles').select('id,display_name').in('id', authorIds) : { data: [], error: null };
+        if (authors.error) throw authors.error;
+        const authorNames = new Map(((authors.data ?? []) as Dict[]).map((row) => [String(row.id), String(row.display_name ?? '')]));
+        internalNotes = noteRows.map((row) => ({ ...asDict(camel(row)), authorName: authorNames.get(String(row.author_id)) ?? '' }));
+      }
+      let activityHistory: Dict[] = [];
+      if (actor!.profile.role === 'platformAdmin') {
+        const history = await service().from('audit_logs').select('id,actor_id,action,target_type,target_id,before_data,after_data,created_at').eq('target_type', 'support_conversation').eq('target_id', conversationId).order('created_at', { ascending: false }).limit(100);
+        if (history.error) throw history.error;
+        const historyRows = (history.data ?? []) as Dict[];
+        const historyActorIds = [...new Set(historyRows.map((row) => String(row.actor_id ?? '')).filter(Boolean))];
+        const historyActors = historyActorIds.length ? await service().from('profiles').select('id,display_name').in('id', historyActorIds) : { data: [], error: null };
+        if (historyActors.error) throw historyActors.error;
+        const historyActorNames = new Map(((historyActors.data ?? []) as Dict[]).map((row) => [String(row.id), String(row.display_name ?? '')]));
+        const safeSummary = (value: unknown) => {
+          const source = asDict(value);
+          return Object.fromEntries(['status', 'priority', 'assigneeId', 'escalated', 'changedFields', 'characterCount'].filter((key) => key in source).map((key) => [key, source[key]]));
+        };
+        activityHistory = historyRows.map((row) => ({ id: row.id, action: row.action, actorName: historyActorNames.get(String(row.actor_id ?? '')) ?? (row.actor_id ? 'Former account' : 'System'), before: safeSummary(row.before_data), after: safeSummary(row.after_data), createdAt: row.created_at }));
+      }
+      return { messages: (data ?? []).map(camel), internalNotes, activityHistory };
     }
     case 'createHostSupportConversation': {
       active('hostSupervisor'); const subject = text(payload.subject, 'Subject', 240); const message = text(payload.message, 'Message', 5000);
@@ -1854,16 +1881,34 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
     }
     case 'replySupportConversation': {
       active('hostSupervisor', 'platformAdmin'); const conversationId = uuid(payload.id, 'Conversation ID'); const message = text(payload.message, 'Message', 5000);
-      const conversation = await getById(db!, 'support_conversations', conversationId);
-      if (actor!.profile.role === 'hostSupervisor' && conversation.host_id !== actor!.id) fail(403, 'FORBIDDEN', 'This conversation is not available to your account.');
-      const senderRole = actor!.profile.role === 'platformAdmin' ? 'platformAdmin' : 'hostSupervisor';
-      const { data, error } = await db!.from('support_messages').insert({ conversation_id: conversationId, sender_id: actor!.id, sender_role: senderRole, message }).select('id').single();
+      const { data, error } = await service().rpc('post_support_ticket_message', { p_actor_id: actor!.id, p_conversation_id: conversationId, p_message: message });
       if (error) throw error;
-      let conversationUpdate = service().from('support_conversations').update({ status: senderRole === 'platformAdmin' ? 'waitingForHost' : 'waitingForAdmin' }).eq('id', conversationId);
-      if (senderRole === 'hostSupervisor') conversationUpdate = conversationUpdate.eq('host_id', actor!.id);
-      const updated = await conversationUpdate.select('id').maybeSingle();
-      if (updated.error) throw updated.error; if (!updated.data) fail(409, 'INVALID_STATE', 'The conversation could not be updated.');
-      return { id: data.id };
+      return asDict(camel(data));
+    }
+    case 'adminUpdateSupportTicket': {
+      mustAdmin(); const conversationId = uuid(payload.id, 'Conversation ID'); const input = object(payload.updates, 'Ticket updates');
+      const updates: Dict = {};
+      for (const key of Object.keys(input)) if (!['status', 'priority', 'assigneeId', 'escalated'].includes(key)) fail(400, 'INVALID_INPUT', 'This support ticket field is not supported.');
+      if ('status' in input) updates.status = enumValue(input.status, 'Ticket status', ['open', 'inProgress', 'waitingForHost', 'waitingForAdmin', 'resolved', 'closed']);
+      if ('priority' in input) updates.priority = enumValue(input.priority, 'Ticket priority', ['low', 'normal', 'high', 'urgent']);
+      if ('assigneeId' in input) updates.assigneeId = input.assigneeId === null ? null : uuid(input.assigneeId, 'Assignee ID');
+      if ('escalated' in input) { if (typeof input.escalated !== 'boolean') fail(400, 'INVALID_INPUT', 'Escalation must be true or false.'); updates.escalated = input.escalated; }
+      if (!Object.keys(updates).length) fail(400, 'INVALID_INPUT', 'Provide at least one supported ticket update.');
+      const { data, error } = await service().rpc('admin_update_support_ticket', { p_actor_id: actor!.id, p_conversation_id: conversationId, p_updates: updates });
+      if (error) throw error;
+      return { ticket: camel(data) };
+    }
+    case 'adminAddSupportInternalNote': {
+      mustAdmin(); const conversationId = uuid(payload.id, 'Conversation ID'); const note = text(payload.note, 'Internal note', 5000);
+      const { data, error } = await service().rpc('admin_add_support_internal_note', { p_actor_id: actor!.id, p_conversation_id: conversationId, p_note: note });
+      if (error) throw error;
+      return asDict(camel(data));
+    }
+    case 'adminSetIntegrationEndpointStatus': {
+      mustAdmin(); const endpointId = uuid(payload.id, 'Endpoint ID'); const status = enumValue(payload.status, 'Endpoint status', ['active', 'paused', 'revoked']);
+      const { data, error } = await service().rpc('admin_set_integration_endpoint_status', { p_actor_id: actor!.id, p_endpoint_id: endpointId, p_status: status });
+      if (error) throw error;
+      return asDict(camel(data));
     }
     case 'getInstitutionConfiguration': {
       mustInstitutionManager();
@@ -1961,6 +2006,8 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
     }
     case 'dashboard': return adminDashboard(ctx);
     case 'adminQueryRecords': return adminQuery(payload, ctx);
+    case 'adminOperationalQuery': return adminOperationalQuery(payload, ctx);
+    case 'adminAuditQuery': return adminAuditQuery(payload, ctx);
     case 'getAdminLogbookOversight': return adminLogbookOversight(payload, ctx);
     case 'getAdminSitePages': {
       mustAdmin(); const { data, error } = await service().from('site_pages').select('*').order('key'); if (error) throw error;
@@ -2385,6 +2432,189 @@ async function adminQuery(payload: Dict, ctx: Context): Promise<unknown> {
     return result;
   }));
   return { records: converted, nextCursor: rows.length === pageSize ? String(offset + pageSize) : null, pageSize, total: count ?? 0, filteredTotal: count ?? 0, scanned: converted.length, scanCapReached: false, sortBy, sortDir };
+}
+
+async function adminOperationalQuery(payload: Dict, ctx: Context): Promise<unknown> {
+  if (!ctx.actor) return fail(401, 'UNAUTHENTICATED', 'Sign in to continue.');
+  admin(ctx.actor);
+  const specs: Record<string, { table: string; select: string; sort: string[]; status?: string; date?: string; search?: string[]; institutionPath?: string; fixedRole?: string; fixedStatus?: string }> = {
+    supervisionConfigurations: { table: 'supervision_configurations', select: 'id,institution_id,programme_key,frequency_days,required_reports,approval_workflow,active,created_at,updated_at', sort: ['created_at', 'updated_at'], status: 'active', date: 'created_at', institutionPath: 'institution_id' },
+    universityCoordinators: { table: 'profiles', select: 'id,display_name,email,institution_id,role,status,created_at', sort: ['display_name', 'created_at'], status: 'status', date: 'created_at', search: ['display_name', 'email'], institutionPath: 'institution_id', fixedRole: 'universityCoordinator' },
+    coordinatorVisits: { table: 'coordinator_visits', select: 'id,placement_id,institution_id,coordinator_id,visit_at,purpose,status,meeting_method,follow_up_date,created_at', sort: ['visit_at', 'created_at'], status: 'status', date: 'visit_at', search: ['purpose'], institutionPath: 'institution_id' },
+    competencyFrameworks: { table: 'competency_frameworks', select: 'id,institution_id,programme_key,name,description,active,created_at,updated_at', sort: ['created_at', 'name'], status: 'active', date: 'created_at', search: ['name'], institutionPath: 'institution_id' },
+    competencies: { table: 'competencies', select: 'id,framework_id,code,name,expected_proficiency,sort_order,active,competency_frameworks!inner(institution_id,name)', sort: ['sort_order', 'name'], status: 'active', search: ['code', 'name'], institutionPath: 'competency_frameworks.institution_id' },
+    placementCompetencies: { table: 'placement_competencies', select: 'id,placement_id,competency_id,target_level,status,placements!inner(institution_id)', sort: ['status'], status: 'status', institutionPath: 'placements.institution_id' },
+    competencyAssessments: { table: 'competency_assessments', select: 'id,placement_competency_id,assessor_id,assessor_role,rating,status,submitted_at,finalised_at,created_at,placement_competencies!inner(placement_id,placements!inner(institution_id))', sort: ['created_at', 'status'], status: 'status', date: 'created_at', institutionPath: 'placement_competencies.placements.institution_id' },
+    assessmentRubrics: { table: 'assessment_rubrics', select: 'id,institution_id,programme_key,name,assessment_period,recommendation_options,version,active,created_at,updated_at', sort: ['created_at', 'name'], status: 'active', date: 'created_at', search: ['name'], institutionPath: 'institution_id' },
+    assessmentCriteria: { table: 'assessment_criteria', select: 'id,rubric_id,name,description,weight,max_score,sort_order,assessment_rubrics!inner(institution_id,name)', sort: ['sort_order', 'name'], search: ['name'], institutionPath: 'assessment_rubrics.institution_id' },
+    placementAssessments: { table: 'placement_assessments', select: 'id,placement_id,rubric_id,assessor_id,assessor_role,assessment_period,status,overall_score,final_recommendation,submitted_at,finalised_at,created_at,placements!inner(institution_id)', sort: ['created_at', 'status'], status: 'status', date: 'created_at', institutionPath: 'placements.institution_id' },
+    placementAssessmentScores: { table: 'placement_assessment_scores', select: 'id,assessment_id,criterion_id,score,placement_assessments!inner(placement_id,assessment_period,status,placements!inner(institution_id)),assessment_criteria!inner(name,weight,max_score)', sort: ['score'], institutionPath: 'placement_assessments.placements.institution_id' },
+    notificationDeliveries: { table: 'notification_deliveries', select: 'id,notification_id,recipient_id,channel,status,attempt_count,queued_at,delivered_at,updated_at', sort: ['queued_at', 'status'], status: 'status', date: 'queued_at' },
+    integrationEndpoints: { table: 'integration_endpoints', select: 'id,institution_id,name,event_types,status,last_delivery_at,created_by,created_at,updated_at', sort: ['created_at', 'status'], status: 'status', date: 'created_at', search: ['name'], institutionPath: 'institution_id' },
+    integrationDeliveries: { table: 'integration_deliveries', select: 'id,endpoint_id,event_type,event_id,status,attempt_count,response_status,next_attempt_at,created_at,updated_at,integration_endpoints!inner(institution_id,name,status)', sort: ['created_at', 'status'], status: 'status', date: 'created_at', search: ['event_type'], institutionPath: 'integration_endpoints.institution_id' },
+    dataExchangeJobs: { table: 'data_exchange_jobs', select: 'id,institution_id,requested_by,direction,entity_type,status,row_count,success_count,error_count,started_at,completed_at,created_at,updated_at', sort: ['created_at', 'status'], status: 'status', date: 'created_at', institutionPath: 'institution_id' },
+    rateLimitEvents: { table: 'api_rate_limit_events', select: 'id,action,window_started_at,request_count,last_request_at', sort: ['window_started_at', 'request_count'], date: 'window_started_at', search: ['action'] },
+    supportConversations: { table: 'support_conversations', select: 'id,host_id,subject,status,priority,assignee_id,escalated,escalated_at,resolved_by,resolved_at,closed_by,closed_at,created_at,updated_at', sort: ['updated_at', 'created_at', 'priority', 'status'], status: 'status', date: 'created_at', search: ['subject'] },
+    supportAdmins: { table: 'profiles', select: 'id,display_name,email,status', sort: ['display_name', 'email'], fixedRole: 'platformAdmin', fixedStatus: 'active' },
+  };
+  const collection = text(payload.collection, 'Collection', 60);
+  const spec = specs[collection];
+  if (!spec) fail(400, 'INVALID_INPUT', 'This operational collection is not supported.');
+  const pageSize = Math.min(integer(payload.pageSize ?? 25, 'Page size', 1, 100), 100);
+  const offset = offsetFrom(payload.cursor);
+  const requestedSort = text(payload.sortBy ?? spec.sort[0], 'Sort field', 60, false) || spec.sort[0];
+  if (!spec.sort.includes(requestedSort)) fail(400, 'INVALID_INPUT', 'This sort field is not supported for the selected operational collection.');
+  const sortDir = enumValue(payload.sortDir ?? 'desc', 'Sort direction', ['asc', 'desc']);
+  const institutionId = payload.institutionId ? uuid(payload.institutionId, 'Institution ID') : '';
+  if (institutionId && !spec.institutionPath) fail(400, 'INVALID_INPUT', 'Institution filtering is not available for this collection.');
+  const overdueOnly = payload.overdueOnly === true || payload.overdueOnly === 'true';
+  if (overdueOnly && collection !== 'coordinatorVisits') fail(400, 'INVALID_INPUT', 'Overdue filtering is available only for coordinator visits.');
+  const from = payload.from ? parseDate(payload.from, 'From date', false)! : '';
+  const to = payload.to ? parseDate(payload.to, 'To date', false)! : '';
+  if (from && to && Date.parse(from) > Date.parse(to)) fail(400, 'INVALID_INPUT', 'The start date must not be after the end date.');
+  const q = payload.q ? text(payload.q, 'Search', 120).replace(/[%_,()]/g, ' ').trim() : '';
+  if (q && !spec.search?.length) fail(400, 'INVALID_INPUT', 'Search is not available for this collection.');
+  const makeQuery = (count: boolean, start: number, end: number) => {
+    let query: any = ctx.service().from(spec.table).select(spec.select, count ? { count: 'exact' } : {}).order(requestedSort, { ascending: sortDir === 'asc' }).order('id', { ascending: sortDir === 'asc' });
+    if (spec.fixedRole) query = query.eq('role', spec.fixedRole);
+    if (spec.fixedStatus) query = query.eq('status', spec.fixedStatus);
+    if (payload.status && spec.status) query = query.eq(spec.status, spec.status === 'active' ? payload.status === 'true' : text(payload.status, 'Status', 40));
+    if (payload.priority) {
+      if (collection !== 'supportConversations') fail(400, 'INVALID_INPUT', 'Priority filtering is not available for this collection.');
+      query = query.eq('priority', enumValue(payload.priority, 'Priority', ['low', 'normal', 'high', 'urgent']));
+    }
+    if (overdueOnly) query = query.eq('status', 'planned').lt('visit_at', new Date().toISOString());
+    if (institutionId && spec.institutionPath) query = query.eq(spec.institutionPath, institutionId);
+    if (from && spec.date) query = query.gte(spec.date, from);
+    if (to && spec.date) query = query.lte(spec.date, to);
+    if (q && spec.search?.length) query = query.or(spec.search.map((column) => `${column}.ilike.%${q}%`).join(','));
+    return query.range(start, end);
+  };
+  const [{ data, error, count }, { count: total, error: totalError }] = await Promise.all([
+    makeQuery(true, offset, offset + pageSize - 1),
+    (() => { let query: any = ctx.service().from(spec.table).select('id', { count: 'exact', head: true }); if (spec.fixedRole) query = query.eq('role', spec.fixedRole); if (spec.fixedStatus) query = query.eq('status', spec.fixedStatus); return query; })().then((result: { count: number | null; error: unknown }) => ({ count: result.count, error: result.error })),
+  ]);
+  if (error) throw error;
+  if (totalError) throw totalError;
+  const rows = (data ?? []) as Dict[];
+  const records = rows.map((row) => asDict(camel(row)));
+  if (spec.fixedRole) for (const row of records) row.uid = row.id;
+
+  const getPlacementId = (row: Dict): string => {
+    const nestedCompetency = asDict(row.placementCompetencies);
+    const nestedAssessment = asDict(row.placementAssessments);
+    return String(row.placementId ?? nestedCompetency.placementId ?? nestedAssessment.placementId ?? '');
+  };
+  const placementIds = [...new Set(records.map(getPlacementId).filter(Boolean))];
+  if (collection === 'notificationDeliveries') {
+    const notificationIds = [...new Set(records.map((row) => String(row.notificationId ?? '')).filter(Boolean))];
+    const notifications = notificationIds.length ? await ctx.service().from('notifications').select('id,type,title,created_at').in('id', notificationIds) : { data: [], error: null };
+    if (notifications.error) throw notifications.error;
+    const notificationMap = new Map(((notifications.data ?? []) as Dict[]).map((row) => [String(row.id), { type: row.type, title: row.title, createdAt: row.created_at }]));
+    for (const row of records) row.notificationContext = notificationMap.get(String(row.notificationId ?? '')) ?? null;
+  }
+  if (placementIds.length) {
+    const { data: placementRows, error: placementError } = await ctx.service().from('placements').select('id,student_id,institution_id,organization_id,internship_id,supervisor_id,status,start_date,end_date').in('id', placementIds);
+    if (placementError) throw placementError;
+    const placements = (placementRows ?? []) as Dict[];
+    const studentIds = [...new Set(placements.map((row) => String(row.student_id)))];
+    const institutionIds = [...new Set(placements.map((row) => String(row.institution_id)).filter(Boolean))];
+    const organizationIds = [...new Set(placements.map((row) => String(row.organization_id)).filter(Boolean))];
+    const listingIds = [...new Set(placements.map((row) => String(row.internship_id)).filter(Boolean))];
+    const supervisorIds = [...new Set(placements.map((row) => String(row.supervisor_id)).filter(Boolean))];
+    const [students, institutions, organizations, listings, supervisors] = await Promise.all([
+      studentIds.length ? ctx.service().from('profiles').select('id,display_name').in('id', studentIds) : Promise.resolve({ data: [], error: null }),
+      institutionIds.length ? ctx.service().from('institutions').select('id,name').in('id', institutionIds) : Promise.resolve({ data: [], error: null }),
+      organizationIds.length ? ctx.service().from('organizations').select('id,name').in('id', organizationIds) : Promise.resolve({ data: [], error: null }),
+      listingIds.length ? ctx.service().from('internship_listings').select('id,title').in('id', listingIds) : Promise.resolve({ data: [], error: null }),
+      supervisorIds.length ? ctx.service().from('profiles').select('id,display_name,email').in('id', supervisorIds) : Promise.resolve({ data: [], error: null }),
+    ]);
+    for (const result of [students, institutions, organizations, listings, supervisors]) if (result.error) throw result.error;
+    const mapRows = (items: unknown[]) => new Map((items as Dict[]).map((item) => [String(item.id), item]));
+    const studentMap = mapRows(students.data ?? []); const institutionMap = mapRows(institutions.data ?? []); const organizationMap = mapRows(organizations.data ?? []); const listingMap = mapRows(listings.data ?? []);
+    const supervisorMap = mapRows(supervisors.data ?? []);
+    const contextByPlacement = new Map(placements.map((row) => {
+      const student = studentMap.get(String(row.student_id)); const institution = institutionMap.get(String(row.institution_id)); const organization = organizationMap.get(String(row.organization_id)); const listing = listingMap.get(String(row.internship_id)); const supervisor = supervisorMap.get(String(row.supervisor_id));
+      return [String(row.id), { id: row.id, status: row.status, startDate: row.start_date, endDate: row.end_date, studentName: student?.display_name ?? 'Student', institutionName: institution?.name ?? 'Institution', organizationName: organization?.name ?? 'Host', internshipTitle: listing?.title ?? 'Placement', supervisorName: supervisor?.display_name ?? '', supervisorEmail: supervisor?.email ?? '' }];
+    }));
+    for (const row of records) row.placementContext = contextByPlacement.get(getPlacementId(row)) ?? null;
+  }
+  const profileIds = [...new Set(records.flatMap((row) => [row.recipientId, row.assessorId, row.coordinatorId, row.requestedBy, row.createdBy, row.hostId, row.assigneeId].filter((id): id is string => typeof id === 'string' && id.length > 0)))];
+  if (profileIds.length) {
+    const { data: profiles, error: profileError } = await ctx.service().from('profiles').select('id,display_name,email').in('id', profileIds);
+    if (profileError) throw profileError;
+    const profileMap = new Map(((profiles ?? []) as Dict[]).map((item) => [String(item.id), item]));
+    for (const row of records) {
+      for (const key of ['recipientId', 'assessorId', 'coordinatorId', 'requestedBy', 'createdBy', 'hostId', 'assigneeId']) {
+        const profile = typeof row[key] === 'string' ? profileMap.get(String(row[key])) : undefined;
+        if (profile) row[`${key}Context`] = { id: profile.id, displayName: profile.display_name ?? '', email: profile.email ?? '' };
+      }
+      if (collection === 'supportConversations') row.hostUid = row.hostId;
+      if (collection === 'notificationDeliveries') row.failureDetailsWithheld = row.status === 'failed';
+      if (collection === 'integrationDeliveries') row.failureDetailsWithheld = row.status === 'failed';
+    }
+  }
+  return { records, nextCursor: rows.length === pageSize ? String(offset + pageSize) : null, pageSize, total: total ?? 0, filteredTotal: count ?? 0, scanned: records.length, sortBy: requestedSort, sortDir };
+}
+
+async function adminAuditQuery(payload: Dict, ctx: Context): Promise<unknown> {
+  if (!ctx.actor) return fail(401, 'UNAUTHENTICATED', 'Sign in to continue.');
+  admin(ctx.actor);
+  if (payload.severity) fail(400, 'UNSUPPORTED_FILTER', 'Severity filtering is not available because audit records do not define a severity field.');
+  const actorId = payload.actorId ? uuid(payload.actorId, 'Actor ID') : '';
+  const institutionId = payload.institutionId ? uuid(payload.institutionId, 'Institution ID') : '';
+  const entityId = payload.entityId ? uuid(payload.entityId, 'Entity ID') : '';
+  const action = payload.action ? text(payload.action, 'Action', 120) : '';
+  const entityType = payload.entityType ? text(payload.entityType, 'Entity type', 120) : '';
+  const q = payload.q ? text(payload.q, 'Search', 120).replace(/[%_,()]/g, ' ').trim() : '';
+  const from = payload.from ? parseDate(payload.from, 'From date', false)! : '';
+  const to = payload.to ? parseDate(payload.to, 'To date', false)! : '';
+  if (from && to && Date.parse(from) > Date.parse(to)) fail(400, 'INVALID_INPUT', 'The start date must not be after the end date.');
+  const apply = (query: any) => {
+    if (actorId) query = query.eq('actor_id', actorId);
+    if (institutionId) query = query.eq('institution_id', institutionId);
+    if (entityId) query = query.eq('target_id', entityId);
+    if (action) query = query.eq('action', action);
+    if (entityType) query = query.eq('target_type', entityType);
+    if (from) query = query.gte('created_at', from);
+    if (to) query = query.lte('created_at', to);
+    if (q) query = query.or(`action.ilike.%${q}%,target_type.ilike.%${q}%`);
+    return query;
+  };
+  const db = ctx.service();
+  const [{ count: total, error: totalError }, { count: filteredTotal, error: countError }] = await Promise.all([
+    db.from('audit_logs').select('id', { count: 'exact', head: true }),
+    apply(db.from('audit_logs').select('id', { count: 'exact', head: true })),
+  ]);
+  if (totalError) throw totalError;
+  if (countError) throw countError;
+  const exporting = payload.export === true;
+  const pageSize = exporting ? 5000 : Math.min(integer(payload.pageSize ?? 25, 'Page size', 1, 100), 100);
+  const offset = exporting ? 0 : offsetFrom(payload.cursor);
+  const columns = 'id,actor_id,action,target_type,target_id,institution_id,created_at';
+  let sourceRows: Dict[] = [];
+  if (exporting) {
+    const maxRows = 5000;
+    for (let start = 0; start < Math.min(filteredTotal ?? 0, maxRows); start += 500) {
+      const result = await apply(db.from('audit_logs').select(columns).order('created_at', { ascending: false }).order('id', { ascending: false }).range(start, Math.min(start + 499, maxRows - 1)));
+      if (result.error) throw result.error;
+      sourceRows.push(...((result.data ?? []) as Dict[]));
+      if ((result.data ?? []).length < 500) break;
+    }
+  } else {
+    const result = await apply(db.from('audit_logs').select(columns).order('created_at', { ascending: false }).order('id', { ascending: false }).range(offset, offset + pageSize - 1));
+    if (result.error) throw result.error;
+    sourceRows = (result.data ?? []) as Dict[];
+  }
+  const actorIds = [...new Set(sourceRows.map((row) => String(row.actor_id ?? '')).filter(Boolean))];
+  const actorResult = actorIds.length ? await db.from('profiles').select('id,display_name,email').in('id', actorIds) : { data: [], error: null };
+  if (actorResult.error) throw actorResult.error;
+  const actorMap = new Map(((actorResult.data ?? []) as Dict[]).map((row) => [String(row.id), row]));
+  const records = sourceRows.map((row) => {
+    const actorRow = actorMap.get(String(row.actor_id ?? ''));
+    return { id: row.id, actorId: row.actor_id, actorName: actorRow?.display_name ?? actorRow?.email ?? (row.actor_id ? 'Former account' : 'System'), action: row.action, entityType: row.target_type, entityId: row.target_id, institutionId: row.institution_id, createdAt: row.created_at };
+  });
+  return { records, nextCursor: !exporting && sourceRows.length === pageSize ? String(offset + pageSize) : null, pageSize, total: total ?? 0, filteredTotal: filteredTotal ?? 0, scanned: records.length, exportLimit: 5000, truncated: exporting && (filteredTotal ?? 0) > records.length, supportsSeverity: false };
 }
 
 async function adminLogbookOversight(payload: Dict, ctx: Context): Promise<unknown> {

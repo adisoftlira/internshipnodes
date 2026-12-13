@@ -42,6 +42,10 @@ jobs:
           test -n "$RESTORE_TEST_DB_URL" || { echo "::error::Missing RESTORE_TEST_DB_URL; use a separate non-production database"; exit 1; }
           test -x scripts/backup-production-to-r2.sh
 
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
       - name: Install PostgreSQL client
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends postgresql-client
 

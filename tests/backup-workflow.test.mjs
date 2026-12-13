@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+
+const root = new URL('../', import.meta.url);
+const script = await readFile(new URL('scripts/backup-production-to-r2.sh', root), 'utf8');
+const backupWorkflow = await readFile(new URL('.github/workflows/backup-production-to-r2.yml', root), 'utf8');
+const migrationWorkflow = await readFile(new URL('.github/workflows/apply-supabase-migrations.yml', root), 'utf8');
+
+const marker = 'backup_validation=download_checksum_decrypt_supabase_cli_dump_psql_restore_passed';
+
+test('backup workflow installs the Supabase CLI and validates the non-production restore target', () => {
+  assert.match(backupWorkflow, /supabase\/setup-cli@v1/, 'backup job must install Supabase CLI');
+  assert.match(script, /docker info/, 'Supabase CLI dump must have Docker available');
+  assert.match(backupWorkflow, /RESTORE_TEST_DB_URL/, 'restore test connection must be configured');
+  assert.match(script, /to_regclass\('public\.profiles'\)/, 'refuse an already-restored application schema');
+  assert.match(script, /FROM auth\.users LIMIT 1/, 'refuse a restore target with Auth users');
+});
+
+test('backup uses Supabase-aware role, schema, and data dumps instead of raw pg_dump archives', () => {
+  assert.match(script, /supabase db dump --remote="\$SUPABASE_DB_URL" -f .*roles\.sql" --role-only/);
+  assert.match(script, /supabase db dump --remote="\$SUPABASE_DB_URL" -f .*schema\.sql"/);
+  assert.match(script, /supabase db dump --remote="\$SUPABASE_DB_URL" -f .*data\.sql" --use-copy --data-only/);
+  assert.doesNotMatch(script, /(^|\s)pg_dump\b|\bpg_restore\b/m, 'raw pg_dump/pg_restore path must not return');
+  assert.match(script, /tar -czf/, 'SQL dump files must be packaged before encryption');
+});
+
+test('encrypted backup is downloaded, checksum-verified, decrypted, and fully restored atomically', () => {
+  assert.match(script, /aws s3 cp .*BACKUP_OBJECT_KEY/);
+  assert.match(script, /downloaded_sha256.*sha256/);
+  assert.match(script, /openssl enc -d .*BACKUP_ENCRYPTION_KEY/);
+  assert.match(script, /--single-transaction --set ON_ERROR_STOP=1/);
+  assert.match(script, /session_replication_role = replica/);
+  assert.match(script, /restore_test=passed/);
+  assert.match(script, new RegExp(marker));
+  assert.doesNotMatch(script, /\bDROP\s+SCHEMA\b|\bTRUNCATE\b/i, 'restore must not destructively clear a shared target');
+});
+
+test('production DDL gate requires successful main-branch recovery evidence with the new exact marker', () => {
+  assert.match(migrationWorkflow, /branch" == "main"/);
+  assert.match(migrationWorkflow, /conclusion" == "success"/);
+  assert.match(migrationWorkflow, /restore_test=passed/);
+  assert.match(migrationWorkflow, new RegExp(marker));
+  assert.match(migrationWorkflow, /restore_test_run_id/);
+});

@@ -13,7 +13,8 @@ insert into expected_migrations(version) values
   ('20261213140000'),
   ('20261213090000'),
   ('20261214090000'),
-  ('20261214100000');
+  ('20261214100000'),
+  ('20261214110000');
 
 do $$
 declare missing text;
@@ -35,7 +36,8 @@ insert into expected_tables(name) values
   ('placement_competencies'), ('competency_assessments'), ('assessment_rubrics'),
   ('assessment_criteria'), ('placement_assessments'), ('placement_assessment_scores'),
   ('notification_preferences'), ('notification_deliveries'), ('integration_endpoints'),
-  ('integration_deliveries'), ('data_exchange_jobs'), ('api_rate_limit_events');
+  ('integration_deliveries'), ('data_exchange_jobs'), ('api_rate_limit_events'),
+  ('support_internal_notes');
 
 do $$
 declare missing text;
@@ -68,7 +70,11 @@ create temporary table expected_functions(name text primary key);
 insert into expected_functions(name) values
   ('set_updated_at'), ('is_platform_admin'),
   ('admin_change_placement_status'), ('admin_change_placement_supervisor'), ('admin_dashboard_metrics'),
-  ('prevent_finalised_assessment_mutation'), ('prevent_approved_logbook_mutation');
+  ('prevent_finalised_assessment_mutation'), ('prevent_approved_logbook_mutation'),
+  ('prevent_audit_log_mutation'),
+  ('prevent_support_internal_note_mutation'), ('post_support_ticket_message'),
+  ('admin_update_support_ticket'), ('admin_add_support_internal_note'),
+  ('admin_set_integration_endpoint_status');
 do $$
 declare missing text;
 begin
@@ -102,6 +108,8 @@ insert into expected_objects values
   ('trigger','integration_endpoints_updated_at'),
   ('trigger','integration_deliveries_updated_at'),
   ('trigger','data_exchange_jobs_updated_at'),
+  ('trigger','audit_logs_immutable'),
+  ('trigger','support_internal_notes_immutable'),
   ('index','supervision_configurations_scope_idx'),
   ('index','supervision_visits_follow_up_idx'),
   ('index','competency_assessments_status_idx'),
@@ -120,6 +128,9 @@ insert into expected_objects values
   ('index','profiles_institution_role_status_created_idx'),
   ('index','logbook_entries_placement_status_submitted_idx'),
   ('index','assessments_due_status_idx'),
+  ('index','support_conversations_admin_queue_idx'),
+  ('index','support_conversations_assignee_idx'),
+  ('index','support_internal_notes_conversation_idx'),
   ('policy','supervision_configuration_institution_select'),
   ('policy','competency_framework_institution_select'),
   ('policy','competency_related_select'),
@@ -135,7 +146,8 @@ insert into expected_objects values
   ('policy','notification_deliveries_owner_select'),
   ('policy','integration_endpoints_manager_select'),
   ('policy','integration_deliveries_manager_select'),
-  ('policy','data_exchange_jobs_owner_select');
+  ('policy','data_exchange_jobs_owner_select'),
+  ('policy','support_internal_notes_admin_select');
 
 do $$
 declare missing text;

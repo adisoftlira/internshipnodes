@@ -10,28 +10,48 @@ set -euo pipefail
 : "${BACKUP_OBJECT_KEY:?BACKUP_OBJECT_KEY must be configured}"
 : "${RESTORE_TEST_DB_URL:?RESTORE_TEST_DB_URL must be configured for recovery validation}"
 
-for command in pg_dump pg_restore openssl aws; do
+for command in supabase psql openssl aws tar sha256sum; do
   command -v "$command" >/dev/null 2>&1 || { echo "$command is required" >&2; exit 1; }
 done
+command -v docker >/dev/null 2>&1 || { echo "docker is required by supabase db dump" >&2; exit 1; }
+docker info >/dev/null 2>&1 || { echo "Docker must be available to create Supabase CLI dumps" >&2; exit 1; }
 
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
 umask 077
 
-dump_file="$work_dir/internshipnodes.dump"
+dump_dir="$work_dir/dump"
+archive_file="$work_dir/internshipnodes-backup.tar.gz"
 encrypted_file="$work_dir/internshipnodes.dump.enc"
 downloaded_file="$work_dir/internshipnodes.downloaded.dump.enc"
-restored_file="$work_dir/internshipnodes.restored.dump"
-restore_list="$work_dir/restore-manifest.filtered.txt"
+restored_archive="$work_dir/internshipnodes.restored.tar.gz"
+restore_dir="$work_dir/restored"
+mkdir -m 700 "$dump_dir" "$restore_dir"
 
-pg_dump --format=custom --no-owner --no-acl "$SUPABASE_DB_URL" > "$dump_file"
-openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:BACKUP_ENCRYPTION_KEY -in "$dump_file" -out "$encrypted_file"
+target_has_app_state="$(psql "$RESTORE_TEST_DB_URL" --no-psqlrc --tuples-only --no-align --set ON_ERROR_STOP=1 \
+  --command "SELECT (to_regclass('public.profiles') IS NOT NULL) OR EXISTS (SELECT 1 FROM auth.users LIMIT 1);")"
+if [[ "$target_has_app_state" != "f" ]]; then
+  echo "RESTORE_TEST_DB_URL must point to a fresh, separate Supabase test project with no public.profiles table or Auth users; provision a new target before retrying" >&2
+  exit 1
+fi
+
+# Supabase's CLI applies platform-specific filtering for managed schemas and roles.
+supabase db dump --remote="$SUPABASE_DB_URL" -f "$dump_dir/roles.sql" --role-only
+supabase db dump --remote="$SUPABASE_DB_URL" -f "$dump_dir/schema.sql"
+supabase db dump --remote="$SUPABASE_DB_URL" -f "$dump_dir/data.sql" --use-copy --data-only \
+  -x "storage.buckets_vectors" -x "storage.vector_indexes"
+for file in roles.sql schema.sql data.sql; do
+  test -s "$dump_dir/$file" || { echo "Supabase CLI produced an empty $file" >&2; exit 1; }
+done
+
+tar -czf "$archive_file" -C "$dump_dir" roles.sql schema.sql data.sql
+openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:BACKUP_ENCRYPTION_KEY -in "$archive_file" -out "$encrypted_file"
 
 sha256="$(sha256sum "$encrypted_file" | cut -d' ' -f1)"
 aws s3 cp "$encrypted_file" "s3://${R2_BUCKET_NAME}/${BACKUP_OBJECT_KEY}" \
   --endpoint-url "$R2_ENDPOINT" \
   --only-show-errors \
-  --metadata "sha256=${sha256},source=internshipnodes,format=pg_dump-custom"
+  --metadata "sha256=${sha256},source=internshipnodes,format=supabase-cli-sql-tar-gz"
 
 aws s3 cp "s3://${R2_BUCKET_NAME}/${BACKUP_OBJECT_KEY}" "$downloaded_file" \
   --endpoint-url "$R2_ENDPOINT" \
@@ -40,14 +60,22 @@ aws s3 cp "s3://${R2_BUCKET_NAME}/${BACKUP_OBJECT_KEY}" "$downloaded_file" \
 downloaded_sha256="$(sha256sum "$downloaded_file" | cut -d' ' -f1)"
 test "$downloaded_sha256" = "$sha256" || { echo "Downloaded backup checksum does not match uploaded backup" >&2; exit 1; }
 
-openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BACKUP_ENCRYPTION_KEY -in "$downloaded_file" -out "$restored_file"
-pg_restore --list "$restored_file" > "$work_dir/restore-manifest.txt"
-grep -v 'EVENT TRIGGER' "$work_dir/restore-manifest.txt" > "$restore_list" || true
-test -s "$restore_list"
+openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BACKUP_ENCRYPTION_KEY -in "$downloaded_file" -out "$restored_archive"
+tar -tzf "$restored_archive" | grep -Fxq 'roles.sql'
+tar -tzf "$restored_archive" | grep -Fxq 'schema.sql'
+tar -tzf "$restored_archive" | grep -Fxq 'data.sql'
+tar -xzf "$restored_archive" -C "$restore_dir"
+for file in roles.sql schema.sql data.sql; do
+  test -s "$restore_dir/$file" || { echo "Encrypted backup is missing $file" >&2; exit 1; }
+done
 
-pg_restore --exit-on-error --clean --if-exists --no-owner --no-acl --use-list="$restore_list" --dbname="$RESTORE_TEST_DB_URL" "$restored_file"
+psql "$RESTORE_TEST_DB_URL" --no-psqlrc --single-transaction --set ON_ERROR_STOP=1 \
+  --file="$restore_dir/roles.sql" \
+  --file="$restore_dir/schema.sql" \
+  --command='SET session_replication_role = replica' \
+  --file="$restore_dir/data.sql"
 echo "restore_test=passed"
 
 echo "backup_object=s3://${R2_BUCKET_NAME}/${BACKUP_OBJECT_KEY}"
 echo "backup_sha256=${sha256}"
-echo "backup_validation=download_checksum_decrypt_pg_restore_list_and_restore_passed"
+echo "backup_validation=download_checksum_decrypt_supabase_cli_dump_psql_restore_passed"
