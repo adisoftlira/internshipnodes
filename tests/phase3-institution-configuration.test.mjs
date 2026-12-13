@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import test from 'node:test';
+
+const migration = fs.readFileSync('supabase/migrations/20261214090000_phase3_institution_configuration_analytics.sql', 'utf8');
+const api = fs.readFileSync('supabase/functions/app-api/index.ts', 'utf8');
+const page = fs.readFileSync('src/pages/InstitutionConfigurationPage.tsx', 'utf8');
+
+test('Phase 3 adds scoped configuration and report version entities', () => {
+  for (const table of ['institution_programmes', 'institution_configuration_versions', 'logbook_template_versions', 'report_template_versions', 'report_exports']) assert.match(migration, new RegExp(`create table if not exists public\\.${table}`));
+  for (const field of ['requiredInternshipHours', 'weeklyReportingFrequency', 'supervisionFrequencyDays', 'activityCategories', 'mandatoryFields', 'evidenceRequirements', 'reportFormats']) assert.match(api, new RegExp(field));
+  assert.match(migration, /unique index if not exists institution_configuration_active_scope_idx/);
+  assert.match(migration, /prevent_published_configuration_mutation/);
+  assert.match(migration, /institution_id uuid references public\.institutions/);
+});
+
+test('configuration changes are validated, institution-scoped, versioned, and audited', () => {
+  assert.match(api, /case 'previewInstitutionConfiguration':/);
+  assert.match(api, /case 'saveInstitutionConfiguration':/);
+  assert.match(api, /mustInstitutionManager\(\)/);
+  assert.match(api, /Activity categories must be unique/);
+  assert.match(api, /historicalRecordsPreserved: true/);
+  assert.match(api, /institution_configuration_published/);
+  assert.match(migration, /revoke insert, update, delete on public\.institution_programmes/);
+});
+
+test('analytics and report queries enforce institution and bounded filters', () => {
+  assert.match(api, /case 'getInstitutionAnalytics':/);
+  assert.match(api, /eq\('institution_id', institutionId\)/);
+  assert.match(api, /case 'generateInstitutionReport':/);
+  assert.match(api, /reportType/);
+  assert.match(api, /historicalValuesPreserved: true/);
+  assert.match(api, /institution_report_generated/);
+  assert.match(api, /limit\(2000\)/);
+});
+
+test('governance data remains institution-scoped and includes report generation', () => {
+  assert.match(api, /case 'getInstitutionGovernance':/);
+  assert.match(api, /eq\('institution_id', institutionId\)/);
+  assert.match(api, /institution_id: ctx\.actor\.profile\.institution_id/);
+  assert.match(migration, /report_exports_scoped_select/);
+});
+
+test('configuration workspace exposes validation, loading, errors, metrics and exports', () => {
+  assert.match(page, /role="status"/);
+  assert.match(page, /role="alert"/);
+  assert.match(page, /Preview validation/);
+  assert.match(page, /Publish new version/);
+  assert.match(page, /Export JSON/);
+  assert.match(page, /Export CSV/);
+  assert.match(page, /Accumulated hours/);
+  assert.match(page, /Competency gaps/);
+  assert.match(page, /Existing submissions keep their historical configuration/);
+});

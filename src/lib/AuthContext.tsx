@@ -3,7 +3,7 @@ import type { Session, User } from '@supabase/supabase-js';
 import { callApi } from './api';
 import { supabase, supabaseConfigured } from './supabase';
 
-export type AccountRole = 'student' | 'hostSupervisor' | 'universityCoordinator' | 'platformAdmin';
+export type AccountRole = 'student' | 'hostSupervisor' | 'universityCoordinator' | 'institutionAdmin' | 'platformAdmin';
 export type AccountStatus = 'active' | 'suspended' | 'pending' | 'rejected';
 export type UserProfile = {
   uid: string;

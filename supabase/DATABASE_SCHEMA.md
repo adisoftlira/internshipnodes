@@ -51,3 +51,14 @@ Static tests run with `pnpm test:database-schema` and `pnpm test:security-bundle
 ## Cloudflare R2 file storage
 
 `profile_files` and `logbook_attachments` store metadata and private R2 object keys. The Edge Function issues five-minute signed upload and download URLs after authenticated ownership, role, affiliation, file-type, and size checks. Completion performs an R2 `HeadObject` verification before inserting metadata. R2 credentials remain Supabase Edge Function secrets, and no public bucket or frontend credential is used.
+
+
+## Phase 3 institution configuration, analytics, and reporting
+
+The Phase 3 migration `migrations/20261214090000_phase3_institution_configuration_analytics.sql` adds institution and programme-scoped configuration versions, logbook template versions, report template versions, report export metadata, programme keys on placements, and institution scope on new audit events. Configuration snapshots are published as new versions. Existing logbook records, visits, and completed assessments retain their stored values and are not rewritten when a later configuration becomes active.
+
+Configuration writes and report generation use the Edge Function actions `previewInstitutionConfiguration`, `saveInstitutionConfiguration`, `getInstitutionConfiguration`, `getInstitutionAnalytics`, `generateInstitutionReport`, and `getInstitutionGovernance`. Active university coordinators and institution administrators are restricted to their verified institution. Platform administrators must provide the institution ID they are managing. The database grants remain read-only for authenticated clients; writes use the server-authorized Edge Function path.
+
+Analytics are computed from institution-scoped placements, daily records, attendance, weekly reports, visits, assessments, and competency assignments. Report exports are bounded, record their filters and actor, include active report template and branding metadata when configured, and support JSON, CSV, and print workflows. Versioned configuration, logbook templates, and report templates are immutable after retirement; the only permitted change to an active version is its controlled retirement when a replacement is published.
+
+Before applying Phase 3 to a live Supabase project, follow the existing migration reconciliation, backup, catalog assertion, and explicit approval process. No remote migration, live RLS test, or Edge Function deployment is implied by the checked-in migration.
