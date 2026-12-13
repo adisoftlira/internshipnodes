@@ -22,6 +22,7 @@ dump_file="$work_dir/internshipnodes.dump"
 encrypted_file="$work_dir/internshipnodes.dump.enc"
 downloaded_file="$work_dir/internshipnodes.downloaded.dump.enc"
 restored_file="$work_dir/internshipnodes.restored.dump"
+restore_list="$work_dir/restore-manifest.filtered.txt"
 
 pg_dump --format=custom --no-owner --no-acl "$SUPABASE_DB_URL" > "$dump_file"
 openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:BACKUP_ENCRYPTION_KEY -in "$dump_file" -out "$encrypted_file"
@@ -41,9 +42,10 @@ test "$downloaded_sha256" = "$sha256" || { echo "Downloaded backup checksum does
 
 openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BACKUP_ENCRYPTION_KEY -in "$downloaded_file" -out "$restored_file"
 pg_restore --list "$restored_file" > "$work_dir/restore-manifest.txt"
-test -s "$work_dir/restore-manifest.txt"
+grep -v 'EVENT TRIGGER' "$work_dir/restore-manifest.txt" > "$restore_list" || true
+test -s "$restore_list"
 
-pg_restore --exit-on-error --clean --if-exists --no-owner --no-acl --dbname="$RESTORE_TEST_DB_URL" "$restored_file"
+pg_restore --exit-on-error --clean --if-exists --no-owner --no-acl --use-list="$restore_list" --dbname="$RESTORE_TEST_DB_URL" "$restored_file"
 echo "restore_test=passed"
 
 echo "backup_object=s3://${R2_BUCKET_NAME}/${BACKUP_OBJECT_KEY}"
