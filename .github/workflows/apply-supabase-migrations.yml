@@ -55,5 +55,7 @@ jobs:
 
           mv supabase/migrations /tmp/repository-migrations
           mv /tmp/release-migrations supabase/migrations
-          supabase db push --project-ref stgxmbocnxpchndpdutr --yes
+          # The temporary directory is the reviewed release set above; include-all
+          # is limited to that set so Phase 2 can be inserted before remote Phase 3.
+          supabase db push --project-ref stgxmbocnxpchndpdutr --yes --include-all
           scripts/verify-production-schema.sh
