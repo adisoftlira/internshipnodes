@@ -7,6 +7,9 @@ type Actor = { id: string; email: string; profile: Dict; client: SupabaseClient 
 type Context = { requestId: string; actor: Actor | null; service: () => SupabaseClient };
 
 const MAX_BODY_BYTES = 64 * 1024;
+const RATE_WINDOW_MS = 60_000;
+const RATE_LIMITS = { anonymous: 60, authenticated: 120 };
+const rateBuckets = new Map<string, { startedAt: number; count: number }>();
 const DEFAULT_ORIGINS = new Set([
   'https://aditernship.web.app', 'https://aditernship.firebaseapp.com',
   'http://localhost:5173', 'http://127.0.0.1:5173',
@@ -253,9 +256,24 @@ async function audit(ctx: Context, action: string, targetType: string, targetId:
   const { error } = await ctx.service().from('audit_logs').insert({ ...auditData(action, targetType, targetId, before, after), actor_id: ctx.actor.id, institution_id: ctx.actor.profile.institution_id ?? null, request_id: ctx.requestId });
   if (error) throw error;
 }
-async function notify(ctx: Context, recipientId: string, type: string, title: string, message: string, href?: string): Promise<void> {
-  const { error } = await ctx.service().from('notifications').insert({ recipient_id: recipientId, type, title, message, href: href ?? null });
-  if (error) throw error;
+async function notify(ctx: Context, recipientId: string, type: string, title: string, message: string, href?: string, dedupeKey?: string): Promise<void> {
+  const db = ctx.service();
+  const { data: preference } = await db.from('notification_preferences').select('in_app_enabled,event_preferences').eq('profile_id', recipientId).maybeSingle();
+  const eventPreferences = asDict(preference?.event_preferences);
+  if (preference?.in_app_enabled === false || eventPreferences[type] === false) return;
+  let notification: Dict | null = null;
+  if (dedupeKey) {
+    const existing = await db.from('notifications').select('id').eq('recipient_id', recipientId).eq('dedupe_key', dedupeKey).maybeSingle();
+    if (existing.error) throw existing.error;
+    notification = existing.data as Dict | null;
+  }
+  if (!notification) {
+    const inserted = await db.from('notifications').insert({ recipient_id: recipientId, type, title, message, href: href ?? null, dedupe_key: dedupeKey ?? null }).select('id').single();
+    if (inserted.error) throw inserted.error;
+    notification = inserted.data as Dict;
+  }
+  const delivery = await db.from('notification_deliveries').upsert({ notification_id: notification.id, recipient_id: recipientId, channel: 'in_app', status: 'delivered', attempt_count: 1, delivered_at: new Date().toISOString() }, { onConflict: 'notification_id,channel' });
+  if (delivery.error) throw delivery.error;
 }
 async function getProfile(db: SupabaseClient, id: string): Promise<Dict> {
   const { data, error } = await db.from('profiles').select('*').eq('id', id).maybeSingle();
@@ -375,6 +393,26 @@ function validateSiteSettings(value: unknown): { settings: Dict; status: string 
   settings.socialLinks = socialLinks.map((item: unknown, index: number) => { const link = settingObject(item, `Social link ${index + 1}`, ['platform','label','url']); return { platform: enumValue(link.platform, 'Social platform', platforms), label: settingText(link.label, 'Social link label', 60, true), url: (() => { const url = settingText(link.url, 'Social URL', 500, true); try { if (new URL(url).protocol === 'https:') return url; } catch { /* rejected below */ } return fail(400, 'INVALID_INPUT', 'Social links must use HTTPS.'); })() }; });
   if (JSON.stringify(settings).length > 30000) fail(400, 'INVALID_INPUT', 'Site settings are too large.');
   return { settings, status };
+}
+
+function rateLimitSubject(request: Request, actor: Actor | null): string {
+  if (actor) return `user:${actor.id}`;
+  const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+  return `ip:${forwarded || request.headers.get('cf-connecting-ip') || 'unknown'}`;
+}
+function enforceRateLimit(request: Request, actor: Actor | null, action: string): void {
+  const now = Date.now();
+  const subject = rateLimitSubject(request, actor);
+  const key = `${subject}:${action}`;
+  const bucket = rateBuckets.get(key);
+  const limit = actor ? RATE_LIMITS.authenticated : RATE_LIMITS.anonymous;
+  if (!bucket || now - bucket.startedAt >= RATE_WINDOW_MS) {
+    rateBuckets.set(key, { startedAt: now, count: 1 });
+    if (rateBuckets.size > 5000) for (const [candidate, value] of rateBuckets) if (now - value.startedAt >= RATE_WINDOW_MS) rateBuckets.delete(candidate);
+    return;
+  }
+  bucket.count += 1;
+  if (bucket.count > limit) fail(429, 'RATE_LIMITED', 'Too many requests. Please wait and try again.');
 }
 
 function allowedOrigins(request: Request): Headers {
@@ -880,6 +918,25 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const { data, error } = await db!.from('notifications').select('id,type,title,message,href,read_at,created_at').eq('recipient_id', actor!.id).order('created_at', { ascending: false }).limit(100);
       if (error) throw error;
       return { records: (data ?? []).map((row) => ({ ...asDict(camel(row)), read: Boolean((row as Dict).read_at) })) };
+    }
+    case 'getMyNotificationPreferences': {
+      active();
+      const { data, error } = await db!.from('notification_preferences').select('in_app_enabled,email_enabled,event_preferences,quiet_hours_start,quiet_hours_end,updated_at').eq('profile_id', actor!.id).maybeSingle();
+      if (error) throw error;
+      return { preferences: data ? camel(data) : { inAppEnabled: true, emailEnabled: true, eventPreferences: {} } };
+    }
+    case 'updateMyNotificationPreferences': {
+      active();
+      const values = settingObject(payload.preferences ?? payload.values, 'Notification preferences', ['inAppEnabled', 'emailEnabled', 'eventPreferences', 'quietHoursStart', 'quietHoursEnd']);
+      if (values.inAppEnabled !== undefined && typeof values.inAppEnabled !== 'boolean') fail(400, 'INVALID_INPUT', 'inAppEnabled must be boolean.');
+      if (values.emailEnabled !== undefined && typeof values.emailEnabled !== 'boolean') fail(400, 'INVALID_INPUT', 'emailEnabled must be boolean.');
+      const eventPreferences = values.eventPreferences === undefined ? {} : object(values.eventPreferences, 'Event preferences');
+      for (const [key, value] of Object.entries(eventPreferences)) if (!/^[a-z][a-z0-9_.-]{1,79}$/.test(key) || typeof value !== 'boolean') fail(400, 'INVALID_INPUT', 'Event preferences must map event names to booleans.');
+      const patch = { profile_id: actor!.id, in_app_enabled: values.inAppEnabled ?? true, email_enabled: values.emailEnabled ?? true, event_preferences: eventPreferences, quiet_hours_start: values.quietHoursStart ? timeValue(values.quietHoursStart, 'Quiet hours start') : null, quiet_hours_end: values.quietHoursEnd ? timeValue(values.quietHoursEnd, 'Quiet hours end') : null };
+      const { data, error } = await service().from('notification_preferences').upsert(patch, { onConflict: 'profile_id' }).select('in_app_enabled,email_enabled,event_preferences,quiet_hours_start,quiet_hours_end,updated_at').single();
+      if (error) throw error;
+      await audit(ctx, 'notification_preferences_updated', 'profile', actor!.id, null, { in_app_enabled: patch.in_app_enabled, email_enabled: patch.email_enabled, event_types: Object.keys(eventPreferences) });
+      return { preferences: camel(data) };
     }
     case 'markNotificationRead': {
       active();
@@ -2354,6 +2411,7 @@ async function handle(request: Request): Promise<Response> {
       },
     };
     const action = text(payload.action, 'Action', 80);
+    enforceRateLimit(request, actor, action);
     const data = await runAction(action, payload, context);
     response = ok(data);
   } catch (error) { response = failResponse(error, requestId); }

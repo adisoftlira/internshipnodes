@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build_and_deploy:
-    if: github.ref == 'refs/heads/main' && vars.SUPABASE_PHASE3_MIGRATION_APPLIED == 'true'
+    if: github.ref == 'refs/heads/main' && vars.SUPABASE_PHASE3_MIGRATION_APPLIED == 'true' && vars.SUPABASE_PHASE4_MIGRATION_APPLIED == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,6 +20,8 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      - name: Run production readiness checks
+        run: pnpm install --frozen-lockfile && pnpm test:all && pnpm test:phase4
       - name: Verify deployment configuration
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -29,8 +31,9 @@ jobs:
           test -n "$SUPABASE_ACCESS_TOKEN" || { echo "::error::Missing GitHub Actions secret SUPABASE_ACCESS_TOKEN"; exit 1; }
           test -n "$VITE_SUPABASE_URL" || { echo "::error::Missing GitHub Actions variable VITE_SUPABASE_URL"; exit 1; }
           test -n "$VITE_SUPABASE_PUBLISHABLE_KEY" || { echo "::error::Missing GitHub Actions variable VITE_SUPABASE_PUBLISHABLE_KEY"; exit 1; }
+          test "${{ vars.SUPABASE_PHASE4_MIGRATION_APPLIED }}" = "true" || { echo "::error::Phase 4 migration gate is not enabled"; exit 1; }
       - name: Build frontend
-        run: pnpm install --frozen-lockfile && pnpm build
+        run: pnpm build
         env:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
