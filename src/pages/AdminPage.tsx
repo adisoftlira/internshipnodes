@@ -30,7 +30,7 @@ type Section = 'overview' | 'reports' | 'hostWorkflows' | 'placementRequests' | 
 type ContentCollection = 'events' | 'resources' | 'faqs' | 'templates' | 'news' | 'testimonials';
 type NetworkKind = 'organization' | 'institution';
 const emptyData: AdminData = { users: [], internships: [], applications: [], placements: [], logbookEntries: [], events: [], resources: [], faqs: [], news: [], testimonials: [], templates: [], enquiries: [], auditLogs: [], organizations: [], institutions: [], placementRequests: [], skills: [], siteSettings: null, metrics: {} };
-const roleLabels: Record<AccountRole, string> = { student: 'Student', hostSupervisor: 'Host supervisor', universityCoordinator: 'University coordinator', platformAdmin: 'Platform admin' };
+const roleLabels: Record<AccountRole, string> = { student: 'Student', hostSupervisor: 'Host supervisor', universityCoordinator: 'University coordinator', institutionAdmin: 'Institution admin', platformAdmin: 'Platform admin' };
 const sections: { id: Section; label: string }[] = [
   { id: 'overview', label: 'Overview' }, { id: 'reports', label: 'Reports & search' }, { id: 'hostWorkflows', label: 'Reports, support & changes' }, { id: 'placementRequests', label: 'Host requests' }, { id: 'internships', label: 'Internships' },
   { id: 'operations', label: 'Applications & progress' }, { id: 'users', label: 'Users' }, { id: 'partners', label: 'Partners & affiliations' }, { id: 'skills', label: 'Skills & endorsements' },

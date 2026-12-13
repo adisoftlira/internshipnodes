@@ -4,6 +4,7 @@ export function workspacePathForRole(role: AccountRole | null | undefined): stri
   switch (role) {
     case 'hostSupervisor': return '/organization';
     case 'universityCoordinator': return '/coordinator';
+    case 'institutionAdmin': return '/institution-admin';
     case 'platformAdmin': return '/admin';
     default: return '/dashboard';
   }

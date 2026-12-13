@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test:database-schema": "node --test tests/database-schema.test.mjs tests/phase2-6-reconciliation.test.mjs tests/phase2-7-preparation.test.mjs",
     "test:phase2-supervision": "node --test tests/phase2-university-supervision.test.mjs",
+    "test:phase3-institution": "node --test tests/phase3-institution-configuration.test.mjs",
     "test:security-bundle": "node --test tests/frontend-security.test.mjs tests/phase3-api-security.test.mjs tests/hosting-security.test.mjs",
     "test:e2e": "playwright test"
   },

@@ -250,7 +250,7 @@ function auditData(action: string, targetType: string, targetId: string | null, 
 }
 async function audit(ctx: Context, action: string, targetType: string, targetId: string | null, before: unknown, after: unknown): Promise<void> {
   if (!ctx.actor) return;
-  const { error } = await ctx.service().from('audit_logs').insert({ ...auditData(action, targetType, targetId, before, after), actor_id: ctx.actor.id, request_id: ctx.requestId });
+  const { error } = await ctx.service().from('audit_logs').insert({ ...auditData(action, targetType, targetId, before, after), actor_id: ctx.actor.id, institution_id: ctx.actor.profile.institution_id ?? null, request_id: ctx.requestId });
   if (error) throw error;
 }
 async function notify(ctx: Context, recipientId: string, type: string, title: string, message: string, href?: string): Promise<void> {
@@ -398,6 +398,13 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
   const service = ctx.service;
   const active = (...roles: string[]) => { if (!actor) return fail(401, 'UNAUTHENTICATED', 'Sign in to continue.'); activeRole(actor, ...roles); };
   const mustAdmin = () => { if (!actor) return fail(401, 'UNAUTHENTICATED', 'Sign in to continue.'); admin(actor); };
+  const mustInstitutionManager = () => {
+    if (!actor) return fail(401, 'UNAUTHENTICATED', 'Sign in to continue.');
+    if (actor.profile.role === 'platformAdmin') return;
+    activeRole(actor, 'institutionAdmin', 'universityCoordinator');
+    if (!actor.profile.institution_id) fail(403, 'AFFILIATION_REQUIRED', 'An active institution affiliation is required.');
+  };
+  const institutionScope = () => actor!.profile.role === 'platformAdmin' ? uuid(payload.institutionId, 'Institution ID') : String(actor!.profile.institution_id);
 
   switch (action) {
     case 'whoAmI': {
@@ -1792,6 +1799,100 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       if (updated.error) throw updated.error; if (!updated.data) fail(409, 'INVALID_STATE', 'The conversation could not be updated.');
       return { id: data.id };
     }
+    case 'getInstitutionConfiguration': {
+      mustInstitutionManager();
+      const institutionId = institutionScope();
+      const programmeKey = payload.programmeKey ? text(payload.programmeKey, 'Programme key', 120) : null;
+      const [{ data: programmes, error: programmeError }, { data: versions, error: versionError }, { data: templates, error: templateError }, { data: reports, error: reportError }] = await Promise.all([
+        service().from('institution_programmes').select('*').eq('institution_id', institutionId).order('name'),
+        service().from('institution_configuration_versions').select('*').eq('institution_id', institutionId).eq('status', 'active').order('version', { ascending: false }),
+        service().from('logbook_template_versions').select('*').eq('institution_id', institutionId).eq('status', 'active').order('version', { ascending: false }),
+        service().from('report_template_versions').select('*').eq('institution_id', institutionId).eq('status', 'active').order('report_type').order('version', { ascending: false }),
+      ]);
+      if (programmeError) throw programmeError; if (versionError) throw versionError; if (templateError) throw templateError; if (reportError) throw reportError;
+      const scoped = (rows: unknown[]) => programmeKey ? rows.filter((row) => String((row as Dict).programme_key ?? '') === programmeKey || !(row as Dict).programme_key) : rows;
+      return { programmes: (programmes ?? []).map(camel), configurations: scoped((versions ?? []) as unknown[]).map(camel), logbookTemplates: scoped((templates ?? []) as unknown[]).map(camel), reportTemplates: scoped((reports ?? []) as unknown[]).map(camel) };
+    }
+    case 'saveInstitutionConfiguration': {
+      mustInstitutionManager();
+      const institutionId = institutionScope();
+      const data = object(payload.data, 'Institution configuration');
+      const programmeKey = data.programmeKey ? text(data.programmeKey, 'Programme key', 120) : null;
+      const requiredHours = decimal(data.requiredInternshipHours ?? 160, 'Required internship hours', 0, 10000);
+      const weeklyFrequency = integer(data.weeklyReportingFrequency ?? 1, 'Weekly reporting frequency', 1, 52);
+      const supervisionFrequency = integer(data.supervisionFrequencyDays ?? 30, 'Supervision frequency', 1, 365);
+      const attendanceRule = enumValue(data.attendanceRule ?? 'daily', 'Attendance rule', ['daily', 'weekly', 'flexible']);
+      const approvalWorkflow = enumValue(data.approvalWorkflow ?? 'hostSupervisor', 'Approval workflow', ['hostSupervisor', 'hostAndCoordinator']);
+      const requiredFields = Array.isArray(data.requiredStudentInformation) ? data.requiredStudentInformation.map((value, index) => text(value, `Required student field ${index + 1}`, 80)) : [];
+      const activityCategories = Array.isArray(data.activityCategories) ? data.activityCategories.map((value, index) => text(value, `Activity category ${index + 1}`, 100)) : [];
+      if (!activityCategories.length) fail(400, 'INVALID_INPUT', 'At least one activity category is required.');
+      if (new Set(activityCategories).size !== activityCategories.length) fail(400, 'INVALID_INPUT', 'Activity categories must be unique.');
+      const configuration = { programmeKey, requiredInternshipHours: requiredHours, weeklyReportingFrequency: weeklyFrequency, supervisionFrequencyDays: supervisionFrequency, attendanceRule, approvalWorkflow, requiredStudentInformation: requiredFields, dailyEntryFields: Array.isArray(data.dailyEntryFields) ? data.dailyEntryFields : [], mandatoryFields: Array.isArray(data.mandatoryFields) ? data.mandatoryFields : [], activityCategories, evidenceRequirements: asDict(data.evidenceRequirements), reportFormats: Array.isArray(data.reportFormats) ? data.reportFormats : ['print', 'csv'] };
+      if (JSON.stringify(configuration).length > 50000) fail(400, 'INVALID_INPUT', 'The configuration is too large.');
+      let latestQuery = service().from('institution_configuration_versions').select('version').eq('institution_id', institutionId);
+      latestQuery = programmeKey ? latestQuery.eq('programme_key', programmeKey) : latestQuery.is('programme_key', null);
+      const latest = await latestQuery.order('version', { ascending: false }).limit(1).maybeSingle();
+      if (latest.error) throw latest.error;
+      const version = Number(latest.data?.version ?? 0) + 1;
+      if (latest.data) { let retireQuery = service().from('institution_configuration_versions').update({ status: 'retired', effective_to: new Date().toISOString().slice(0, 10) }).eq('institution_id', institutionId).eq('status', 'active'); retireQuery = programmeKey ? retireQuery.eq('programme_key', programmeKey) : retireQuery.is('programme_key', null); const retired = await retireQuery; if (retired.error) throw retired.error; }
+      const result = await service().from('institution_configuration_versions').insert({ institution_id: institutionId, programme_key: programmeKey, version, status: 'active', effective_from: new Date().toISOString().slice(0, 10), configuration, validation_summary: { valid: true, checkedAt: new Date().toISOString() }, created_by: actor!.id, published_by: actor!.id, published_at: new Date().toISOString() }).select('*').single();
+      if (result.error) throw result.error;
+      await audit(ctx, 'institution_configuration_published', 'institution_configuration_version', String((result.data as Dict).id), latest.data, { version, programmeKey, configuration });
+      return { version: camel(result.data), historicalRecordsPreserved: true };
+    }
+    case 'previewInstitutionConfiguration': {
+      mustInstitutionManager();
+      const data = object(payload.data, 'Institution configuration preview');
+      const requiredHours = decimal(data.requiredInternshipHours ?? 160, 'Required internship hours', 0, 10000);
+      const weeklyFrequency = integer(data.weeklyReportingFrequency ?? 1, 'Weekly reporting frequency', 1, 52);
+      const supervisionFrequency = integer(data.supervisionFrequencyDays ?? 30, 'Supervision frequency', 1, 365);
+      const categories = Array.isArray(data.activityCategories) ? data.activityCategories.map((value, index) => text(value, `Activity category ${index + 1}`, 100)) : [];
+      return { valid: categories.length > 0, warnings: [requiredHours === 0 ? 'Required hours are zero.' : '', weeklyFrequency > 4 ? 'Weekly reporting is less frequent than monthly.' : '', supervisionFrequency > 90 ? 'Supervision visits are more than 90 days apart.' : ''].filter(Boolean), normalized: { requiredInternshipHours: requiredHours, weeklyReportingFrequency: weeklyFrequency, supervisionFrequencyDays: supervisionFrequency, activityCategories: categories } };
+    }
+    case 'getInstitutionAnalytics': {
+      mustInstitutionManager();
+      const institutionId = institutionScope(); const filters = asDict(payload.filters);
+      const programmeKey = filters.programmeKey ? text(filters.programmeKey, 'Programme key', 120) : ''; const status = filters.placementStatus ? enumValue(filters.placementStatus, 'Placement status', ['active', 'completed', 'cancelled', 'archived']) : '';
+      let placementQuery = service().from('placements').select('id,student_id,internship_id,organization_id,institution_id,status,start_date,end_date').eq('institution_id', institutionId);
+      if (programmeKey) placementQuery = placementQuery.eq('programme_key', programmeKey); if (status) placementQuery = placementQuery.eq('status', status);
+      const { data: placements, error: placementError } = await placementQuery.limit(2000); if (placementError) throw placementError;
+      const placementRows = (placements ?? []) as Dict[]; const placementIds = placementRows.map((row) => String(row.id)); const studentIds = [...new Set(placementRows.map((row) => String(row.student_id)))];
+      const [{ data: daily, error: dailyError }, { data: attendance, error: attendanceError }, { data: weekly, error: weeklyError }, { data: visits, error: visitsError }, { data: assessments, error: assessmentError }, { data: competencies, error: competencyError }] = await Promise.all([
+        placementIds.length ? service().from('logbook_daily_records').select('placement_id,status,hours_spent,student_id').in('placement_id', placementIds).limit(10000) : Promise.resolve({ data: [], error: null }),
+        placementIds.length ? service().from('logbook_attendance').select('placement_id,status,hours_worked').in('placement_id', placementIds).limit(10000) : Promise.resolve({ data: [], error: null }),
+        placementIds.length ? service().from('logbook_weekly_reports').select('placement_id,status,total_hours').in('placement_id', placementIds).limit(10000) : Promise.resolve({ data: [], error: null }),
+        placementIds.length ? service().from('coordinator_visits').select('placement_id,status,visit_at,follow_up_date').in('placement_id', placementIds).limit(5000) : Promise.resolve({ data: [], error: null }),
+        placementIds.length ? service().from('placement_assessments').select('placement_id,status,overall_score,assessor_role').in('placement_id', placementIds).limit(5000) : Promise.resolve({ data: [], error: null }),
+        placementIds.length ? service().from('placement_competencies').select('placement_id,status').in('placement_id', placementIds).limit(5000) : Promise.resolve({ data: [], error: null }),
+      ]);
+      if (dailyError) throw dailyError; if (attendanceError) throw attendanceError; if (weeklyError) throw weeklyError; if (visitsError) throw visitsError; if (assessmentError) throw assessmentError; if (competencyError) throw competencyError;
+      const rows = (items: unknown[]) => items as Dict[]; const dailyRows = rows(daily ?? []); const attendanceRows = rows(attendance ?? []); const weeklyRows = rows(weekly ?? []); const visitRows = rows(visits ?? []); const assessmentRows = rows(assessments ?? []); const competencyRows = rows(competencies ?? []);
+      const count = (items: Dict[], key: string, value: string) => items.filter((item) => String(item[key]) === value).length;
+      const scoreRows = assessmentRows.filter((item) => item.overall_score !== null && item.overall_score !== undefined); const averageScore = scoreRows.length ? Math.round(scoreRows.reduce((sum, item) => sum + Number(item.overall_score), 0) / scoreRows.length * 100) / 100 : null;
+      const hours = attendanceRows.reduce((sum, row) => sum + Number(row.hours_worked ?? 0), 0) + weeklyRows.reduce((sum, row) => sum + Number(row.total_hours ?? 0), 0);
+      const interventionStudentIds = new Set([...dailyRows.filter((row) => row.status === 'returned').map((row) => String(row.student_id)), ...competencyRows.filter((row) => row.status === 'needs_support').map((row) => String(row.placement_id))]);
+      return { scope: { institutionId, programmeKey, placementStatus: status || null }, metrics: { placements: placementRows.length, activePlacements: count(placementRows, 'status', 'active'), completedPlacements: count(placementRows, 'status', 'completed'), students: studentIds.length, dailyRecords: dailyRows.length, pendingDailyRecords: count(dailyRows, 'status', 'pending'), approvedDailyRecords: count(dailyRows, 'status', 'approved'), weeklyReports: weeklyRows.length, pendingWeeklyReports: count(weeklyRows, 'status', 'pending'), attendanceDays: attendanceRows.length, accumulatedHours: Math.round(hours * 100) / 100, supervisionVisits: visitRows.length, completedVisits: count(visitRows, 'status', 'completed'), pendingAssessments: count(assessmentRows, 'status', 'submitted'), finalisedAssessments: count(assessmentRows, 'status', 'finalised'), averageAssessmentScore: averageScore, competencyGaps: count(competencyRows, 'status', 'needs_support'), interventionCandidates: interventionStudentIds.size }, filters: { programmeKey, placementStatus: status || null }, generatedAt: new Date().toISOString() };
+    }
+    case 'generateInstitutionReport': {
+      mustInstitutionManager();
+      const institutionId = institutionScope(); const reportType = enumValue(payload.reportType ?? 'institutionSummary', 'Report type', ['studentLogbook', 'weeklyProgress', 'monthlyProgress', 'supervisorEvaluation', 'universitySupervision', 'competency', 'finalAssessment', 'institutionSummary']); const format = enumValue(payload.format ?? 'json', 'Report format', ['csv', 'json', 'print']); const filters = asDict(payload.filters); const programmeKey = filters.programmeKey ? text(filters.programmeKey, 'Programme key', 120) : '';
+      let query = service().from('placements').select('id,student_id,internship_id,organization_id,status,start_date,end_date').eq('institution_id', institutionId); if (programmeKey) query = query.eq('programme_key', programmeKey);
+      const { data: placements, error } = await query.limit(2000); if (error) throw error; const rows = (placements ?? []) as Dict[]; const ids = rows.map((row) => String(row.id));
+      const [{ data: entries, error: entryError }, { data: assessments, error: assessmentError }, { data: visits, error: visitError }] = await Promise.all([
+        ids.length ? service().from('logbook_daily_records').select('placement_id,student_id,activity_date,category,title,hours_spent,status').in('placement_id', ids).order('activity_date', { ascending: false }).limit(10000) : Promise.resolve({ data: [], error: null }),
+        ids.length ? service().from('placement_assessments').select('placement_id,assessor_id,assessor_role,assessment_period,status,overall_score,final_recommendation,comments').in('placement_id', ids).limit(5000) : Promise.resolve({ data: [], error: null }),
+        ids.length ? service().from('coordinator_visits').select('placement_id,visit_at,meeting_method,status,purpose,follow_up_date').in('placement_id', ids).limit(5000) : Promise.resolve({ data: [], error: null }),
+      ]); if (entryError) throw entryError; if (assessmentError) throw assessmentError; if (visitError) throw visitError;
+      const templateQuery = await service().from('report_template_versions').select('version,name,template,branding').eq('institution_id', institutionId).eq('report_type', reportType).eq('status', 'active').order('version', { ascending: false }).limit(1).maybeSingle(); if (templateQuery.error) throw templateQuery.error;
+      const report = { reportType, format, institutionId, programmeKey: programmeKey || null, generatedAt: new Date().toISOString(), template: templateQuery.data ? camel(templateQuery.data) : null, placements: rows, dailyRecords: entries ?? [], assessments: assessments ?? [], visits: visits ?? [], historicalValuesPreserved: true };
+      const csvCell = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+      const csv = format === 'csv' ? [['reportType', 'placementId', 'studentId', 'status', 'startDate', 'endDate'], ...rows.map((row) => [reportType, row.id, row.student_id, row.status, row.start_date, row.end_date])].map((row) => row.map(csvCell).join(',')).join('\r\n') : null;
+      const saved = await service().from('report_exports').insert({ institution_id: institutionId, programme_key: programmeKey || null, report_type: reportType, format, filters, row_count: rows.length, created_by: actor!.id }).select('id,created_at,row_count').single(); if (saved.error) throw saved.error;
+      await audit(ctx, 'institution_report_generated', 'report_export', String((saved.data as Dict).id), null, { reportType, format, filters, rowCount: rows.length, templateVersion: templateQuery.data?.version ?? null }); return { export: camel(saved.data), report, csv };
+    }
+    case 'getInstitutionGovernance': {
+      mustInstitutionManager(); const institutionId = institutionScope(); const limit = Math.min(integer(payload.limit ?? 100, 'Audit limit', 1, 200), 200); let query = service().from('audit_logs').select('*').order('created_at', { ascending: false }).limit(limit); query = query.eq('institution_id', institutionId); const { data, error } = await query; if (error) throw error; return { entries: (data ?? []).map(camel), scope: institutionId, generatedAt: new Date().toISOString() };
+    }
     case 'dashboard': return adminDashboard(ctx);
     case 'adminQueryRecords': return adminQuery(payload, ctx);
     case 'getAdminSitePages': {
@@ -1917,17 +2018,18 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       mustAdmin(); const changeId = uuid(payload.id, 'Change request ID'); const { error } = await service().rpc('admin_publish_placement_change_request', { p_actor: actor!.id, p_change_request_id: changeId }); if (error) throw error; return { id: changeId, status: 'published' };
     }
     case 'setUserRole': {
-      mustAdmin(); const targetId = uuid(payload.uid, 'User ID'); const role = enumValue(payload.role, 'Role', ['student', 'hostSupervisor', 'universityCoordinator']); if (targetId === actor!.id) fail(403, 'FORBIDDEN', 'You cannot change your own role.');
+      mustAdmin(); const targetId = uuid(payload.uid, 'User ID'); const role = enumValue(payload.role, 'Role', ['student', 'hostSupervisor', 'universityCoordinator', 'institutionAdmin']); if (targetId === actor!.id) fail(403, 'FORBIDDEN', 'You cannot change your own role.');
       const target = await getById(service(), 'profiles', targetId); if (target.role === 'platformAdmin' || target.protected_admin) fail(403, 'FORBIDDEN', 'Administrator profiles are operator-managed.');
       const patch: Dict = { role, institution_id: null, organization_id: null };
       if (role === 'hostSupervisor') { if (!target.organization_id) fail(409, 'AFFILIATION_REQUIRED', 'Link a verified host organisation before assigning the host role.'); const affiliation = await getById(service(), 'organizations', String(target.organization_id)); if (affiliation.status !== 'verified') fail(409, 'AFFILIATION_REQUIRED', 'Link a verified host organisation before assigning the host role.'); patch.organization_id = target.organization_id; }
       if (role === 'universityCoordinator') { if (!target.institution_id) fail(409, 'AFFILIATION_REQUIRED', 'Link a verified institution before assigning the coordinator role.'); const affiliation = await getById(service(), 'institutions', String(target.institution_id)); if (affiliation.status !== 'verified') fail(409, 'AFFILIATION_REQUIRED', 'Link a verified institution before assigning the coordinator role.'); patch.institution_id = target.institution_id; }
+      if (role === 'institutionAdmin') { if (!target.institution_id) fail(409, 'AFFILIATION_REQUIRED', 'Link a verified institution before assigning the institution-admin role.'); const affiliation = await getById(service(), 'institutions', String(target.institution_id)); if (affiliation.status !== 'verified') fail(409, 'AFFILIATION_REQUIRED', 'Institution administrators require a verified institution.'); patch.institution_id = target.institution_id; }
       const { error } = await service().from('profiles').update(patch).eq('id', targetId); if (error) throw error; await audit(ctx, 'user_role_changed', 'profile', targetId, { role: target.role }, { role }); return { id: targetId, role };
     }
     case 'setUserAffiliation': {
       mustAdmin(); const targetId = uuid(payload.uid, 'User ID'); const kind = enumValue(payload.kind, 'Affiliation type', ['organization', 'institution']); const affiliationId = uuid(payload.affiliationId, 'Affiliation ID');
       const target = await getById(service(), 'profiles', targetId); if (target.role === 'platformAdmin' || target.protected_admin) fail(403, 'FORBIDDEN', 'Administrator profiles are operator-managed.');
-      if ((kind === 'organization' && target.role !== 'hostSupervisor') || (kind === 'institution' && target.role !== 'universityCoordinator')) fail(409, 'INVALID_STATE', 'Affiliation type does not match this account role.');
+      if ((kind === 'organization' && target.role !== 'hostSupervisor') || (kind === 'institution' && !['universityCoordinator', 'institutionAdmin'].includes(String(target.role)))) fail(409, 'INVALID_STATE', 'Affiliation type does not match this account role.');
       const affiliation = await getById(service(), kind === 'organization' ? 'organizations' : 'institutions', affiliationId); if (affiliation.status !== 'verified') fail(409, 'INVALID_STATE', 'Accounts may be linked only to verified affiliations.');
       const patch = kind === 'organization' ? { organization_id: affiliationId, institution_id: null } : { institution_id: affiliationId, organization_id: null };
       const { error } = await service().from('profiles').update(patch).eq('id', targetId); if (error) throw error; await audit(ctx, 'user_affiliation_changed', 'profile', targetId, null, { kind, affiliationId }); return { id: targetId, kind, affiliationId };
