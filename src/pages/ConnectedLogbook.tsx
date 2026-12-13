@@ -26,6 +26,7 @@ export function ConnectedLogbook() {
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
   const [attachmentBusy, setAttachmentBusy] = useState(false);
+  const [openingAttachmentId, setOpeningAttachmentId] = useState('');
   const [printTarget, setPrintTarget] = useState('all');
   const [loading, setLoading] = useState(false);
   const [pending, setPending] = useState(false);
@@ -87,8 +88,18 @@ export function ConnectedLogbook() {
     finally { setAttachmentBusy(false); }
   }
   async function openAttachment(entry: Entry) {
-    try { const result = await callApi<{ url: string }>('getLogbookAttachmentDownload', { entryId: entry.id }); window.open(result.url, '_blank', 'noopener,noreferrer'); }
-    catch (cause) { setFormError(cause instanceof Error ? cause.message : 'The attachment is not available to your account.'); }
+    const popup = window.open('about:blank', '_blank');
+    if (!popup) { setFormError('Allow pop-ups for this site to open the private attachment.'); return; }
+    popup.opener = null;
+    setOpeningAttachmentId(entry.id);
+    setFormError('');
+    try {
+      const result = await callApi<{ url: string }>('getLogbookAttachmentDownload', { entryId: entry.id });
+      popup.location.replace(result.url);
+    } catch (cause) {
+      popup.close();
+      setFormError(cause instanceof Error ? cause.message : 'The attachment is not available to your account.');
+    } finally { setOpeningAttachmentId(''); }
   }
   async function reviewEntry(entry: Entry, decision: 'signed' | 'returned') {
     const note = (notes[entry.id] ?? '').trim();
@@ -149,7 +160,7 @@ export function ConnectedLogbook() {
             {entry.lessons && <div className="detail-block"><strong>Lessons learned</strong><p>{entry.lessons}</p></div>}
             {entry.notes && <div className="detail-block"><strong>Supporting notes</strong><p>{entry.notes}</p></div>}
             {entry.reviewNote && <div className="form-alert"><strong>Review comment</strong><p>{entry.reviewNote}</p>{entry.reviewedAt && <p className="muted small">Reviewed by {entry.reviewerName || 'reviewer'} · {dateLabel(entry.reviewedAt)} · in-app review record, not a certified digital signature.</p>}</div>}
-            {entry.attachmentName && (isSupervisor || isStudent) && <div className="detail-block"><strong>Private attachment</strong><p>{entry.attachmentName}</p><Button size="small" variant="secondary" onClick={() => void openAttachment(entry)}>Open attachment</Button></div>}
+            {entry.attachmentName && (isSupervisor || isStudent) && <div className="detail-block"><strong>Private attachment</strong><p>{entry.attachmentName}</p><Button size="small" variant="secondary" disabled={Boolean(openingAttachmentId)} onClick={() => void openAttachment(entry)}>{openingAttachmentId === entry.id ? 'Opening attachment…' : 'Open attachment'}</Button></div>}
             {entry.reviewHistory.length > 0 && <div className="detail-block"><strong>Previous review history</strong>{entry.reviewHistory.map((review, index) => <p key={`${entry.id}-review-${index}`} className="muted small">{statusText(review.decision || 'reviewed')} · {review.reviewerName || 'reviewer'} · {dateLabel(review.reviewedAt ?? null)}{review.note ? ` · ${review.note}` : ''}</p>)}</div>}
             {isStudent && ['draft', 'returned', 'changesRequested'].includes(entry.status) && <Button size="small" variant="secondary" className="mt-10" onClick={() => editEntry(entry)}>Edit {entry.status === 'draft' ? 'draft' : 'returned entry'}</Button>}
             {isSupervisor && entry.status === 'pending' && <div className="form-stack section"><label htmlFor={`review-${entry.id}`}>Review comment<textarea id={`review-${entry.id}`} maxLength={1000} rows={3} value={notes[entry.id] ?? ''} onChange={(event) => setNotes({ ...notes, [entry.id]: event.target.value })} /></label><div className="cluster"><Button variant="primary" disabled={pending} onClick={() => void reviewEntry(entry, 'signed')}>Record sign-off</Button><Button variant="secondary" disabled={pending} onClick={() => void reviewEntry(entry, 'returned')}>Request changes</Button></div></div>}

@@ -20,5 +20,5 @@ export function AuthLink({ to, children, ...props }: AuthLinkProps) {
   target.searchParams.set('modal', '1');
   const targetTo = `${target.pathname}${target.search}${target.hash}`;
 
-  return <Link {...props} to={targetTo} state={{ backgroundLocation, from }}>{children}</Link>;
+  return <Link {...props} to={targetTo} state={{ backgroundLocation, from, modalHistoryEntry: true }}>{children}</Link>;
 }

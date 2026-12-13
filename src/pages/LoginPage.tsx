@@ -2,9 +2,10 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, type Location } from 'react-router-dom';
 import { Button } from '../components/ui';
 import { useAuth } from '../lib/AuthContext';
+import { workspacePathForRole } from '../lib/navigation';
 import { supabase } from '../lib/supabase';
 
-type LocationState = { from?: string; backgroundLocation?: Location } | null;
+type LocationState = { from?: string; backgroundLocation?: Location; modalHistoryEntry?: boolean } | null;
 
 function friendlyAuthError(error: unknown) {
   const message = error instanceof Error ? error.message : '';
@@ -27,11 +28,11 @@ export function LoginPage() {
   const { configured, loading, user, profile, error: authError } = useAuth();
   const routeState = location.state as LocationState;
   const from = routeState?.from;
-  const authState = routeState?.backgroundLocation ? { backgroundLocation: routeState.backgroundLocation, from } : undefined;
+  const authState = routeState?.backgroundLocation ? { backgroundLocation: routeState.backgroundLocation, from, modalHistoryEntry: true } : undefined;
 
   useEffect(() => {
     if (!user || loading || !profile || profile.status !== 'active') return;
-    navigate(from || (profile.role === 'platformAdmin' ? '/admin' : '/dashboard'), { replace: true });
+    navigate(from || workspacePathForRole(profile.role), { replace: true });
   }, [from, loading, navigate, profile, user]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -102,11 +103,13 @@ export function LoginPage() {
           <form className="reference-form" onSubmit={submit} noValidate>
             <label>Email address<input type="email" autoComplete="username" required maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} /></label>
             <label>Password<div className="input-with-action"><input type={showPassword ? 'text' : 'password'} autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /><button type="button" className="input-action" onClick={() => setShowPassword((value) => !value)}>{showPassword ? 'Hide' : 'Show'}</button></div></label>
+            {!configured && <p className="ban" role="alert">Account sign-in is temporarily unavailable. Please try again later or contact the platform team.</p>}
+            {configured && loading && <p className="form-hint" role="status" aria-live="polite">Checking your existing account session…</p>}
             {(error || authError) && <p className="ban" role="alert">{error || authError}</p>}
             {message && <p className="ban" role="status" aria-live="polite">{message}</p>}
             <Button type="submit" variant="primary" disabled={pending || loading || !configured}>{pending ? 'Please wait…' : 'Sign in'}</Button>
           </form>
-          <button type="button" className="button button--quiet" onClick={() => void resetPassword()} disabled={resetPending || pending}>{resetPending ? 'Sending reset link…' : 'Forgot password? Send a reset link'}</button>
+          <button type="button" className="button button--quiet" onClick={() => void resetPassword()} disabled={!configured || resetPending || pending}>{resetPending ? 'Sending reset link…' : 'Forgot password? Send a reset link'}</button>
           <p className="form-hint form-hint mt-20" >Administrator access is assigned separately and cannot be self-created.</p>
           <Link to="/internships" state={null} className="button button--secondary button button--secondary mt-14" >Browse internships first</Link>
         </main>
