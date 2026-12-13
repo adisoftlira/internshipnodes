@@ -12,13 +12,14 @@
     "typecheck": "tsc --noEmit",
     "test:database-schema": "node --test tests/database-schema.test.mjs tests/phase2-6-reconciliation.test.mjs tests/phase2-7-preparation.test.mjs",
     "test:phase1-admin-integrity": "node --test tests/phase1-admin-data-integrity.test.mjs",
+    "test:phase2-1-oversight": "node --test tests/phase2-1-logbook-oversight.test.mjs",
     "test:phase2-supervision": "node --test tests/phase2-university-supervision.test.mjs",
     "test:phase3-institution": "node --test tests/phase3-institution-configuration.test.mjs",
     "test:api-efficiency": "node --test tests/api-request-efficiency.test.mjs",
     "test:security-bundle": "node --test tests/frontend-security.test.mjs tests/phase3-api-security.test.mjs tests/hosting-security.test.mjs",
     "test:e2e": "playwright test",
     "test:phase4": "node --test tests/phase4-production-readiness.test.mjs",
-    "test:all": "pnpm typecheck && pnpm build && pnpm lint && pnpm test:database-schema && pnpm test:phase1-admin-integrity && pnpm test:phase2-supervision && pnpm test:phase3-institution && pnpm test:phase4 && pnpm test:api-efficiency && pnpm test:security-bundle"
+    "test:all": "pnpm typecheck && pnpm build && pnpm lint && pnpm test:database-schema && pnpm test:phase1-admin-integrity && pnpm test:phase2-1-oversight && pnpm test:phase2-supervision && pnpm test:phase3-institution && pnpm test:phase4 && pnpm test:api-efficiency && pnpm test:security-bundle"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",
