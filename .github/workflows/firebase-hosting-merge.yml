@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build_and_deploy:
-    if: github.ref == 'refs/heads/main' && vars.SUPABASE_PHASE3_MIGRATION_APPLIED == 'true' && vars.SUPABASE_PHASE4_MIGRATION_APPLIED == 'true'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,22 +25,27 @@ jobs:
       - name: Verify deployment configuration
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
         run: |
           test -n "$SUPABASE_ACCESS_TOKEN" || { echo "::error::Missing GitHub Actions secret SUPABASE_ACCESS_TOKEN"; exit 1; }
+          test -n "$SUPABASE_DB_URL" || { echo "::error::Missing GitHub Actions secret SUPABASE_DB_URL; refusing to deploy without live schema verification"; exit 1; }
           test -n "$VITE_SUPABASE_URL" || { echo "::error::Missing GitHub Actions variable VITE_SUPABASE_URL"; exit 1; }
           test -n "$VITE_SUPABASE_PUBLISHABLE_KEY" || { echo "::error::Missing GitHub Actions variable VITE_SUPABASE_PUBLISHABLE_KEY"; exit 1; }
-          test "${{ vars.SUPABASE_PHASE4_MIGRATION_APPLIED }}" = "true" || { echo "::error::Phase 4 migration gate is not enabled"; exit 1; }
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Verify live migration history and required schema objects
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: scripts/verify-production-schema.sh
       - name: Build frontend
         run: pnpm build
         env:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
           VITE_SUPABASE_APP_API_URL: ${{ vars.VITE_SUPABASE_APP_API_URL }}
-      - uses: supabase/setup-cli@v1
-        with:
-          version: latest
       - name: Deploy app-api to Supabase
         run: supabase functions deploy app-api --project-ref stgxmbocnxpchndpdutr --yes
         env:
