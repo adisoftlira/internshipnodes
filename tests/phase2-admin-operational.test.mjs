@@ -164,7 +164,7 @@ test('production migration workflow requires a recent successful restore-test ru
   assert.match(migrationWorkflow, /restore_test_run_id/);
   assert.match(migrationWorkflow, /conclusion.*success/);
   assert.match(migrationWorkflow, /restore_test=passed/);
-  assert.match(migrationWorkflow, /backup_validation=download_checksum_decrypt_pg_restore_list_and_restore_passed/);
+  assert.match(migrationWorkflow, /backup_validation=download_checksum_decrypt_supabase_cli_dump_psql_restore_passed/);
   assert.match(migrationWorkflow, /2592000/);
   assert.match(migrationWorkflow, /recovery_confirmed/);
   assert.match(migrationWorkflow, /20261214110000_phase2_admin_operational_workflows\.sql/);
