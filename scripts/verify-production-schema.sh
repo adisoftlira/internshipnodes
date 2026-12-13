@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+: "${SUPABASE_DB_URL:?SUPABASE_DB_URL must be configured for production schema verification}"
+command -v psql >/dev/null 2>&1 || { echo "psql is required for production schema verification" >&2; exit 1; }
+
+psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 <<'SQL'
+create temporary table expected_migrations(version text primary key);
+insert into expected_migrations(version) values
+  ('20261209040000'),
+  ('20261209130000'),
+  ('20261213080000'),
+  ('20261213090000'),
+  ('20261214090000'),
+  ('20261214100000');
+
+do $$
+declare missing text;
+begin
+  select string_agg(version, ', ' order by version) into missing
+  from expected_migrations e
+  where not exists (
+    select 1 from supabase_migrations.schema_migrations m where m.version = e.version
+  );
+  if missing is not null then
+    raise exception 'Required migration versions are missing: %', missing;
+  end if;
+end $$;
+
+create temporary table expected_tables(name text primary key);
+insert into expected_tables(name) values
+  ('supervision_configurations'), ('competency_frameworks'), ('competencies'),
+  ('placement_competencies'), ('competency_assessments'), ('assessment_rubrics'),
+  ('assessment_criteria'), ('placement_assessments'), ('placement_assessment_scores'),
+  ('notification_preferences'), ('notification_deliveries'), ('integration_endpoints'),
+  ('integration_deliveries'), ('data_exchange_jobs'), ('api_rate_limit_events');
+
+do $$
+declare missing text;
+begin
+  select string_agg(name, ', ' order by name) into missing
+  from expected_tables e
+  where to_regclass('public.' || e.name) is null;
+  if missing is not null then
+    raise exception 'Required public tables are missing: %', missing;
+  end if;
+end $$;
+
+do $$
+declare missing text;
+begin
+  select string_agg(name, ', ' order by name) into missing
+  from expected_tables e
+  where not exists (
+    select 1
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relname = e.name and c.relkind = 'r' and c.relrowsecurity
+  );
+  if missing is not null then
+    raise exception 'RLS is not enabled on required public tables: %', missing;
+  end if;
+end $$;
+
+create temporary table expected_functions(name text primary key);
+insert into expected_functions(name) values
+  ('set_updated_at'), ('is_platform_admin'),
+  ('prevent_finalised_assessment_mutation'), ('prevent_approved_logbook_mutation');
+do $$
+declare missing text;
+begin
+  select string_agg(name, ', ' order by name) into missing
+  from expected_functions e
+  where not exists (
+    select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname = e.name
+  );
+  if missing is not null then
+    raise exception 'Required public functions are missing: %', missing;
+  end if;
+end $$;
+
+create temporary table expected_objects(object_type text, object_name text, primary key(object_type, object_name));
+insert into expected_objects values
+  ('trigger','supervision_configurations_updated_at'),
+  ('trigger','competency_frameworks_updated_at'),
+  ('trigger','competency_assessments_updated_at'),
+  ('trigger','assessment_rubrics_updated_at'),
+  ('trigger','placement_assessments_updated_at'),
+  ('trigger','competency_assessments_finalised_guard'),
+  ('trigger','placement_assessments_finalised_guard'),
+  ('trigger','logbook_daily_approved_guard'),
+  ('trigger','logbook_weekly_approved_guard'),
+  ('trigger','notification_preferences_updated_at'),
+  ('trigger','notification_deliveries_updated_at'),
+  ('trigger','integration_endpoints_updated_at'),
+  ('trigger','integration_deliveries_updated_at'),
+  ('trigger','data_exchange_jobs_updated_at'),
+  ('index','supervision_configurations_scope_idx'),
+  ('index','supervision_visits_follow_up_idx'),
+  ('index','competency_assessments_status_idx'),
+  ('index','placement_assessments_scope_idx'),
+  ('index','notification_deliveries_notification_channel_idx'),
+  ('index','notification_deliveries_recipient_status_idx'),
+  ('index','notifications_recipient_dedupe_idx'),
+  ('index','integration_endpoints_scope_idx'),
+  ('index','integration_delivery_dedupe_idx'),
+  ('index','integration_deliveries_retry_idx'),
+  ('index','data_exchange_jobs_scope_idx'),
+  ('index','api_rate_limit_window_idx'),
+  ('index','api_rate_limit_cleanup_idx'),
+  ('index','placements_institution_status_dates_idx'),
+  ('index','logbook_entries_placement_status_submitted_idx'),
+  ('index','assessments_due_status_idx'),
+  ('policy','supervision_configuration_institution_select'),
+  ('policy','competency_framework_institution_select'),
+  ('policy','competency_related_select'),
+  ('policy','placement_competency_related_select'),
+  ('policy','competency_assessment_related_select'),
+  ('policy','assessment_rubric_institution_select'),
+  ('policy','assessment_criteria_related_select'),
+  ('policy','placement_assessment_related_select'),
+  ('policy','placement_assessment_scores_related_select'),
+  ('policy','notification_preferences_owner_select'),
+  ('policy','notification_preferences_owner_insert'),
+  ('policy','notification_preferences_owner_update'),
+  ('policy','notification_deliveries_owner_select'),
+  ('policy','integration_endpoints_manager_select'),
+  ('policy','integration_deliveries_manager_select'),
+  ('policy','data_exchange_jobs_owner_select');
+
+do $$
+declare missing text;
+begin
+  select string_agg(object_type || ':' || object_name, ', ' order by object_type, object_name) into missing
+  from expected_objects e
+  where not exists (
+    select 1 from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace
+    where e.object_type = 'trigger' and n.nspname = 'public' and t.tgname = e.object_name and not t.tgisinternal
+    union all
+    select 1 from pg_indexes i
+    where e.object_type = 'index' and i.schemaname = 'public' and i.indexname = e.object_name
+    union all
+    select 1 from pg_policies p
+    where e.object_type = 'policy' and p.schemaname = 'public' and p.policyname = e.object_name
+  );
+  if missing is not null then
+    raise exception 'Required schema objects are missing: %', missing;
+  end if;
+end $$;
+
+select 'production schema verification passed' as status;
+SQL

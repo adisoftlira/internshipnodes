@@ -2,6 +2,11 @@ name: Apply InternshipNodes Supabase migrations
 
 on:
   workflow_dispatch:
+    inputs:
+      recovery_confirmed:
+        description: "Confirm a verified recoverable backup or tested logical dump exists before applying production DDL"
+        required: true
+        type: boolean
 
 permissions:
   contents: read
@@ -19,12 +24,17 @@ jobs:
       - name: Apply only the approved migration sequence
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: |
           set -euo pipefail
+          test "${{ inputs.recovery_confirmed }}" = "true" || { echo "::error::A verified recovery path is required before production DDL"; exit 1; }
           test -n "$SUPABASE_ACCESS_TOKEN"
+          test -n "$SUPABASE_DB_URL"
+          test -x scripts/verify-production-schema.sh
           test -f supabase/migrations/20261209040000_phase2_7_initial_application_schema.sql
           test -f supabase/migrations/20261209130000_reconciled_phase3_api_security.sql
           test -f supabase/migrations/20261213080000_phase1_core_digital_logbook.sql
+          test -f supabase/migrations/20261213090000_phase2_university_supervision_assessment.sql
           test -f supabase/migrations/20261214090000_phase3_institution_configuration_analytics.sql
           test -f supabase/migrations/20261214100000_phase4_production_readiness.sql
 
@@ -32,15 +42,18 @@ jobs:
           # placeholders so db push can reconcile history without replaying them.
           rm -rf /tmp/release-migrations
           mkdir -p /tmp/release-migrations
+          trap 'rm -rf /tmp/release-migrations; if [ -d /tmp/repository-migrations ]; then rm -rf supabase/migrations; mv /tmp/repository-migrations supabase/migrations; fi' EXIT
           printf '%s\n' '-- Already applied remotely; history placeholder only.' > /tmp/release-migrations/20261208095341_phase3_schema_foundation_202612080001.sql
           printf '%s\n' '-- Already applied remotely; history placeholder only.' > /tmp/release-migrations/20261208100556_phase3_firestore_import_control.sql
           printf '%s\n' '-- Already applied remotely; history placeholder only.' > /tmp/release-migrations/20261209033010_archive_phase1_legacy_schema.sql
           cp supabase/migrations/20261209040000_phase2_7_initial_application_schema.sql /tmp/release-migrations/
           cp supabase/migrations/20261209130000_reconciled_phase3_api_security.sql /tmp/release-migrations/
           cp supabase/migrations/20261213080000_phase1_core_digital_logbook.sql /tmp/release-migrations/
+          cp supabase/migrations/20261213090000_phase2_university_supervision_assessment.sql /tmp/release-migrations/
           cp supabase/migrations/20261214090000_phase3_institution_configuration_analytics.sql /tmp/release-migrations/
           cp supabase/migrations/20261214100000_phase4_production_readiness.sql /tmp/release-migrations/
 
           mv supabase/migrations /tmp/repository-migrations
           mv /tmp/release-migrations supabase/migrations
           supabase db push --project-ref stgxmbocnxpchndpdutr --yes
+          scripts/verify-production-schema.sh
