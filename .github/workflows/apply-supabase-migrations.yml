@@ -60,6 +60,8 @@ jobs:
           trap 'rm -f "$log_file"' EXIT
           gh run view "$RESTORE_TEST_RUN_ID" --repo "$GITHUB_REPOSITORY" --log >"$log_file"
           grep -Fq 'restore_test=passed' "$log_file" || { echo "::error::Backup run did not log a successful restore_test"; exit 1; }
+          grep -Fq 'restore_catalog=passed' "$log_file" || { echo "::error::Backup run did not verify the restored catalog"; exit 1; }
+          grep -Fq 'restore_row_counts=passed' "$log_file" || { echo "::error::Backup run did not verify restored row-count fingerprints"; exit 1; }
           grep -Fq 'backup_validation=download_checksum_decrypt_supabase_cli_dump_psql_restore_passed' "$log_file" || { echo "::error::Backup run did not log complete encrypted backup and restore validation"; exit 1; }
           echo "Verified recoverability evidence from workflow run ${RESTORE_TEST_RUN_ID} (${created_at}); no secret values were read or printed."
 

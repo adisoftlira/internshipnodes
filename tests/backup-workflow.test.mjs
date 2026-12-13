@@ -20,6 +20,10 @@ test('backup workflow installs the Supabase CLI and validates the non-production
   assert.match(backupWorkflow, /RESTORE_TEST_DB_URL/, 'restore test connection must be configured');
   assert.match(script, /to_regclass\('public\.profiles'\)/, 'refuse an already-restored application schema');
   assert.match(script, /FROM auth\.users LIMIT 1/, 'refuse a restore target with Auth users');
+  assert.match(script, /server_version_num.*10000/, 'compare PostgreSQL major versions before dumping');
+  assert.match(script, /source_major.*restore_major/, 'fail closed when restore target major version differs');
+  assert.match(script, /source_has_realtime/, 'verify production provider-managed publication before dumping');
+  assert.match(script, /target_has_realtime/, 'prepare and recheck restore provider-managed publication before dumping');
 });
 
 test('backup uses Supabase-aware role, schema, and data dumps instead of raw pg_dump archives', () => {
@@ -49,12 +53,19 @@ test('encrypted backup is downloaded, checksum-verified, decrypted, and fully re
   assert.match(script, new RegExp(marker));
   assert.doesNotMatch(script, /\bDROP\s+SCHEMA\b|\bTRUNCATE\b/i, 'restore must not destructively clear a shared target');
   assert.match(script, /pg_publication[\s\S]*supabase_realtime[\s\S]*CREATE PUBLICATION supabase_realtime/, 'restore target must provide the provider-managed realtime publication expected by the schema dump');
+  assert.match(script, /critical_tables=\(/, 'keep the completeness fingerprint table set explicit and reviewable');
+  assert.match(script, /source-counts\.tsv/, 'persist bounded source row-count fingerprints for post-restore comparison');
+  assert.match(script, /row-count fingerprint mismatch/, 'fail closed on a restored row-count mismatch');
+  assert.match(script, /restore_catalog=passed/, 'emit a catalog completeness marker');
+  assert.match(script, /restore_row_counts=passed/, 'emit a row-count completeness marker');
 });
 
 test('production DDL gate requires successful main-branch recovery evidence with the new exact marker', () => {
   assert.match(migrationWorkflow, /branch" == "main"/);
   assert.match(migrationWorkflow, /conclusion" == "success"/);
   assert.match(migrationWorkflow, /restore_test=passed/);
+  assert.match(migrationWorkflow, /restore_catalog=passed/);
+  assert.match(migrationWorkflow, /restore_row_counts=passed/);
   assert.match(migrationWorkflow, new RegExp(marker));
   assert.match(migrationWorkflow, /restore_test_run_id/);
 });
