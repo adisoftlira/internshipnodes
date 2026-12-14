@@ -7,9 +7,16 @@ const firebase = JSON.parse(await readFile(new URL('firebase.json', root), 'utf8
 const securityTxt = await readFile(new URL('public/.well-known/security.txt', root), 'utf8');
 const api = await readFile(new URL('supabase/functions/app-api/index.ts', root), 'utf8');
 const frontend = await Promise.all((await readdir(new URL('../src/pages/', import.meta.url))).filter((file) => file.endsWith('.tsx')).map((file) => readFile(new URL(`../src/pages/${file}`, import.meta.url), 'utf8')));
+const indexHtml = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+const siteLogo = await readFile(new URL('../public/PolishedInternshipNodeMonogramLogo.png', import.meta.url));
 
 const headers = firebase.hosting.headers.flatMap((entry) => entry.headers);
 const header = (name) => headers.find((entry) => entry.key.toLowerCase() === name.toLowerCase())?.value;
+
+test('the browser tab uses the existing site monogram as its icon', () => {
+  assert.match(indexHtml, /<link rel="icon" type="image\/png" href="\/PolishedInternshipNodeMonogramLogo\.png"\s*\/>/);
+  assert.deepEqual([...siteLogo.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+});
 
 test('Firebase Hosting enforces the reviewed production security headers', () => {
   const csp = header('Content-Security-Policy') ?? '';
