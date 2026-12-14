@@ -31,9 +31,10 @@ test('backup workflow installs the Supabase CLI and validates the non-production
 
 test('backup uses Supabase-aware role, schema, and data dumps instead of raw pg_dump archives', () => {
   assert.match(script, /supabase db dump --remote="\$SUPABASE_DB_URL" -f .*roles\.sql" --role-only/);
-  assert.match(script, /backup_schemas="public,auth,storage"/);
-  assert.match(script, /supabase db dump --remote="\$SUPABASE_DB_URL" -f .*schema\.sql" --schema="\$backup_schemas"/);
-  assert.match(script, /supabase db dump --remote="\$SUPABASE_DB_URL" -f .*data\.sql" --schema="\$backup_schemas" --use-copy --data-only/);
+  assert.match(script, /data_backup_schemas="public,auth,storage"/);
+  assert.match(script, /schema_backup_schemas="public"/);
+  assert.match(script, /supabase db dump --remote="\$SUPABASE_DB_URL" -f .*schema\.sql" --schema="\$schema_backup_schemas"/);
+  assert.match(script, /supabase db dump --remote="\$SUPABASE_DB_URL" -f .*data\.sql" --schema="\$data_backup_schemas" --use-copy --data-only/);
   assert.match(script, /migration_control[\s\S]*firestore_import_ledger/);
   assert.doesNotMatch(script, /(^|\s)pg_dump\b|\bpg_restore\b/m, 'raw pg_dump/pg_restore path must not return');
   assert.match(script, /tar -czf - -C "\$dump_dir" roles\.sql schema\.sql data\.sql\s*\|\s*openssl enc/s, 'compressed SQL stream must go directly into encryption');

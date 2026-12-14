@@ -21,8 +21,11 @@ export AWS_CLI_AUTO_PROMPT=off
 # part of the application recovery contract. Its firestore_import_ledger
 # schema can be emitted with duplicate constraints by a hosted Supabase dump.
 # Keep the recovery archive focused on the application, Auth, and Storage
-# schemas instead of attempting to restore provider-control relations.
-backup_schemas="public,auth,storage"
+# data instead of attempting to restore provider-control relations. Auth and
+# Storage schemas are provider-managed on a fresh Supabase target, so replay
+# only application DDL and load their data into the target's existing schemas.
+data_backup_schemas="public,auth,storage"
+schema_backup_schemas="public"
 
 for command in supabase psql openssl aws tar sha256sum; do
   command -v "$command" >/dev/null 2>&1 || { echo "$command is required" >&2; exit 1; }
@@ -86,8 +89,8 @@ echo "restore_target_compatibility=passed postgres_major=$source_major supabase_
 # the schema scope explicit so legacy migration-control relations are not
 # copied into the recovery archive.
 supabase db dump --remote="$SUPABASE_DB_URL" -f "$dump_dir/roles.sql" --role-only
-supabase db dump --remote="$SUPABASE_DB_URL" -f "$dump_dir/schema.sql" --schema="$backup_schemas"
-supabase db dump --remote="$SUPABASE_DB_URL" -f "$dump_dir/data.sql" --schema="$backup_schemas" --use-copy --data-only \
+supabase db dump --remote="$SUPABASE_DB_URL" -f "$dump_dir/schema.sql" --schema="$schema_backup_schemas"
+supabase db dump --remote="$SUPABASE_DB_URL" -f "$dump_dir/data.sql" --schema="$data_backup_schemas" --use-copy --data-only \
   -x "storage.buckets_vectors" -x "storage.vector_indexes"
 for file in roles.sql schema.sql data.sql; do
   test -s "$dump_dir/$file" || { echo "Supabase CLI produced an empty $file" >&2; exit 1; }
