@@ -5,9 +5,12 @@ import test from 'node:test';
 const root = new URL('../', import.meta.url);
 const api = await readFile(new URL('supabase/functions/app-api/index.ts', root), 'utf8');
 const r2 = await readFile(new URL('supabase/functions/app-api/r2.ts', root), 'utf8');
+const validation = await readFile(new URL('supabase/functions/app-api/media-validation.ts', root), 'utf8');
 const migration = await readFile(new URL('supabase/migrations/20261214150000_media_asset_library.sql', root), 'utf8');
+const lifecycleMigration = await readFile(new URL('supabase/migrations/20261214170000_media_storage_lifecycle.sql', root), 'utf8');
 const assignmentMigration = await readFile(new URL('supabase/migrations/20261214160000_public_website_image_assignments.sql', root), 'utf8');
 const ui = await readFile(new URL('src/pages/AdminMediaLibrary.tsx', root), 'utf8');
+const uploader = await readFile(new URL('src/lib/fileUpload.ts', root), 'utf8');
 const apiClient = await readFile(new URL('src/lib/api.ts', root), 'utf8');
 const websiteImage = await readFile(new URL('src/components/WebsiteImage.tsx', root), 'utf8');
 const home = await readFile(new URL('src/pages/HomePage.tsx', root), 'utf8');
@@ -22,12 +25,17 @@ test('media uploads are image-only, size-bounded, and use randomized scoped R2 k
   contains(r2, /mediaImage:[\s\S]*?20 \* 1024 \* 1024/, 'media image size limit is required');
   contains(r2, /'\.webp': 'image\/webp'/, 'modern image types must be supported');
   contains(r2, /scope: 'profiles' \| 'logbook' \| 'media'/, 'media objects must use a separate key scope');
-  contains(api, /case 'createMediaUpload':[\s\S]*?mustAdmin\(\)[\s\S]*?fileValidation\('mediaImage'/, 'upload signing must require an active administrator');
+  contains(api, /case 'createMediaUpload':[\s\S]*?mustAdmin\(\)[\s\S]*?mediaFileValidation/, 'upload signing must require an active administrator and image-specific validation');
+  contains(api, /MEDIA_IMAGE_MAX_BYTES/, 'the server-side image limit must be configurable');
+  contains(r2, /transformToWebStream\(\)[\s\S]*?total > maxBytes/, 'R2 byte reads must be streamed and hard-bounded');
 });
 
 test('media records remain protected and delivery uses short-lived signed URLs', () => {
   contains(api, /case 'getMediaAssetDownload':[\s\S]*?mustAdmin\(\)[\s\S]*?signedDownloadUrl/, 'media previews must be signed and admin-authorized');
-  contains(api, /case 'completeMediaUpload':[\s\S]*?verifyUploadedObject/, 'the server must verify the uploaded object before recording metadata');
+  contains(api, /case 'completeMediaUpload':[\s\S]*?eq\('uploaded_by', actor!\.id\)[\s\S]*?verifyUploadedObject[\s\S]*?finalize_media_asset_upload/, 'completion must bind to an actor-owned intent, inspect bytes, and finalize via a server RPC');
+  contains(api, /async function verifyUploadedObject[\s\S]*?readObjectBytes[\s\S]*?inspectMediaImage/, 'the shared verification helper must inspect actual R2 bytes');
+  contains(lifecycleMigration, /width_px integer[\s\S]*?height_px integer/, 'validated image dimensions must be persisted');
+  contains(lifecycleMigration, /CREATE TABLE public\.media_upload_intents[\s\S]*?ENABLE ROW LEVEL SECURITY[\s\S]*?REVOKE ALL ON TABLE public\.media_upload_intents FROM PUBLIC, anon, authenticated/, 'upload intent metadata must be server-only and RLS-protected');
   contains(migration, /ALTER TABLE public\.media_assets ENABLE ROW LEVEL SECURITY/, 'media metadata must have RLS enabled');
   contains(migration, /media_assets_admin_select[\s\S]*?public\.is_platform_admin\(\)/, 'metadata reads must be admin-scoped');
   contains(migration, /content_type text NOT NULL CHECK/, 'content types must be constrained in the database');
@@ -37,8 +45,11 @@ test('publication, alternative text, replacement-safe metadata, and deletion are
   contains(api, /altText = text\(payload\.altText, 'Alternative text', 500\)/, 'alternative text is required');
   contains(api, /published_at: status === 'published'/, 'publication timestamp must be controlled server-side');
   contains(api, /case 'updateMediaAsset':[\s\S]*?updated_at/, 'metadata editing must be supported');
-  contains(api, /payload\.replaceAssetId[\s\S]*?status: 'archived'/, 'replacement must preserve the prior asset as archived metadata');
-  contains(api, /case 'deleteMediaAsset':[\s\S]*?deleted_at:[\s\S]*?deleteObject/, 'deletion must archive metadata and remove the R2 object');
+  contains(api, /payload\.replaceAssetId[\s\S]*?replace_asset_id: replaceAssetId/, 'replacement intent must bind the old asset before the PUT begins');
+  contains(lifecycleMigration, /UPDATE public\.website_image_assignments[\s\S]*?UPDATE public\.media_assets[\s\S]*?status = 'archived'/, 'replacement and assignment retargeting must be atomic');
+  contains(api, /case 'deleteMediaAsset':[\s\S]*?mark_media_asset_delete_pending[\s\S]*?deleteObject[\s\S]*?storage_state: 'deleted'/, 'deletion must hide/unassign atomically and retry R2 cleanup safely');
+  contains(ui, /Retry cleanup/, 'the library must expose retry for a pending R2 deletion');
+  contains(uploader, /request\.upload\.onprogress/, 'the browser upload must report actual transfer progress');
   contains(ui, /accept="image\/jpeg,image\/png,image\/webp,image\/gif,image\/avif"/, 'the UI must restrict the picker to supported image types');
   contains(ui, /Alternative text/, 'the UI must collect accessible alternative text');
 });
@@ -72,7 +83,7 @@ test('website image assignment writes require administrators, published assets, 
 
 test('public image delivery only signs currently published assigned assets and verifies dynamic public targets', () => {
   contains(api, /case 'getPublicSiteImages':[\s\S]*website_image_assignments'[\s\S]*\.eq\('status', 'published'\)/, 'public reads must require a published assignment');
-  contains(api, /\.eq\('status', 'published'\)\.eq\('is_public', true\)\.is\('deleted_at', null\)/, 'public reads must require a live public asset');
+  contains(api, /\.eq\('status', 'published'\)\.eq\('is_public', true\)\.is\('deleted_at', null\)\.eq\('storage_state', 'active'\)/, 'public reads must require a live public active asset');
   contains(api, /signedDownloadUrl\(r2Config\(\), String\(asset\.object_key\), String\(asset\.content_type\), 3600\)/, 'public delivery must sign only the matched private object for a bounded period');
   contains(api, /activeTargets\.has\(/, 'dynamic assignments must be revalidated against active public records');
   contains(r2, /expiresIn = 300/, 'the existing admin preview expiry must remain the default');
@@ -101,4 +112,12 @@ test('public image consumers have accessible fallbacks and cover homepage, place
   contains(resources, /institution:\$\{institution\.id\}/, 'resource-page institution cards must read institution assignments');
   contains(placementDetails, /organization:\$\{record\.organizationId\}/, 'placement details must read host organization imagery');
   contains(placementDetails, /institution:\$\{item\.id\}/, 'institution directory cards must read institution assignments');
+});
+
+test('private media stays on owner/placement-authorized signed URL paths', () => {
+  contains(api, /case 'getMediaAssetDownload':[\s\S]*?mustAdmin\(\)[\s\S]*?signedDownloadUrl/, 'generic library previews remain administrator-only');
+  contains(api, /case 'createProfileDownload':[\s\S]*?profileFileTarget\(ctx, uid, kind\)[\s\S]*?signedDownloadUrl/, 'profile documents must use owner or verified-host authorization');
+  contains(api, /if \(uid === actor\.id\)[\s\S]*?if \(actor\.profile\.role === 'platformAdmin'\)[\s\S]*?verifiedHostAccess/, 'profile document target checks must bind owner/admin/verified-host scope');
+  contains(api, /case 'getLogbookAttachmentDownload':[\s\S]*?entry\.student_id !== actor!\.id[\s\S]*?verifiedHostAccess[\s\S]*?signedDownloadUrl/, 'logbook evidence must remain student/assigned-host/admin scoped');
+  contains(lifecycleMigration, /REVOKE ALL ON FUNCTION public\.finalize_media_asset_upload[\s\S]*?FROM PUBLIC, anon, authenticated/, 'finalization RPCs must not be callable by untrusted roles');
 });

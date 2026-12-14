@@ -17,7 +17,8 @@ insert into expected_migrations(version) values
   ('20261214110000'),
   ('20261214120000'),
   ('20261214150000'),
-  ('20261214160000');
+  ('20261214160000'),
+  ('20261214170000');
 
 do $$
 declare missing text;
@@ -40,7 +41,7 @@ insert into expected_tables(name) values
   ('assessment_criteria'), ('placement_assessments'), ('placement_assessment_scores'),
   ('notification_preferences'), ('notification_deliveries'), ('integration_endpoints'),
   ('integration_deliveries'), ('data_exchange_jobs'), ('api_rate_limit_events'),
-  ('support_internal_notes'), ('media_assets'), ('website_image_assignments');
+  ('support_internal_notes'), ('media_assets'), ('website_image_assignments'), ('media_upload_intents');
 
 do $$
 declare missing text;
@@ -69,6 +70,20 @@ begin
   end if;
 end $$;
 
+do $$
+declare missing text;
+begin
+  select string_agg(required.column_name, ', ' order by required.column_name) into missing
+  from (values ('width_px'), ('height_px'), ('storage_state')) as required(column_name)
+  where not exists (
+    select 1 from information_schema.columns c
+    where c.table_schema = 'public' and c.table_name = 'media_assets' and c.column_name = required.column_name
+  );
+  if missing is not null then
+    raise exception 'Required media lifecycle columns are missing: %', missing;
+  end if;
+end $$;
+
 create temporary table expected_functions(name text primary key);
 insert into expected_functions(name) values
   ('set_updated_at'), ('is_platform_admin'),
@@ -77,7 +92,8 @@ insert into expected_functions(name) values
   ('prevent_audit_log_mutation'),
   ('prevent_support_internal_note_mutation'), ('post_support_ticket_message'),
   ('admin_update_support_ticket'), ('admin_add_support_internal_note'),
-  ('admin_set_integration_endpoint_status');
+  ('admin_set_integration_endpoint_status'), ('finalize_media_asset_upload'),
+  ('mark_media_asset_delete_pending');
 do $$
 declare missing text;
 begin
@@ -99,7 +115,9 @@ declare
   signatures text[] := array[
     'public.admin_change_placement_status(uuid,uuid,text,text,text)',
     'public.admin_change_placement_supervisor(uuid,uuid,uuid,text,text)',
-    'public.admin_dashboard_metrics(uuid)'
+    'public.admin_dashboard_metrics(uuid)',
+    'public.finalize_media_asset_upload(uuid,text,text,text,text,text,integer,integer)',
+    'public.mark_media_asset_delete_pending(uuid)'
   ];
 begin
   foreach signature in array signatures loop
@@ -191,6 +209,7 @@ insert into expected_objects values
   ('policy','media_assets_admin_select'),
   ('policy','media_assets_admin_insert'),
   ('policy','media_assets_admin_update'),
+  ('index','media_upload_intents_expiry_idx'),
   ('index','website_image_assignments_asset_idx'),
   ('index','website_image_assignments_status_idx'),
   ('policy','website_image_assignments_admin_select'),

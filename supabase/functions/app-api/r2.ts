@@ -97,8 +97,37 @@ export function objectKey(scope: 'profiles' | 'logbook' | 'media', actorId: stri
   return `${scope}/${actorId}/${recordId}/${crypto.randomUUID()}${fileExtension}`;
 }
 
-export async function signedUploadUrl(config: R2Config, key: string, contentType: string): Promise<string> {
-  return getSignedUrl(client(config), new PutObjectCommand({ Bucket: config.bucketName, Key: key, ContentType: contentType }), { expiresIn: 300 });
+export async function signedUploadUrl(config: R2Config, key: string, contentType: string, expiresIn = 300): Promise<string> {
+  return getSignedUrl(client(config), new PutObjectCommand({ Bucket: config.bucketName, Key: key, ContentType: contentType }), { expiresIn });
+}
+
+export async function readObjectBytes(config: R2Config, key: string, maxBytes: number): Promise<Uint8Array> {
+  const result = await client(config).send(new GetObjectCommand({ Bucket: config.bucketName, Key: key }));
+  const contentLength = Number(result.ContentLength ?? 0);
+  if (!Number.isSafeInteger(contentLength) || contentLength < 1 || contentLength > maxBytes) throw new Error('The stored object exceeds the allowed size.');
+  if (!result.Body) throw new Error('The stored object could not be read.');
+  const reader = result.Body.transformToWebStream().getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new Error('The stored object exceeds the allowed size.');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (total !== contentLength) throw new Error('The stored object size could not be verified.');
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return bytes;
 }
 
 export async function signedDownloadUrl(config: R2Config, key: string, contentType?: string, expiresIn = 300): Promise<string> {
