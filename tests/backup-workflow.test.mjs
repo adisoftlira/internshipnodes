@@ -8,12 +8,24 @@ const resetScript = await readFile(new URL('scripts/reset-restore-test-target.sh
 const promotionScript = await readFile(new URL('scripts/promote-r2-backup.sh', root), 'utf8');
 const backupWorkflow = await readFile(new URL('.github/workflows/backup-production-to-r2.yml', root), 'utf8');
 const migrationWorkflow = await readFile(new URL('.github/workflows/apply-supabase-migrations.yml', root), 'utf8');
+const deploymentWorkflow = await readFile(new URL('.github/workflows/firebase-hosting-merge.yml', root), 'utf8');
 const supabaseConfig = await readFile(new URL('supabase/config.toml', root), 'utf8');
 
 const marker = 'backup_validation=download_checksum_decrypt_supabase_cli_dump_psql_restore_passed';
 
 test('Supabase CLI dump major version matches production PostgreSQL 17', () => {
   assert.match(supabaseConfig, /^\[db\][\s\S]*?^major_version\s*=\s*17\s*$/m);
+});
+
+test('production workflows authenticate Supabase CLI latest-release resolution', () => {
+  const setupWithAuthenticatedReleaseLookup = /uses: supabase\/setup-cli@v1\s*\n\s*with:\s*\n\s*version: latest\s*\n\s*github-token: \$\{\{\s*github\.token\s*\}\}/;
+  for (const [name, workflow] of [
+    ['backup', backupWorkflow],
+    ['migration', migrationWorkflow],
+    ['deployment', deploymentWorkflow],
+  ]) {
+    assert.match(workflow, setupWithAuthenticatedReleaseLookup, `${name} must avoid unauthenticated GitHub release API limits`);
+  }
 });
 
 test('backup workflow installs the Supabase CLI and validates the non-production restore target', () => {
