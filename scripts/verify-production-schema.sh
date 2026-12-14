@@ -14,7 +14,8 @@ insert into expected_migrations(version) values
   ('20261213090000'),
   ('20261214090000'),
   ('20261214100000'),
-  ('20261214110000');
+  ('20261214110000'),
+  ('20261214120000');
 
 do $$
 declare missing text;
@@ -87,6 +88,39 @@ begin
   if missing is not null then
     raise exception 'Required public functions are missing: %', missing;
   end if;
+end $$;
+
+do $$
+declare
+  signature text;
+  function_oid oid;
+  signatures text[] := array[
+    'public.admin_change_placement_status(uuid,uuid,text,text,text)',
+    'public.admin_change_placement_supervisor(uuid,uuid,uuid,text,text)',
+    'public.admin_dashboard_metrics(uuid)'
+  ];
+begin
+  foreach signature in array signatures loop
+    function_oid := to_regprocedure(signature)::oid;
+    if function_oid is null then
+      raise exception 'Required administrative RPC is missing: %', signature;
+    end if;
+    if has_function_privilege('anon', function_oid, 'EXECUTE')
+      or has_function_privilege('authenticated', function_oid, 'EXECUTE') then
+      raise exception 'Administrative RPC is executable by anon or authenticated: %', signature;
+    end if;
+    if not has_function_privilege('service_role', function_oid, 'EXECUTE') then
+      raise exception 'service_role lost required administrative RPC execution: %', signature;
+    end if;
+    if exists (
+      select 1
+      from pg_proc p
+      cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) as acl
+      where p.oid = function_oid and acl.grantee = 0 and acl.privilege_type = 'EXECUTE'
+    ) then
+      raise exception 'Administrative RPC still grants EXECUTE to PUBLIC: %', signature;
+    end if;
+  end loop;
 end $$;
 
 create temporary table expected_objects(object_type text, object_name text, primary key(object_type, object_name));

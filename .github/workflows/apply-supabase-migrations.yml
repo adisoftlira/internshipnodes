@@ -85,6 +85,7 @@ jobs:
           test -f supabase/migrations/20261214090000_phase3_institution_configuration_analytics.sql
           test -f supabase/migrations/20261214100000_phase4_production_readiness.sql
           test -f supabase/migrations/20261214110000_phase2_admin_operational_workflows.sql
+          test -f supabase/migrations/20261214120000_phase2_admin_rpc_privilege_hardening.sql
 
           # The target already records these three earlier migrations. Keep local
           # placeholders so db push can reconcile history without replaying them.
@@ -102,6 +103,7 @@ jobs:
           cp supabase/migrations/20261214090000_phase3_institution_configuration_analytics.sql /tmp/release-migrations/
           cp supabase/migrations/20261214100000_phase4_production_readiness.sql /tmp/release-migrations/
           cp supabase/migrations/20261214110000_phase2_admin_operational_workflows.sql /tmp/release-migrations/
+          cp supabase/migrations/20261214120000_phase2_admin_rpc_privilege_hardening.sql /tmp/release-migrations/
 
           mv supabase/migrations /tmp/repository-migrations
           mv /tmp/release-migrations supabase/migrations
