@@ -109,8 +109,9 @@ test('R2 file workflows keep credentials server-side and enforce signed, scoped 
   for (const secret of ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET_NAME', 'R2_ENDPOINT']) contains(api, new RegExp(`env\\('${secret}'\\)`), 'R2 secret must remain in the Edge Function');
   assert.doesNotMatch(browserApi, /R2_|AWS_ACCESS_KEY|AWS_SECRET|SUPABASE_SERVICE_ROLE_KEY/);
   contains(r2, /getSignedUrl/, 'R2 access must use signed URLs');
-  contains(r2, /expiresIn: 300/, 'R2 signed URLs must expire quickly');
-  contains(r2, /maxBytes: 8 \* 1024 \* 1024/, 'R2 file limits must be bounded');
+  contains(r2, /expiresIn = 300/, 'R2 signed URLs must use a short default expiry');
+  contains(api, /signedUploadUrl\(config, key, file\.contentType, 120\)/, 'Media Library upload URLs must expire after 120 seconds');
+  contains(r2, /maxBytes: 8 [*] 1024 [*] 1024/, 'R2 file limits must be bounded');
   contains(r2, /contentTypes:/, 'R2 file MIME types must be allowlisted');
   contains(api, /verifyUploadedObject/, 'uploads must be verified server-side before metadata completion');
   contains(api, /profile_files.*insert|from\('profile_files'\)[\s\S]*?insert/, 'profile metadata must be stored in PostgreSQL');
