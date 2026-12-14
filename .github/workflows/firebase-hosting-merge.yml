@@ -61,14 +61,36 @@ jobs:
       - name: Verify deployment configuration
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: stgxmbocnxpchndpdutr
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
         run: |
+          set -euo pipefail
           test -n "$SUPABASE_ACCESS_TOKEN" || { echo "::error::Missing GitHub Actions secret SUPABASE_ACCESS_TOKEN"; exit 1; }
           test -n "$SUPABASE_DB_URL" || { echo "::error::Missing GitHub Actions secret SUPABASE_DB_URL; refusing to deploy without live schema verification"; exit 1; }
           test -n "$VITE_SUPABASE_URL" || { echo "::error::Missing GitHub Actions variable VITE_SUPABASE_URL"; exit 1; }
           test -n "$VITE_SUPABASE_PUBLISHABLE_KEY" || { echo "::error::Missing GitHub Actions variable VITE_SUPABASE_PUBLISHABLE_KEY"; exit 1; }
+          response_file="$(mktemp)"
+          trap 'rm -f "$response_file"' EXIT
+          http_status="$(curl --silent --output "$response_file" --write-out '%{http_code}' --connect-timeout 15 --max-time 30 \
+            --header "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            "https://api.supabase.com/v1/projects/${SUPABASE_PROJECT_REF}/functions" || true)"
+          case "$http_status" in
+            200) echo "supabase_function_deploy_auth=passed" ;;
+            401) echo "::error::Supabase rejected SUPABASE_ACCESS_TOKEN (HTTP 401). Check whether the PAT expired or was revoked in Supabase Dashboard > Account > Access Tokens."; exit 1 ;;
+            403)
+              missing_permissions="$(jq -r '(.missing_permissions // []) | if type == "array" then join(",") else "" end' "$response_file" 2>/dev/null || true)"
+              if [[ -n "$missing_permissions" ]]; then
+                echo "::error::Supabase PAT lacks required permission(s): ${missing_permissions}. Scope the token to the production project with Edge Functions Read and Write."; exit 1
+              fi
+              echo "::error::Supabase denied the deployment preflight (HTTP 403); verify Edge Functions Read and Write scope and the account's project access."; exit 1
+              ;;
+            404) echo "::error::Supabase could not find or expose the configured production project to this PAT; verify the project reference and account access."; exit 1 ;;
+            429) echo "::error::Supabase Management API rate limit reached; wait for the rate-limit window to reset before retrying."; exit 1 ;;
+            000|'') echo "::error::Could not reach the Supabase Management API deployment preflight; check network availability and Supabase status."; exit 1 ;;
+            *) echo "::error::Supabase Management API deployment preflight returned HTTP ${http_status}; response body intentionally omitted."; exit 1 ;;
+          esac
       - uses: supabase/setup-cli@v1
         with:
           version: latest
@@ -84,8 +106,9 @@ jobs:
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
           VITE_SUPABASE_APP_API_URL: ${{ vars.VITE_SUPABASE_APP_API_URL }}
       - name: Deploy app-api to Supabase
-        run: supabase functions deploy app-api --project-ref stgxmbocnxpchndpdutr --yes
+        run: supabase functions deploy app-api --project-ref "$SUPABASE_PROJECT_REF" --yes
         env:
+          SUPABASE_PROJECT_REF: stgxmbocnxpchndpdutr
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       - uses: FirebaseExtended/action-hosting-deploy@v0
         with:

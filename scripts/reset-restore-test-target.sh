@@ -5,60 +5,28 @@ set -euo pipefail
 : "${RESTORE_TEST_PROJECT_REF:?RESTORE_TEST_PROJECT_REF must be configured}"
 : "${SUPABASE_DB_URL:?SUPABASE_DB_URL must be configured}"
 : "${RESTORE_TEST_DB_URL:?RESTORE_TEST_DB_URL must be configured}"
-: "${SUPABASE_ACCESS_TOKEN:?SUPABASE_ACCESS_TOKEN must be configured}"
 
-# This script is intentionally separate from the production backup script. It
-# may reset only the explicitly configured, non-production restore target.
-[[ "$SUPABASE_PROJECT_REF" != "$RESTORE_TEST_PROJECT_REF" ]] || {
-  echo "Refusing to reset: restore project ref matches production project ref" >&2
+# The restore project is provisioned and managed separately. This script never
+# creates, pauses, resumes, or deletes a Supabase project; it resets database
+# contents only after both URLs are bound to distinct, configured project refs.
+for command in python3 psql; do
+  command -v "$command" >/dev/null 2>&1 || { echo "$command is required" >&2; exit 1; }
+done
+export PGCONNECT_TIMEOUT="${PGCONNECT_TIMEOUT:-30}"
+python3 scripts/supabase_target_validation.py
+
+# Confirm that both configured databases are reachable before any destructive
+# statement. Do not print either connection string or credential.
+if ! psql "$SUPABASE_DB_URL" --no-psqlrc --tuples-only --no-align --set ON_ERROR_STOP=1 \
+  --command 'SELECT 1;' >/dev/null; then
+  echo "Production database connection preflight failed; verify SUPABASE_DB_URL credentials, URI encoding, and project state" >&2
   exit 1
-}
-
-extract_host() {
-  python3 - "$1" <<'PY'
-import sys
-from urllib.parse import urlparse
-url = urlparse(sys.argv[1])
-if url.scheme not in {"postgres", "postgresql"} or not url.hostname:
-    raise SystemExit("invalid PostgreSQL URL")
-print(url.hostname)
-PY
-}
-
-production_host="$(extract_host "$SUPABASE_DB_URL")"
-restore_host="$(extract_host "$RESTORE_TEST_DB_URL")"
-[[ "$production_host" != "$restore_host" ]] || {
-  echo "Refusing to reset: restore database host matches production database host" >&2
+fi
+if ! psql "$RESTORE_TEST_DB_URL" --no-psqlrc --tuples-only --no-align --set ON_ERROR_STOP=1 \
+  --command 'SELECT 1;' >/dev/null; then
+  echo "Restore-test database connection preflight failed; verify RESTORE_TEST_DB_URL credentials, URI encoding, and the persistent test project state" >&2
   exit 1
-}
-
-# Require both configured projects to exist and be healthy. Use the direct
-# project endpoint rather than the list endpoint: the list is paginated and
-# may omit a valid restore project. This also prevents an accidental reset
-# caused by a typo or an unauthorized project.
-check_project() {
-  local project_ref="$1"
-  local project_json
-
-  if ! project_json="$(curl --fail --silent --show-error \
-    --header "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
-    --header "Content-Type: application/json" \
-    "https://api.supabase.com/v1/projects/${project_ref}")"; then
-    echo "Refusing to reset: Supabase project lookup failed for configured ref ${project_ref}" >&2
-    return 1
-  fi
-
-  local returned_ref status
-  returned_ref="$(jq -r '.ref // .id // empty' <<<"$project_json")"
-  status="$(jq -r '.status // empty' <<<"$project_json")"
-  if [[ "$returned_ref" != "$project_ref" || "$status" != "ACTIVE_HEALTHY" ]]; then
-    echo "Refusing to reset: Supabase project ${project_ref} is not ACTIVE_HEALTHY (reported ref=${returned_ref:-missing} status=${status:-missing})" >&2
-    return 1
-  fi
-}
-
-check_project "$SUPABASE_PROJECT_REF" || exit 1
-check_project "$RESTORE_TEST_PROJECT_REF" || exit 1
+fi
 
 # Reset application objects and restore-test provider data only. The production
 # URL is never used by the destructive statement below, and provider schemas
@@ -96,4 +64,4 @@ remaining_state="$(psql "$RESTORE_TEST_DB_URL" --no-psqlrc --tuples-only --no-al
   exit 1
 }
 
-echo "restore_target_reset=passed production_project_ref=${SUPABASE_PROJECT_REF} restore_project_ref=${RESTORE_TEST_PROJECT_REF}"
+echo "restore_target_reset=passed production_ref_match=true restore_ref_match=true separate_projects=true"

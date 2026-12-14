@@ -70,12 +70,10 @@ jobs:
 
       - name: Apply only the approved migration sequence
         env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: |
           set -euo pipefail
           test "${{ inputs.recovery_confirmed }}" = "true" || { echo "::error::A verified recovery path is required before production DDL"; exit 1; }
-          test -n "$SUPABASE_ACCESS_TOKEN"
           test -n "$SUPABASE_DB_URL"
           test -x scripts/verify-production-schema.sh
           test -f supabase/migrations/20261209040000_phase2_7_initial_application_schema.sql
