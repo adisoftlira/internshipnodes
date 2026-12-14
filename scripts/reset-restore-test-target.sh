@@ -32,16 +32,19 @@ restore_host="$(extract_host "$RESTORE_TEST_DB_URL")"
   exit 1
 }
 
-# Require the configured restore project to exist and be active. This also
-# prevents an accidental reset caused by a typo or an unauthorized project.
-project_json="$(curl --fail --silent --show-error \
+# Require both configured projects to exist and be active. This also prevents
+# an accidental reset caused by a typo or an unauthorized project. The list
+# endpoint is the supported Management API project-identity lookup.
+projects_json="$(curl --fail --silent --show-error \
   --header "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
   --header "Content-Type: application/json" \
-  "https://api.supabase.com/v1/projects/$RESTORE_TEST_PROJECT_REF")"
-jq -e --arg ref "$RESTORE_TEST_PROJECT_REF" \
-  '(.id == $ref) and ((.status // "") | ascii_downcase == "active")' \
-  <<<"$project_json" >/dev/null || {
-  echo "Refusing to reset: configured restore project is not an active Supabase project" >&2
+  "https://api.supabase.com/v1/projects")"
+jq -e \
+  --arg production_ref "$SUPABASE_PROJECT_REF" \
+  --arg restore_ref "$RESTORE_TEST_PROJECT_REF" \
+  '[.[] | select((.id == $production_ref or .id == $restore_ref) and ((.status // "") | ascii_downcase == "active"))] | map(.id) | sort == ([$production_ref, $restore_ref] | sort)' \
+  <<<"$projects_json" >/dev/null || {
+  echo "Refusing to reset: configured production and restore projects were not both found as active Supabase projects" >&2
   exit 1
 }
 
