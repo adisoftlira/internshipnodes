@@ -25,6 +25,7 @@ test('Firebase Hosting enforces the reviewed production security headers', () =>
   assert.equal(csp.includes('https://fonts.gstatic.com'), true);
   assert.equal(csp.includes('https://stgxmbocnxpchndpdutr.supabase.co'), true);
   assert.match(csp, /connect-src[^;]*https:\/\/\*\.r2\.cloudflarestorage\.com/);
+  assert.match(csp, /img-src[^;]*https:\/\/\*\.r2\.cloudflarestorage\.com/);
   assert.doesNotMatch(csp, /'unsafe-inline'|'unsafe-eval'/);
   assert.doesNotMatch(csp, /script-src[^;]*\beval\b/);
   assert.equal(frontend.some((source) => /style=\{\{/.test(source)), false);
