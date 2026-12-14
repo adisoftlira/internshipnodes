@@ -35,6 +35,16 @@ test('mutations cannot be automatically retried', () => {
   assert.match(api, /if \(attempt < retries && READ_ACTIONS\.has\(action\)\)/);
 });
 
+test('admin dashboard refresh has an explicit bounded timeout and batched enrichment', () => {
+  assert.match(api, /timeoutMs\?: number/);
+  assert.match(api, /options\.timeoutMs \?\? API_REQUEST_TIMEOUT_MS/);
+  assert.match(edge, /const organizationById = new Map/);
+  assert.match(edge, /const institutionById = new Map/);
+  assert.match(edge, /applicationStudentIds = \[\.\.\.new Set/);
+  assert.doesNotMatch(edge, /Promise\.all\(userRows\.map/);
+  assert.doesNotMatch(edge, /Promise\.all\(appRows\.map/);
+});
+
 test('public cache is limited to anonymous public reads and has an explicit invalidation hook', () => {
   assert.match(api, /const PUBLIC_CACHE_ACTIONS = new Set/);
   assert.match(api, /if \(cacheTtlMs > 0 && !token\)/);

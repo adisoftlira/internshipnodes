@@ -5,6 +5,7 @@ export type ApiRequestOptions = {
   signal?: AbortSignal;
   retries?: number;
   cacheTtlMs?: number;
+  timeoutMs?: number;
 };
 
 const projectUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.replace(/\/+$/, '');
@@ -86,7 +87,7 @@ async function request<T>(action: string, payload: Record<string, unknown>, toke
     const controller = new AbortController();
     const abortFromCaller = () => controller.abort();
     options.signal?.addEventListener('abort', abortFromCaller, { once: true });
-    const timeout = setTimeout(() => controller.abort(), API_REQUEST_TIMEOUT_MS);
+    const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? API_REQUEST_TIMEOUT_MS);
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json', apikey: supabasePublishableKey! };
       if (token) headers.Authorization = `Bearer ${token}`;

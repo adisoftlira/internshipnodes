@@ -156,6 +156,15 @@ test('existing assessment finalization and Phase 2.1 logbook protections remain 
   assert.match(operationsUi, /finalised records are immutable/);
 });
 
+test('registration approval verifies a pending linked affiliation before activation and compensates failures', () => {
+  const implementation = section(api, "case 'reviewRegistration':", "case 'assignPlacementSupervisor':");
+  assert.match(implementation, /status: 'verified', verified_by: actor!\.id, verified_at/);
+  assert.match(implementation, /\.eq\('status', 'pending'\)/);
+  assert.match(implementation, /update\(affiliationPrior\)/);
+  assert.match(implementation, /network_record_verified/);
+  assert.match(implementation, /rejected' \|\| affiliation\.status === 'archived'/);
+});
+
 test('production migration workflow requires a recent successful restore-test run before DDL', () => {
   assert.match(migrationWorkflow, /EXPECTED_REF: \$\{\{ github\.ref \}\}/);
   assert.match(migrationWorkflow, /EXPECTED_SHA: \$\{\{ github\.sha \}\}/);
