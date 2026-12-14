@@ -23,7 +23,7 @@ const READ_ACTIONS = new Set([
   'getMyCoordinatorPlacementDetails', 'getMyCoordinatorSkillEndorsements', 'getMyNotifications',
   'getMyNotificationPreferences', 'getMySkillWorkspace', 'getMyPublishedListings', 'getMySupportConversations',
   'getMyPlacementChangeRequests', 'getMyAssessments', 'getMySupervisionWorkspace', 'getInstitutionConfiguration',
-  'getInstitutionAnalytics', 'getInstitutionGovernance', 'dashboard', 'getAdminSitePages', 'adminQueryRecords',
+  'getInstitutionAnalytics', 'getInstitutionGovernance', 'dashboard', 'getAdminOperationalHealth', 'getAdminSitePages', 'adminQueryRecords',
   'adminOperationalQuery', 'adminAuditQuery',
 ]);
 const PUBLIC_CACHE_ACTIONS = new Set([
