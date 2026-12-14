@@ -110,7 +110,8 @@ test('R2 file workflows keep credentials server-side and enforce signed, scoped 
   assert.doesNotMatch(browserApi, /R2_|AWS_ACCESS_KEY|AWS_SECRET|SUPABASE_SERVICE_ROLE_KEY/);
   contains(r2, /getSignedUrl/, 'R2 access must use signed URLs');
   contains(r2, /expiresIn = 300/, 'R2 signed URLs must use a short default expiry');
-  contains(api, /signedUploadUrl\(config, key, file\.contentType, 120\)/, 'Media Library upload URLs must expire after 120 seconds');
+  contains(api, /const MEDIA_UPLOAD_URL_TTL_SECONDS = 120/, 'Media Library upload URLs must use the reviewed 120-second lifetime');
+  contains(api, /signedUploadUrl\(config, key, file\.contentType, MEDIA_UPLOAD_URL_TTL_SECONDS\)/, 'Media Library PUT signing must use the shared expiry constant');
   contains(r2, /maxBytes: 8 [*] 1024 [*] 1024/, 'R2 file limits must be bounded');
   contains(r2, /contentTypes:/, 'R2 file MIME types must be allowlisted');
   contains(api, /verifyUploadedObject/, 'uploads must be verified server-side before metadata completion');

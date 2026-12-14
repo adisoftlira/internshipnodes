@@ -30,6 +30,13 @@ test('media uploads are image-only, size-bounded, and use randomized scoped R2 k
   contains(r2, /transformToWebStream\(\)[\s\S]*?total > maxBytes/, 'R2 byte reads must be streamed and hard-bounded');
 });
 
+test('Media Library retry expiry matches the signed PUT URL lifetime', () => {
+  contains(api, /const MEDIA_UPLOAD_URL_TTL_SECONDS = 120/, 'the upload lifetime must have one 120-second source of truth');
+  contains(api, /signedExpiresAt = new Date\(Date\.now\(\) \+ MEDIA_UPLOAD_URL_TTL_SECONDS \* 1_000\)/, 'the server-recorded expiry must match the actual PUT URL lifetime');
+  contains(api, /signedUploadUrl\(config, key, file\.contentType, MEDIA_UPLOAD_URL_TTL_SECONDS\)/, 'the signed PUT URL must use the shared lifetime');
+  contains(api, /expiresIn: MEDIA_UPLOAD_URL_TTL_SECONDS/, 'the API response must report the same lifetime as the signed PUT URL');
+});
+
 test('media records remain protected and delivery uses short-lived signed URLs', () => {
   contains(api, /case 'getMediaAssetDownload':[\s\S]*?mustAdmin\(\)[\s\S]*?signedDownloadUrl/, 'media previews must be signed and admin-authorized');
   contains(api, /case 'completeMediaUpload':[\s\S]*?eq\('uploaded_by', actor!\.id\)[\s\S]*?verifyUploadedObject[\s\S]*?finalize_media_asset_upload/, 'completion must bind to an actor-owned intent, inspect bytes, and finalize via a server RPC');

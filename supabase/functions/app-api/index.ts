@@ -8,6 +8,7 @@ type Actor = { id: string; email: string; profile: Dict; client: SupabaseClient 
 type Context = { requestId: string; actor: Actor | null; service: () => SupabaseClient };
 
 const MAX_BODY_BYTES = 64 * 1024;
+const MEDIA_UPLOAD_URL_TTL_SECONDS = 120;
 const RATE_WINDOW_MS = 60_000;
 const RATE_LIMITS = { anonymous: 60, authenticated: 120 };
 const rateBuckets = new Map<string, { startedAt: number; count: number }>();
@@ -2191,7 +2192,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
         if (prior.error) throw prior.error;
         if (!prior.data) fail(404, 'NOT_FOUND', 'The asset selected for replacement is no longer available.');
       }
-      const signedExpiresAt = new Date(Date.now() + 180_000).toISOString();
+      const signedExpiresAt = new Date(Date.now() + MEDIA_UPLOAD_URL_TTL_SECONDS * 1_000).toISOString();
       const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60_000).toISOString();
       const inserted = await service().from('media_upload_intents').insert({
         id: assetId, object_key: key, uploaded_by: actor!.id, original_name: file.fileName,
@@ -2200,8 +2201,8 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       });
       if (inserted.error) throw inserted.error;
       try {
-        const uploadUrl = await signedUploadUrl(config, key, file.contentType, 120);
-        return { assetId, uploadUrl, path: key, contentType: file.contentType, size: file.size, expiresIn: 120 };
+        const uploadUrl = await signedUploadUrl(config, key, file.contentType, MEDIA_UPLOAD_URL_TTL_SECONDS);
+        return { assetId, uploadUrl, path: key, contentType: file.contentType, size: file.size, expiresIn: MEDIA_UPLOAD_URL_TTL_SECONDS };
       } catch (error) {
         await service().from('media_upload_intents').update({ status: 'failed' }).eq('id', assetId).eq('status', 'pending');
         throw error;
