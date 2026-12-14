@@ -32,21 +32,33 @@ restore_host="$(extract_host "$RESTORE_TEST_DB_URL")"
   exit 1
 }
 
-# Require both configured projects to exist and be active. This also prevents
-# an accidental reset caused by a typo or an unauthorized project. The list
-# endpoint is the supported Management API project-identity lookup.
-projects_json="$(curl --fail --silent --show-error \
-  --header "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
-  --header "Content-Type: application/json" \
-  "https://api.supabase.com/v1/projects")"
-jq -e \
-  --arg production_ref "$SUPABASE_PROJECT_REF" \
-  --arg restore_ref "$RESTORE_TEST_PROJECT_REF" \
-  '(if type == "array" then . else (.projects // []) end) | [.[] | . as $project | (($project.ref // $project.id) as $ref | select(($ref == $production_ref or $ref == $restore_ref) and (($project.status // "") == "ACTIVE_HEALTHY")) | $ref)] | sort == ([$production_ref, $restore_ref] | sort)' \
-  <<<"$projects_json" >/dev/null || {
-  echo "Refusing to reset: configured production and restore projects were not both found as active Supabase projects" >&2
-  exit 1
+# Require both configured projects to exist and be healthy. Use the direct
+# project endpoint rather than the list endpoint: the list is paginated and
+# may omit a valid restore project. This also prevents an accidental reset
+# caused by a typo or an unauthorized project.
+check_project() {
+  local project_ref="$1"
+  local project_json
+
+  if ! project_json="$(curl --fail --silent --show-error \
+    --header "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+    --header "Content-Type: application/json" \
+    "https://api.supabase.com/v1/projects/${project_ref}")"; then
+    echo "Refusing to reset: Supabase project lookup failed for configured ref ${project_ref}" >&2
+    return 1
+  fi
+
+  local returned_ref status
+  returned_ref="$(jq -r '.ref // .id // empty' <<<"$project_json")"
+  status="$(jq -r '.status // empty' <<<"$project_json")"
+  if [[ "$returned_ref" != "$project_ref" || "$status" != "ACTIVE_HEALTHY" ]]; then
+    echo "Refusing to reset: Supabase project ${project_ref} is not ACTIVE_HEALTHY (reported ref=${returned_ref:-missing} status=${status:-missing})" >&2
+    return 1
+  fi
 }
+
+check_project "$SUPABASE_PROJECT_REF" || exit 1
+check_project "$RESTORE_TEST_PROJECT_REF" || exit 1
 
 # Reset application objects and restore-test provider data only. The production
 # URL is never used by the destructive statement below, and provider schemas

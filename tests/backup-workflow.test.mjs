@@ -34,6 +34,9 @@ test('backup workflow installs the Supabase CLI and validates the non-production
   assert.match(backupWorkflow, /RESTORE_TEST_DB_URL/, 'restore test connection must be configured');
   assert.match(resetScript, /SUPABASE_PROJECT_REF/);
   assert.match(resetScript, /RESTORE_TEST_PROJECT_REF/);
+  assert.match(resetScript, /api\.supabase\.com\/v1\/projects\/\$\{project_ref\}/, 'project validation must use direct identity lookups');
+  assert.match(resetScript, /ACTIVE_HEALTHY/, 'project validation must require a healthy active project');
+  assert.match(resetScript, /reported ref=.*status=/, 'project validation must identify the failing non-secret project status');
   assert.match(resetScript, /SUPABASE_PROJECT_REF.*RESTORE_TEST_PROJECT_REF|RESTORE_TEST_PROJECT_REF.*SUPABASE_PROJECT_REF/s, 'reset must compare production and restore project identities');
   assert.match(resetScript, /DROP SCHEMA public CASCADE/);
   assert.match(resetScript, /--single-transaction --file=- <<'SQL'/, 'stdin reset SQL must be passed through -f so the transaction option applies');
