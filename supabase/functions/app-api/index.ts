@@ -2004,6 +2004,34 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
     case 'getInstitutionGovernance': {
       mustInstitutionManager(); const institutionId = institutionScope(); const limit = Math.min(integer(payload.limit ?? 100, 'Audit limit', 1, 200), 200); let query = service().from('audit_logs').select('*').order('created_at', { ascending: false }).limit(limit); query = query.eq('institution_id', institutionId); const { data, error } = await query; if (error) throw error; return { entries: (data ?? []).map(camel), scope: institutionId, generatedAt: new Date().toISOString() };
     }
+    case 'getAdminOperationalHealth': {
+      mustAdmin();
+      const startedAt = Date.now();
+      const now = new Date().toISOString();
+      const staleBefore = new Date(Date.now() - 15 * 60_000).toISOString();
+      const exactCount = async (table: string, status: string, staleColumn?: string) => {
+        let query = service().from(table).select('id', { count: 'exact', head: true }).eq('status', status);
+        if (staleColumn) query = query.lt(staleColumn, staleBefore);
+        const { count, error } = await query;
+        if (error) return fail(503, 'HEALTH_UNAVAILABLE', 'Operations health data is temporarily unavailable.');
+        return count ?? 0;
+      };
+      const [notificationQueued, notificationFailed, notificationStale, integrationQueued, integrationFailed, integrationDue,
+        integrationStale, exchangeQueued, exchangeRunning, exchangeFailed, exchangeStaleQueued, exchangeStaleRunning] = await Promise.all([
+        exactCount('notification_deliveries', 'queued'), exactCount('notification_deliveries', 'failed'), exactCount('notification_deliveries', 'queued', 'created_at'),
+        exactCount('integration_deliveries', 'queued'), exactCount('integration_deliveries', 'failed'),
+        (async () => { const { count, error } = await service().from('integration_deliveries').select('id', { count: 'exact', head: true }).eq('status', 'failed').not('next_attempt_at', 'is', null).lte('next_attempt_at', now); if (error) return fail(503, 'HEALTH_UNAVAILABLE', 'Operations health data is temporarily unavailable.'); return count ?? 0; })(),
+        exactCount('integration_deliveries', 'queued', 'created_at'), exactCount('data_exchange_jobs', 'queued'),
+        exactCount('data_exchange_jobs', 'running'), exactCount('data_exchange_jobs', 'failed'),
+        exactCount('data_exchange_jobs', 'queued', 'created_at'), exactCount('data_exchange_jobs', 'running', 'updated_at'),
+      ]);
+      return {
+        generatedAt: now, database: 'healthy', queryDurationMs: Date.now() - startedAt, staleThresholdMinutes: 15,
+        notifications: { queued: notificationQueued, failed: notificationFailed, staleQueued: notificationStale },
+        integrations: { queued: integrationQueued, failed: integrationFailed, dueRetries: integrationDue, staleQueued: integrationStale },
+        dataExchange: { queued: exchangeQueued, running: exchangeRunning, failed: exchangeFailed, staleQueued: exchangeStaleQueued, staleRunning: exchangeStaleRunning },
+      };
+    }
     case 'dashboard': return adminDashboard(ctx);
     case 'adminQueryRecords': return adminQuery(payload, ctx);
     case 'adminOperationalQuery': return adminOperationalQuery(payload, ctx);

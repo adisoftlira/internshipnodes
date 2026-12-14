@@ -9,6 +9,7 @@ import { AdminAuditCenter } from './AdminAuditCenter';
 import { AdminOperationalCenter } from './AdminOperationalCenter';
 import { AdminSitePagesPanel } from './AdminSitePagesPanel';
 import { AdminLogbookOversight } from './AdminLogbookOversight';
+import { AdminOperationalHealth } from './AdminOperationalHealth';
 import { defaultSiteSettings, mergeSiteSettings, type SiteSocialLink, type SocialPlatform } from '../lib/siteSettings';
 
 type Row = Record<string, unknown> & { id: string };
@@ -29,14 +30,15 @@ type AdminData = {
   templates: Row[]; enquiries: Row[]; auditLogs: Row[]; organizations: Row[]; institutions: Row[]; placementRequests: Row[]; skills: Row[]; siteSettings: Record<string, unknown> | null;
   metrics: Record<string, { total: number; byStatus: Record<string, number>; byRole: Record<string, number>; byRoleStatus?: Record<string, number>; students?: number; placedStudents?: number; seekingStudents?: number; availableSlots?: number }>;
 };
-type Section = 'overview' | 'reports' | 'logbookOversight' | 'universityOversight' | 'assessmentOversight' | 'notificationOperations' | 'integrationOperations' | 'hostWorkflows' | 'placementRequests' | 'internships' | 'operations' | 'users' | 'partners' | 'skills' | 'content' | 'sitePages' | 'siteSettings' | 'enquiries' | 'audit';
+type Section = 'overview' | 'reports' | 'health' | 'logbookOversight' | 'universityOversight' | 'assessmentOversight' | 'notificationOperations' | 'integrationOperations' | 'hostWorkflows' | 'placementRequests' | 'internships' | 'operations' | 'users' | 'partners' | 'skills' | 'content' | 'sitePages' | 'siteSettings' | 'enquiries' | 'audit';
 type ContentCollection = 'events' | 'resources' | 'faqs' | 'templates' | 'news' | 'testimonials';
 type NetworkKind = 'organization' | 'institution';
 const emptyData: AdminData = { users: [], internships: [], applications: [], placements: [], logbookEntries: [], events: [], resources: [], faqs: [], news: [], testimonials: [], templates: [], enquiries: [], auditLogs: [], organizations: [], institutions: [], placementRequests: [], skills: [], siteSettings: null, metrics: {} };
 const ADMIN_DASHBOARD_TIMEOUT_MS = 45_000;
+const MAX_BULK_ACCOUNT_UPDATES = 20;
 const roleLabels: Record<AccountRole, string> = { student: 'Student', hostSupervisor: 'Host supervisor', universityCoordinator: 'University coordinator', institutionAdmin: 'Institution admin', platformAdmin: 'Platform admin' };
 const sections: { id: Section; label: string }[] = [
-  { id: 'overview', label: 'Overview' }, { id: 'reports', label: 'Reports & search' }, { id: 'logbookOversight', label: 'Logbook oversight' }, { id: 'universityOversight', label: 'University supervision' }, { id: 'assessmentOversight', label: 'Assessments & competencies' }, { id: 'notificationOperations', label: 'Notification operations' }, { id: 'integrationOperations', label: 'Integrations & exchange' }, { id: 'hostWorkflows', label: 'Reports, support & changes' }, { id: 'placementRequests', label: 'Host requests' }, { id: 'internships', label: 'Internships' },
+  { id: 'overview', label: 'Overview' }, { id: 'reports', label: 'Reports & search' }, { id: 'health', label: 'Operations health' }, { id: 'logbookOversight', label: 'Logbook oversight' }, { id: 'universityOversight', label: 'University supervision' }, { id: 'assessmentOversight', label: 'Assessments & competencies' }, { id: 'notificationOperations', label: 'Notification operations' }, { id: 'integrationOperations', label: 'Integrations & exchange' }, { id: 'hostWorkflows', label: 'Reports, support & changes' }, { id: 'placementRequests', label: 'Host requests' }, { id: 'internships', label: 'Internships' },
   { id: 'operations', label: 'Applications & progress' }, { id: 'users', label: 'Users' }, { id: 'partners', label: 'Partners & affiliations' }, { id: 'skills', label: 'Skills & endorsements' },
   { id: 'content', label: 'Public content' }, { id: 'sitePages', label: 'Site pages' }, { id: 'siteSettings', label: 'Site settings' }, { id: 'enquiries', label: 'Enquiries' }, { id: 'audit', label: 'Audit log' },
 ];
@@ -101,6 +103,8 @@ export function AdminPage() {
   const [loadError, setLoadError] = useState('');
   const [actionErrorText, setActionErrorText] = useState('');
   const [adminAccounts, setAdminAccounts] = useState<AdminAccount[]>([]);
+  const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
+  const [bulkStatusBusy, setBulkStatusBusy] = useState(false);
   const [search, setSearch] = useState('');
   const [reportCollection, setReportCollection] = useState('users');
   const [reportFilters, setReportFilters] = useState({ q: '', status: '', region: '', from: '', to: '', sortBy: 'created_at', sortDir: 'desc' });
@@ -151,6 +155,38 @@ export function AdminPage() {
       setActionErrorText(actionError(cause));
       return false;
     }
+  }
+
+  function toggleBulkUser(uid: string, selected: boolean) {
+    setSelectedUserIds((current) => {
+      if (!selected) return current.filter((id) => id !== uid);
+      return current.includes(uid) || current.length >= MAX_BULK_ACCOUNT_UPDATES ? current : [...current, uid];
+    });
+  }
+
+  async function bulkSetAccountStatus(status: 'active' | 'suspended', eligibleRows: Row[]) {
+    const targets = eligibleRows.filter((row) => selectedUserIds.includes(row.id) && row.status !== status);
+    if (!targets.length) { setActionErrorText('Select at least one eligible account that needs this status change.'); return; }
+    const suspend = status === 'suspended';
+    if (!window.confirm(`${suspend ? 'Suspend' : 'Reactivate'} ${targets.length} selected account(s)? Each account will be checked and audited separately; protected, administrator, and your own accounts are excluded.`)) return;
+    setBulkStatusBusy(true);
+    setActionErrorText('');
+    let succeeded = 0;
+    const failures: string[] = [];
+    try {
+      for (let index = 0; index < targets.length; index += 4) {
+        const batch = targets.slice(index, index + 4);
+        const results = await Promise.allSettled(batch.map((row) => callAdminApi('setAccountStatus', { uid: row.id, status })));
+        results.forEach((result, offset) => {
+          if (result.status === 'fulfilled') succeeded += 1;
+          else failures.push(currentUserLabel(batch[offset]));
+        });
+      }
+      setSelectedUserIds([]);
+      await reload();
+      if (failures.length) setActionErrorText(`Partial result: ${succeeded} account(s) changed; ${failures.length} failed and should be reviewed in the refreshed list. Successful changes were individually audited.`);
+      else toast(`${succeeded} account(s) ${suspend ? 'suspended' : 'reactivated'} and audited.`);
+    } finally { setBulkStatusBusy(false); }
   }
 
   const filteredUsers = useMemo(() => {
@@ -205,6 +241,7 @@ export function AdminPage() {
 
   const roleStatusRow = (row: Row) => (
     <tr key={row.id}>
+      <td><input type="checkbox" aria-label={`Select ${currentUserLabel(row)} for bulk account status`} checked={selectedUserIds.includes(row.id)} disabled={bulkStatusBusy || (selectedUserIds.length >= MAX_BULK_ACCOUNT_UPDATES && !selectedUserIds.includes(row.id)) || isProtectedAdminRow(row, adminAccounts) || row.role === 'platformAdmin' || row.id === verifiedAdmin?.uid || !['active', 'suspended'].includes(asString(row.status))} onChange={(event) => toggleBulkUser(row.id, event.target.checked)} /></td>
       <td><strong>{currentUserLabel(row)}</strong><br /><span className="muted small">{asString(row.email, 'No email')}</span></td>
       <td>{row.id}</td>
       <td>
@@ -377,9 +414,15 @@ export function AdminPage() {
   function renderUsers() {
     const term = search.trim().toLocaleLowerCase();
     const filteredAdminAccounts = adminAccounts.filter((account) => !term || `${account.displayName} ${account.email} ${account.uid} ${account.profileRole ?? ''} ${account.status} ${account.isAdmin ? 'admin' : 'user'}`.toLocaleLowerCase().includes(term));
-    return <section className="stack"><div><h2>User profiles and access</h2><p className="muted small">Link each user to a verified host organisation or institution first, then assign the matching supervisor or coordinator role. Administrator access is assigned after the Supabase email has been verified.</p></div><label className="admin-search" htmlFor="admin-user-search">Search users<input id="admin-user-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Name, email, account ID, role, or status" /></label>
+    const eligibleRows = filteredUsers.filter((row) => !isProtectedAdminRow(row, adminAccounts) && row.role !== 'platformAdmin' && row.id !== verifiedAdmin?.uid && ['active', 'suspended'].includes(asString(row.status)));
+    const selectableIds = eligibleRows.slice(0, MAX_BULK_ACCOUNT_UPDATES).map((row) => row.id);
+    const allSelectableChecked = selectableIds.length > 0 && selectableIds.every((id) => selectedUserIds.includes(id));
+    const selectedActiveCount = eligibleRows.filter((row) => selectedUserIds.includes(row.id) && row.status === 'active').length;
+    const selectedSuspendedCount = eligibleRows.filter((row) => selectedUserIds.includes(row.id) && row.status === 'suspended').length;
+    return <section className="stack"><div><h2>User profiles and access</h2><p className="muted small">Link each user to a verified host organisation or institution first, then assign the matching supervisor or coordinator role. Administrator access is assigned after the Supabase email has been verified.</p></div><label className="admin-search" htmlFor="admin-user-search">Search users<input id="admin-user-search" type="search" value={search} onChange={(event) => { setSelectedUserIds([]); setSearch(event.target.value); }} placeholder="Name, email, account ID, role, or status" /></label>
       <Card><div className="cluster cluster--between"><div><h3>Administrator access</h3><p className="muted small">Protected administrator identities cannot be revoked or edited in this dashboard. Their initial access still requires a confirmed Supabase email and an authorized administrator grant.</p></div><Tag tone="accent">Verified</Tag></div>{adminAccounts.length ? <div className="table-wrap"><table><thead><tr><th>Registered account</th><th>Account ID</th><th>Access</th><th>Profile status</th><th>Action</th></tr></thead><tbody>{filteredAdminAccounts.map((account) => <tr key={account.uid}><td><strong>{account.displayName || account.email || account.uid}</strong><br /><span className="muted small">{account.email || 'No email'}{account.emailVerified ? ' · verified' : ' · unverified'}</span></td><td>{account.uid}</td><td>{isProtectedAdminIdentity(account) ? <Tag tone="accent">{account.isAdmin ? 'Protected full admin' : 'Protected identity'}</Tag> : account.isAdmin ? <Tag tone="accent">Admin</Tag> : <Tag>Standard account</Tag>}</td><td><Tag tone={account.status === 'active' ? 'success' : 'warning'}>{displayStatus(account.status)}</Tag></td><td>{isProtectedAdminIdentity(account) ? <Tag tone="accent">Protected</Tag> : <Button size="small" variant={account.isAdmin ? 'danger' : 'secondary'} disabled={account.uid === verifiedAdmin?.uid} onClick={() => { const next = !account.isAdmin; if (window.confirm(`${next ? 'Grant administrator access to' : 'Revoke administrator access from'} ${account.displayName || account.email || account.uid}?`)) void runCallable('setAdminAccess', { uid: account.uid, admin: next }, next ? 'Administrator access granted.' : 'Administrator access revoked.'); }}>{account.isAdmin ? 'Revoke admin' : 'Grant admin'}</Button>}</td></tr>)}</tbody></table></div> : <EmptyState title="No registered accounts found">No registered administrator accounts are available to show.</EmptyState>}{adminAccounts.length > 0 && filteredAdminAccounts.length === 0 && <EmptyState title="No matching accounts">Adjust the search to find an account.</EmptyState>}<p className="form-hint">Administrator access can only be changed by another authorized administrator. You cannot grant or remove your own administrator access. A protected account that is suspended can only be reactivated.</p></Card>
-      <Card><div className="table-wrap"><table><thead><tr><th>User</th><th>Account ID</th><th>Role</th><th>Verified affiliation</th><th>Status</th><th>Account action</th></tr></thead><tbody>{filteredUsers.map(roleStatusRow)}</tbody></table></div>{filteredUsers.length === 0 && <EmptyState title="No user profiles found">Profiles appear after users complete verified-email registration.</EmptyState>}<p className="form-hint">This is the current action queue. Use Reports &amp; search for complete server-paginated user records and exact totals.</p></Card></section>;
+      <Card className="stack"><div className="cluster cluster--between"><label><input type="checkbox" aria-label="Select first 20 eligible visible accounts" checked={allSelectableChecked} disabled={!selectableIds.length || bulkStatusBusy} onChange={() => setSelectedUserIds(allSelectableChecked ? selectedUserIds.filter((id) => !selectableIds.includes(id)) : [...new Set([...selectedUserIds, ...selectableIds])].slice(0, MAX_BULK_ACCOUNT_UPDATES))} /> Select first {MAX_BULK_ACCOUNT_UPDATES} eligible visible accounts</label><span className="muted small">{selectedUserIds.length} selected · limit {MAX_BULK_ACCOUNT_UPDATES}</span></div><div className="cluster"><Button size="small" variant="danger" disabled={bulkStatusBusy || selectedActiveCount === 0} onClick={() => void bulkSetAccountStatus('suspended', eligibleRows)}>{bulkStatusBusy ? 'Applying…' : `Suspend selected (${selectedActiveCount})`}</Button><Button size="small" variant="secondary" disabled={bulkStatusBusy || selectedSuspendedCount === 0} onClick={() => void bulkSetAccountStatus('active', eligibleRows)}>{bulkStatusBusy ? 'Applying…' : `Reactivate selected (${selectedSuspendedCount})`}</Button></div><p className="form-hint">Only active or suspended standard accounts are selectable. Platform administrator, protected, and your own identities remain excluded. Each status change is separately authorized and audited; a partial result is reported explicitly.</p></Card>
+      <Card><div className="table-wrap"><table><thead><tr><th>Select</th><th>User</th><th>Account ID</th><th>Role</th><th>Verified affiliation</th><th>Status</th><th>Account action</th></tr></thead><tbody>{filteredUsers.map(roleStatusRow)}</tbody></table></div>{filteredUsers.length === 0 && <EmptyState title="No user profiles found">Profiles appear after users complete verified-email registration.</EmptyState>}<p className="form-hint">This is the current action queue. Use Reports &amp; search for complete server-paginated user records and exact totals.</p></Card></section>;
   }
 
   function renderPartners() {
@@ -479,7 +522,7 @@ export function AdminPage() {
     return <AdminAuditCenter />;
   }
 
-  const sectionContent: Record<Section, () => React.ReactNode> = { overview: renderOverview, reports: renderReports, logbookOversight: () => <AdminLogbookOversight verified={verified} />, universityOversight: () => <AdminOperationalCenter category="supervision" />, assessmentOversight: () => <AdminOperationalCenter category="assessments" />, notificationOperations: () => <AdminOperationalCenter category="notifications" />, integrationOperations: () => <AdminOperationalCenter category="integrations" />, hostWorkflows: () => <AdminWorkflowQueues />, placementRequests: renderPlacementRequests, internships: renderInternships, operations: renderOperations, users: renderUsers, partners: renderPartners, skills: renderSkills, content: renderContent, sitePages: () => <AdminSitePagesPanel />, siteSettings: renderSiteSettings, enquiries: renderEnquiries, audit: renderAudit };
+  const sectionContent: Record<Section, () => React.ReactNode> = { overview: renderOverview, reports: renderReports, health: () => <AdminOperationalHealth />, logbookOversight: () => <AdminLogbookOversight verified={verified} />, universityOversight: () => <AdminOperationalCenter category="supervision" />, assessmentOversight: () => <AdminOperationalCenter category="assessments" />, notificationOperations: () => <AdminOperationalCenter category="notifications" />, integrationOperations: () => <AdminOperationalCenter category="integrations" />, hostWorkflows: () => <AdminWorkflowQueues />, placementRequests: renderPlacementRequests, internships: renderInternships, operations: renderOperations, users: renderUsers, partners: renderPartners, skills: renderSkills, content: renderContent, sitePages: () => <AdminSitePagesPanel />, siteSettings: renderSiteSettings, enquiries: renderEnquiries, audit: renderAudit };
   return <div className="shell admin-shell">
     <aside className="side" aria-label="Administration"><p className="k k admin-label">Admin workspace</p><p className="muted small muted small admin-label--wide">{verifiedAdmin?.email || user?.email || 'Authorized administrator'}</p>{sections.map((item) => <button key={item.id} type="button" aria-pressed={section === item.id} onClick={() => { setSection(item.id); setSearch(''); setActionErrorText(''); }}>{item.label}</button>)}<Button size="small" variant="secondary" className="admin-refresh" onClick={() => void reload()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh data'}</Button></aside>
     <main className="admin-main"><div className="reference-dashboard-heading"><div><span className="k">Platform administration · Uganda</span><h1 className="mt-12">Keep the network <em>moving</em>.</h1><p className="muted">Review records, publish approved opportunities, and maintain the platform from one protected workspace.</p></div><Tag tone="accent">Authorized admin</Tag></div>
