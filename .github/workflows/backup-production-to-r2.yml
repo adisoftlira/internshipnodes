@@ -7,10 +7,6 @@ on:
         description: "Confirm this creates a production database backup containing user and placement data"
         required: true
         type: boolean
-      backup_object_key:
-        description: "Private R2 object key for this backup"
-        required: true
-        type: string
 
 permissions:
   contents: read
@@ -18,6 +14,11 @@ permissions:
 concurrency:
   group: production-backup
   cancel-in-progress: false
+
+env:
+  SUPABASE_PROJECT_REF: stgxmbocnxpchndpdutr
+  R2_LATEST_OBJECT_KEY: production/latest/internshipnodes.dump.enc
+  R2_PREVIOUS_OBJECT_KEY: production/previous/internshipnodes.dump.enc
 
 jobs:
   backup:
@@ -30,24 +31,37 @@ jobs:
       - name: Validate backup configuration
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          RESTORE_TEST_DB_URL: ${{ secrets.RESTORE_TEST_DB_URL }}
+          RESTORE_TEST_PROJECT_REF: ${{ secrets.RESTORE_TEST_PROJECT_REF }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
           BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
-          RESTORE_TEST_DB_URL: ${{ secrets.RESTORE_TEST_DB_URL }}
-          BACKUP_OBJECT_KEY: ${{ inputs.backup_object_key }}
         run: |
           set -euo pipefail
           test -n "$SUPABASE_DB_URL" || { echo "::error::Missing SUPABASE_DB_URL"; exit 1; }
+          test -n "$SUPABASE_ACCESS_TOKEN" || { echo "::error::Missing SUPABASE_ACCESS_TOKEN"; exit 1; }
+          test -n "$RESTORE_TEST_DB_URL" || { echo "::error::Missing RESTORE_TEST_DB_URL"; exit 1; }
+          test -n "$RESTORE_TEST_PROJECT_REF" || { echo "::error::Missing RESTORE_TEST_PROJECT_REF; configure the dedicated non-production restore project ref"; exit 1; }
+          test "$SUPABASE_PROJECT_REF" != "$RESTORE_TEST_PROJECT_REF" || { echo "::error::Restore project ref must differ from production"; exit 1; }
           test -n "$R2_ENDPOINT" || { echo "::error::Missing R2_ENDPOINT"; exit 1; }
           test -n "$R2_ACCESS_KEY_ID" || { echo "::error::Missing R2_ACCESS_KEY_ID"; exit 1; }
           test -n "$R2_SECRET_ACCESS_KEY" || { echo "::error::Missing R2_SECRET_ACCESS_KEY"; exit 1; }
           test -n "$R2_BUCKET_NAME" || { echo "::error::Missing R2_BUCKET_NAME"; exit 1; }
           test -n "$BACKUP_ENCRYPTION_KEY" || { echo "::error::Missing BACKUP_ENCRYPTION_KEY"; exit 1; }
-          test -n "$RESTORE_TEST_DB_URL" || { echo "::error::Missing RESTORE_TEST_DB_URL; use a separate non-production database"; exit 1; }
-          test -n "$BACKUP_OBJECT_KEY" || { echo "::error::Backup object key must not be empty"; exit 1; }
           test -x scripts/backup-production-to-r2.sh
+          test -x scripts/reset-restore-test-target.sh
+          test -x scripts/promote-r2-backup.sh
+
+      - name: Prepare unique staging object key
+        id: prepare_staging
+        run: |
+          set -euo pipefail
+          key="production/staging/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}/internshipnodes.dump.enc"
+          echo "BACKUP_OBJECT_KEY=$key" >> "$GITHUB_ENV"
+          echo "backup_object_key=$key" >> "$GITHUB_OUTPUT"
 
       - uses: supabase/setup-cli@v1
         with:
@@ -66,7 +80,16 @@ jobs:
           aws configure set aws_secret_access_key "$R2_SECRET_ACCESS_KEY"
           aws configure set region auto
 
+      - name: Reset dedicated restore target
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          RESTORE_TEST_DB_URL: ${{ secrets.RESTORE_TEST_DB_URL }}
+          RESTORE_TEST_PROJECT_REF: ${{ secrets.RESTORE_TEST_PROJECT_REF }}
+        run: scripts/reset-restore-test-target.sh
+
       - name: Create, upload, download, and validate encrypted backup
+        id: create_backup
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
@@ -74,6 +97,28 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
           BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
-          BACKUP_OBJECT_KEY: ${{ inputs.backup_object_key }}
+          BACKUP_OBJECT_KEY: ${{ steps.prepare_staging.outputs.backup_object_key }}
           RESTORE_TEST_DB_URL: ${{ secrets.RESTORE_TEST_DB_URL }}
         run: scripts/backup-production-to-r2.sh
+
+      - name: Promote validated backup to latest and previous
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          BACKUP_OBJECT_KEY: ${{ steps.prepare_staging.outputs.backup_object_key }}
+          BACKUP_SHA256: ${{ steps.create_backup.outputs.backup_sha256 }}
+          R2_LATEST_OBJECT_KEY: ${{ env.R2_LATEST_OBJECT_KEY }}
+          R2_PREVIOUS_OBJECT_KEY: ${{ env.R2_PREVIOUS_OBJECT_KEY }}
+        run: scripts/promote-r2-backup.sh
+
+      - name: Remove staging object
+        if: always()
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          BACKUP_OBJECT_KEY: ${{ steps.prepare_staging.outputs.backup_object_key }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${BACKUP_OBJECT_KEY:-}" ]]; then
+            aws s3 rm "s3://${R2_BUCKET_NAME}/${BACKUP_OBJECT_KEY}" --endpoint-url "$R2_ENDPOINT" --only-show-errors || true
+          fi

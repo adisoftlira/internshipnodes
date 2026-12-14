@@ -172,3 +172,9 @@ echo "restore_test=passed"
 echo "backup_object=s3://${R2_BUCKET_NAME}/${BACKUP_OBJECT_KEY}"
 echo "backup_sha256=${sha256}"
 echo "backup_validation=download_checksum_decrypt_supabase_cli_dump_psql_restore_passed"
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+  {
+    printf 'backup_sha256=%s\n' "$sha256"
+    printf 'backup_object_key=%s\n' "$BACKUP_OBJECT_KEY"
+  } >> "$GITHUB_OUTPUT"
+fi

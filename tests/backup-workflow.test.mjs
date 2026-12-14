@@ -4,6 +4,8 @@ import test from 'node:test';
 
 const root = new URL('../', import.meta.url);
 const script = await readFile(new URL('scripts/backup-production-to-r2.sh', root), 'utf8');
+const resetScript = await readFile(new URL('scripts/reset-restore-test-target.sh', root), 'utf8');
+const promotionScript = await readFile(new URL('scripts/promote-r2-backup.sh', root), 'utf8');
 const backupWorkflow = await readFile(new URL('.github/workflows/backup-production-to-r2.yml', root), 'utf8');
 const migrationWorkflow = await readFile(new URL('.github/workflows/apply-supabase-migrations.yml', root), 'utf8');
 const supabaseConfig = await readFile(new URL('supabase/config.toml', root), 'utf8');
@@ -18,8 +20,14 @@ test('backup workflow installs the Supabase CLI and validates the non-production
   assert.match(backupWorkflow, /supabase\/setup-cli@v1/, 'backup job must install Supabase CLI');
   assert.match(script, /docker info/, 'Supabase CLI dump must have Docker available');
   assert.match(backupWorkflow, /RESTORE_TEST_DB_URL/, 'restore test connection must be configured');
-  assert.match(script, /to_regclass\('public\.profiles'\)/, 'refuse an already-restored application schema');
-  assert.match(script, /FROM auth\.users LIMIT 1/, 'refuse a restore target with Auth users');
+  assert.match(resetScript, /SUPABASE_PROJECT_REF/);
+  assert.match(resetScript, /RESTORE_TEST_PROJECT_REF/);
+  assert.match(resetScript, /SUPABASE_PROJECT_REF.*RESTORE_TEST_PROJECT_REF|RESTORE_TEST_PROJECT_REF.*SUPABASE_PROJECT_REF/s, 'reset must compare production and restore project identities');
+  assert.match(resetScript, /DROP SCHEMA public CASCADE/);
+  assert.match(resetScript, /pg_catalog\.pg_tables/);
+  assert.doesNotMatch(resetScript, /DROP SCHEMA (auth|storage)/, 'provider schemas must never be dropped');
+  assert.match(script, /to_regclass\('public\.profiles'\)/, 'verify an empty application schema after isolated reset');
+  assert.match(script, /FROM auth\.users LIMIT 1/, 'verify an empty Auth data set after isolated reset');
   assert.match(script, /server_version_num.*10000/, 'compare PostgreSQL major versions before dumping');
   assert.match(script, /source_major.*restore_major/, 'fail closed when restore target major version differs');
   assert.match(script, /source_has_realtime/, 'verify production provider-managed publication before dumping');
@@ -57,7 +65,7 @@ test('encrypted backup is downloaded, checksum-verified, decrypted, and fully re
   assert.match(script, /session_replication_role = replica/);
   assert.match(script, /restore_test=passed/);
   assert.match(script, new RegExp(marker));
-  assert.doesNotMatch(script, /\bDROP\s+SCHEMA\b|\bTRUNCATE\b/i, 'restore must not destructively clear a shared target');
+  assert.doesNotMatch(script, /\bDROP\s+SCHEMA\b|\bTRUNCATE\b/i, 'backup restore must not destructively clear a shared target');
   assert.match(script, /pg_publication[\s\S]*supabase_realtime[\s\S]*CREATE PUBLICATION supabase_realtime/, 'restore target must provide the provider-managed realtime publication expected by the schema dump');
   assert.match(script, /critical_tables=\(/, 'keep the completeness fingerprint table set explicit and reviewable');
   assert.match(script, /source-counts\.tsv/, 'persist bounded source row-count fingerprints for post-restore comparison');
@@ -66,6 +74,11 @@ test('encrypted backup is downloaded, checksum-verified, decrypted, and fully re
   assert.match(script, /restore_row_counts=passed/, 'emit a row-count completeness marker');
   assert.match(script, /aws s3api head-object/, 'verify uploaded object metadata before downloading');
   assert.match(script, /remote_sha256.*sha256/, 'fail closed when remote checksum metadata differs');
+  assert.match(script, /GITHUB_OUTPUT/, 'expose the validated checksum only to the promotion step');
+  assert.match(promotionScript, /R2_LATEST_OBJECT_KEY/);
+  assert.match(promotionScript, /R2_PREVIOUS_OBJECT_KEY/);
+  assert.match(promotionScript, /copy-object/);
+  assert.match(promotionScript, /promoted_sha256.*BACKUP_SHA256/s);
 });
 
 test('production DDL gate requires successful main-branch recovery evidence with the new exact marker', () => {
@@ -80,10 +93,14 @@ test('production DDL gate requires successful main-branch recovery evidence with
   assert.match(migrationWorkflow, /backup_sha.*GITHUB_SHA/, 'recovery evidence must match the exact migration commit');
 });
 
-test('backup workflow serializes runs, bounds execution, and validates the requested object key', () => {
+test('backup workflow serializes runs, bounds execution, and promotes only validated staging objects', () => {
   assert.match(backupWorkflow, /concurrency:\s+group: production-backup[\s\S]*cancel-in-progress: false/);
   assert.match(backupWorkflow, /timeout-minutes:\s+120/);
-  assert.match(backupWorkflow, /BACKUP_OBJECT_KEY/);
-  assert.match(backupWorkflow, /Backup object key must not be empty/);
+  assert.match(backupWorkflow, /RESTORE_TEST_PROJECT_REF/);
+  assert.match(backupWorkflow, /production\/staging\/\$\{GITHUB_RUN_ID\}/);
+  assert.match(backupWorkflow, /production\/latest\/internshipnodes\.dump\.enc/);
+  assert.match(backupWorkflow, /production\/previous\/internshipnodes\.dump\.enc/);
+  assert.match(backupWorkflow, /if: always\(\)/);
+  assert.match(backupWorkflow, /promote-r2-backup\.sh/);
   assert.match(backupWorkflow, /aws configure set aws_access_key_id "\$R2_ACCESS_KEY_ID"/);
 });
