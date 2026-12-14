@@ -6,6 +6,7 @@ import { putSignedFile } from '../lib/fileUpload';
 type Asset = { id: string; originalName: string; contentType: string; sizeBytes: number; widthPx?: number | null; heightPx?: number | null; category: string; folder: string; caption?: string | null; altText: string; status: string; storageState?: string; createdAt: string };
 type PendingUpload = { assetId: string; path: string; uploadUrl: string; fileName: string; contentType: string; size: number };
 type IncompleteUpload = { id: string; originalName: string; contentType: string; sizeBytes: number; status: string; signedExpiresAt: string; expiresAt: string };
+type ReconciliationObject = { objectKey: string; sizeBytes: number; lastModified: string | null; kind: 'asset_cleanup' | 'orphan_object'; assetId?: string };
 type WebsiteImageSlot = {
   key: string; label: string; description: string; dimensions: string; aspectRatio: string; supportedImageTypes: string; publicationStatus: string;
   assignment: null | { assetId: string; altText: string; status: string; publishedAt?: string | null; updatedAt?: string; asset: Asset | null };
@@ -29,6 +30,11 @@ export function AdminMediaLibrary() {
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [pendingUpload, setPendingUpload] = useState<PendingUpload | null>(null);
   const [incompleteUploads, setIncompleteUploads] = useState<IncompleteUpload[]>([]);
+  const [incompleteUploadsNextCursor, setIncompleteUploadsNextCursor] = useState<string | null>(null);
+  const [loadingIncompleteUploads, setLoadingIncompleteUploads] = useState(false);
+  const [reconciliationObjects, setReconciliationObjects] = useState<ReconciliationObject[]>([]);
+  const [reconciliationToken, setReconciliationToken] = useState<string | null>(null);
+  const [scanning, setScanning] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [file, setFile] = useState<File | null>(null);
@@ -54,9 +60,44 @@ export function AdminMediaLibrary() {
       setSlotAltTexts(Object.fromEntries(result.slots.map((slot) => [slot.key, slot.assignment?.altText ?? slot.assignment?.asset?.altText ?? ''])));
     } catch (cause) { setError(messageFor(cause)); }
   }
-  async function loadIncompleteUploads() {
-    try { const result = await callApi<{ uploads: IncompleteUpload[] }>('listIncompleteMediaUploads'); setIncompleteUploads(result.uploads); }
-    catch (cause) { setError(messageFor(cause)); }
+  async function loadIncompleteUploads(cursor?: string | null, append = false) {
+    setLoadingIncompleteUploads(true);
+    try {
+      const result = await callApi<{ uploads: IncompleteUpload[]; nextCursor: string | null }>(
+        'listIncompleteMediaUploads', cursor ? { cursor } : {},
+      );
+      setIncompleteUploads((current) => append
+        ? [...current, ...result.uploads.filter((upload) => !current.some((item) => item.id === upload.id))]
+        : result.uploads);
+      setIncompleteUploadsNextCursor(result.nextCursor);
+    } catch (cause) { setError(messageFor(cause)); }
+    finally { setLoadingIncompleteUploads(false); }
+  }
+  async function scanOrphans(token?: string | null, append = false, clearError = true) {
+    setScanning(true); if (clearError) setError('');
+    try {
+      const result = await callApi<{ objects: ReconciliationObject[]; nextContinuationToken: string | null }>(
+        'listOrphanedMediaObjects', token ? { continuationToken: token } : {},
+      );
+      setReconciliationObjects((current) => append ? [...current, ...result.objects] : result.objects);
+      setReconciliationToken(result.nextContinuationToken);
+    } catch (cause) { setError(messageFor(cause)); }
+    finally { setScanning(false); }
+  }
+  async function cleanupReconciliationObject(item: ReconciliationObject) {
+    const label = item.kind === 'asset_cleanup' ? 'finish storage cleanup for this media asset' : 'permanently delete this aged orphan from R2';
+    if (!window.confirm(`Do you want to ${label}?\n\n${item.objectKey}`)) return;
+    setBusy(true); setError(''); setMessage('');
+    try {
+      if (item.kind === 'asset_cleanup' && item.assetId) await callApi('deleteMediaAsset', { assetId: item.assetId });
+      else await callApi('cleanupOrphanedMediaObject', { objectKey: item.objectKey });
+      await load(); await loadSlots(); await loadIncompleteUploads();
+      await scanOrphans(undefined, false, false);
+      setMessage(item.kind === 'asset_cleanup' ? 'Media asset storage cleanup completed.' : 'Aged orphan removed from R2.');
+    } catch (cause) {
+      await load(); await loadSlots();
+      setError(messageFor(cause));
+    } finally { setBusy(false); }
   }
   useEffect(() => { void load(); void loadSlots(); void loadIncompleteUploads(); }, [category]);
   useEffect(() => () => Object.values(previewUrls).forEach((url) => URL.revokeObjectURL(url)), [previewUrls]);
@@ -136,7 +177,7 @@ export function AdminMediaLibrary() {
     catch (cause) { setError(messageFor(cause)); }
   }
   async function remove(asset: Asset) {
-    if (asset.storageState !== 'delete_pending' && !window.confirm(`Delete “${asset.originalName}”? This hides the asset, removes website assignments, and deletes the R2 object.`)) return;
+    if (asset.storageState !== 'delete_pending' && !window.confirm(`Delete “${asset.originalName}” and its R2 object? Any active website slot assignments must be replaced or removed first.`)) return;
     try { await callApi('deleteMediaAsset', { assetId: asset.id }); setMessage('Media asset deleted and storage cleanup completed.'); await load(); await loadSlots(); }
     catch (cause) { await load(); await loadSlots(); setError(messageFor(cause)); }
   }
@@ -176,6 +217,9 @@ export function AdminMediaLibrary() {
     </Card>
 
     {incompleteUploads.some((upload) => upload.id !== pendingUpload?.assetId) && <Card className="stack"><div><h3>Recover incomplete uploads</h3><p className="muted small">These server-recorded uploads can be finalized with the metadata above or cleaned up after the signed PUT URL expires.</p></div>{incompleteUploads.filter((upload) => upload.id !== pendingUpload?.assetId).map((upload) => <div className="cluster cluster--between" key={upload.id}><span><strong>{upload.originalName}</strong><span className="muted small"> · {Math.ceil(upload.sizeBytes / 1024)} KB · {upload.status}{upload.status === 'pending' ? ` · PUT URL expires ${new Date(upload.signedExpiresAt).toLocaleTimeString()}` : ''}</span></span><div className="cluster"><Button size="small" variant="secondary" disabled={busy || upload.status !== 'pending' || !draft.altText.trim()} onClick={() => void recoverIntent(upload)}>Finalize</Button><Button size="small" variant="quiet" disabled={busy} onClick={() => void cleanupIntent(upload)}>Clean up</Button></div></div>)}</Card>}
+    {incompleteUploadsNextCursor && <Button size="small" variant="quiet" disabled={busy || loadingIncompleteUploads} onClick={() => void loadIncompleteUploads(incompleteUploadsNextCursor, true)}>{loadingIncompleteUploads ? 'Loading uploads…' : 'Load more incomplete uploads'}</Button>}
+
+    <Card className="stack"><div><h3>Storage reconciliation</h3><p className="muted small">Scan only managed <code>media/</code> keys. Objects younger than 24 hours, active assets, and incomplete upload intents are protected. Profile and logbook files are never listed.</p></div><div className="cluster"><Button size="small" variant="secondary" disabled={scanning || busy} onClick={() => void scanOrphans()}>{scanning ? 'Scanning R2…' : 'Scan for aged orphans'}</Button>{reconciliationToken && <Button size="small" variant="quiet" disabled={scanning || busy} onClick={() => void scanOrphans(reconciliationToken, true)}>Load next page</Button>}</div>{reconciliationObjects.length > 0 ? reconciliationObjects.map((item) => <div className="cluster cluster--between" key={item.objectKey}><span><strong>{item.kind === 'asset_cleanup' ? 'Asset cleanup pending' : 'Untracked object older than 24 hours'}</strong><span className="muted small"> · {Math.ceil(item.sizeBytes / 1024)} KB · {item.lastModified ? new Date(item.lastModified).toLocaleString() : 'unknown modification time'}<br /><code>{item.objectKey}</code></span></span><Button size="small" variant="danger" disabled={busy || scanning} onClick={() => void cleanupReconciliationObject(item)}>{item.kind === 'asset_cleanup' ? 'Retry asset cleanup' : 'Delete aged orphan'}</Button></div>) : <p className="muted small">No aged orphan objects found in the scanned page.</p>}</Card>
 
     <section className="stack" aria-labelledby="website-image-slots-title"><div><h3 id="website-image-slots-title">Public website image slots</h3><p className="muted small">Choose an existing library asset, preview it, then save a draft or publish the assignment. Publishing requires the image asset itself to be published. Changes are server-authorized and audited.</p></div>{slots.length ? <div className="grid grid--two">{slots.map((slot) => {
       const selectedId = slotSelections[slot.key] ?? slot.assignment?.assetId ?? '';

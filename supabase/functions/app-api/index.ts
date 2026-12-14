@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
-import { deleteObject, headObject, objectKey, readObjectBytes, signedDownloadUrl, signedUploadUrl, validateFileMetadata, type FileKind, type R2Config } from './r2.ts';
+import { deleteObject, headObject, isMissingR2ObjectError, listMediaR2Objects, objectKey, readObjectBytes, signedDownloadUrl, signedUploadUrl, validateFileMetadata, type FileKind, type R2Config } from './r2.ts';
 import { configuredMediaMaxBytes, inspectMediaImage, MediaValidationError, validateMediaImageMetadata } from './media-validation.ts';
+import { classifyMediaObject, cleanupUploadIntent, deleteMediaAssetLifecycle, isManagedMediaObjectKey, MEDIA_ORPHAN_GRACE_MS, MediaLifecycleStepError } from './media-lifecycle.ts';
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Dict = Record<string, unknown>;
@@ -204,6 +205,17 @@ async function verifyUploadedObject(config: R2Config, key: string, expected: { c
   catch { return fail(400, 'INVALID_FILE', 'The uploaded image bytes could not be verified. Upload a valid image again.'); }
   try { return inspectMediaImage(bytes, expected.contentType); }
   catch (error) { return fail(400, 'INVALID_FILE', error instanceof MediaValidationError ? error.message : 'The file contents are not a supported image.'); }
+}
+async function mediaAssetAssignmentSlots(db: SupabaseClient, assetId: string): Promise<string[]> {
+  const { data, error } = await db.from('website_image_assignments').select('slot_key').eq('media_asset_id', assetId).order('slot_key');
+  if (error) throw error;
+  return (data ?? []).map((row) => String((row as Dict).slot_key));
+}
+function failReferencedMediaAsset(slots: string[]): never {
+  const visible = slots.slice(0, 12);
+  const remaining = slots.length - visible.length;
+  const list = `${visible.join(', ')}${remaining > 0 ? `, and ${remaining} more` : ''}`;
+  return fail(409, 'ASSET_REFERENCED', `This image is still assigned to ${list}. Replace the image or remove each assignment before deleting it.`);
 }
 async function verifiedHostAccess(ctx: Context, targetStudentId: string, placementId?: string): Promise<void> {
   const actor = ctx.actor!;
@@ -2173,12 +2185,51 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
     }
     case 'listIncompleteMediaUploads': {
       mustAdmin();
+      const offset = offsetFrom(payload.cursor);
       const { data, error } = await service().from('media_upload_intents')
         .select('id,original_name,content_type,size_bytes,status,signed_expires_at,expires_at,created_at')
-        .eq('uploaded_by', actor!.id).in('status', ['pending', 'cleanup_pending', 'failed', 'expired'])
-        .order('created_at', { ascending: false }).limit(100);
+        .in('status', ['pending', 'cleanup_pending', 'failed', 'expired'])
+        .order('created_at', { ascending: false }).order('id', { ascending: true }).range(offset, offset + 99);
       if (error) throw error;
-      return { uploads: (data ?? []).map(camel) };
+      const uploads = data ?? [];
+      return { uploads: uploads.map(camel), nextCursor: uploads.length === 100 ? String(offset + 100) : null };
+    }
+    case 'listOrphanedMediaObjects': {
+      mustAdmin();
+      const token = text(payload.continuationToken, 'Storage continuation token', 4096, false) || undefined;
+      let page: Awaited<ReturnType<typeof listMediaR2Objects>>;
+      try { page = await listMediaR2Objects(r2Config(), token, 100); }
+      catch { return fail(503, 'MEDIA_RECONCILIATION_UNAVAILABLE', 'R2 media listing failed. Check the server-side bucket and list permissions, then retry reconciliation.'); }
+      const now = Date.now();
+      const oldCandidates = page.objects.filter((object) => isManagedMediaObjectKey(object.key)
+        && Boolean(object.lastModified)
+        && now - Date.parse(String(object.lastModified)) >= MEDIA_ORPHAN_GRACE_MS);
+      const keys = oldCandidates.map((object) => object.key);
+      const [assetResult, intentResult] = keys.length ? await Promise.all([
+        service().from('media_assets').select('id,object_key,storage_state').in('object_key', keys),
+        service().from('media_upload_intents').select('id,object_key,status').in('object_key', keys),
+      ]) : [{ data: [], error: null }, { data: [], error: null }];
+      if (assetResult.error || intentResult.error) return fail(503, 'MEDIA_RECONCILIATION_UNAVAILABLE', 'Database cross-check failed. No objects were changed; retry reconciliation.');
+      const assetsByKey = new Map((assetResult.data ?? []).map((row) => [String((row as Dict).object_key), row as Dict]));
+      const intentsByKey = new Map((intentResult.data ?? []).map((row) => [String((row as Dict).object_key), row as Dict]));
+      const objects = [] as Dict[];
+      let protectedCount = 0;
+      let recentCount = 0;
+      for (const object of page.objects) {
+        const asset = assetsByKey.get(object.key);
+        const intent = intentsByKey.get(object.key);
+        const classification = classifyMediaObject(object, { assetState: asset?.storage_state as string | undefined, intentStatus: intent?.status as string | undefined }, now);
+        if (classification === 'deleted_asset' || classification === 'delete_pending_asset') {
+          objects.push({ objectKey: object.key, sizeBytes: object.size, lastModified: object.lastModified, kind: 'asset_cleanup', assetId: asset?.id });
+        } else if (classification === 'orphan') {
+          objects.push({ objectKey: object.key, sizeBytes: object.size, lastModified: object.lastModified, kind: 'orphan_object' });
+        } else if (classification !== 'unmanaged' && classification !== 'recent') {
+          protectedCount += 1;
+        } else if (classification === 'recent') {
+          recentCount += 1;
+        }
+      }
+      return { objects, scanned: page.objects.length, protectedCount, recentCount, nextContinuationToken: page.nextContinuationToken };
     }
     case 'createMediaUpload': {
       mustAdmin();
@@ -2204,14 +2255,15 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
         const uploadUrl = await signedUploadUrl(config, key, file.contentType, MEDIA_UPLOAD_URL_TTL_SECONDS);
         return { assetId, uploadUrl, path: key, contentType: file.contentType, size: file.size, expiresIn: MEDIA_UPLOAD_URL_TTL_SECONDS };
       } catch (error) {
-        await service().from('media_upload_intents').update({ status: 'failed' }).eq('id', assetId).eq('status', 'pending');
+        const { error: stateError } = await service().from('media_upload_intents').update({ status: 'failed', signed_expires_at: new Date().toISOString() }).eq('id', assetId).eq('status', 'pending');
+        if (stateError) throw stateError;
         throw error;
       }
     }
     case 'completeMediaUpload': {
       mustAdmin();
       const assetId = uuid(payload.assetId, 'Media asset ID');
-      const intentResult = await service().from('media_upload_intents').select('id,object_key,uploaded_by,original_name,content_type,size_bytes,replace_asset_id,status,expires_at').eq('id', assetId).eq('uploaded_by', actor!.id).maybeSingle();
+      const intentResult = await service().from('media_upload_intents').select('id,object_key,uploaded_by,original_name,content_type,size_bytes,replace_asset_id,status,expires_at').eq('id', assetId).maybeSingle();
       if (intentResult.error) throw intentResult.error;
       if (!intentResult.data) fail(404, 'UPLOAD_INTENT_NOT_FOUND', 'This upload could not be found. Start the upload again.');
       const intent = intentResult.data as Dict;
@@ -2228,8 +2280,8 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
         || (payload.size !== undefined && Number(payload.size) !== Number(intent.size_bytes))) {
         fail(400, 'INVALID_FILE', 'The file metadata does not match the authorized upload. Start again with the original file.');
       }
-      const key = assertR2Key(intent.object_key, `media/${actor!.id}/${assetId}`, file.extension);
-      if (payload.path !== undefined && assertR2Key(payload.path, `media/${actor!.id}/${assetId}`, file.extension) !== key) fail(400, 'INVALID_INPUT', 'The object key does not match the authorized upload.');
+      const key = assertR2Key(intent.object_key, `media/${String(intent.uploaded_by)}/${assetId}`, file.extension);
+      if (payload.path !== undefined && assertR2Key(payload.path, `media/${String(intent.uploaded_by)}/${assetId}`, file.extension) !== key) fail(400, 'INVALID_INPUT', 'The object key does not match the authorized upload.');
       let dimensions: { widthPx: number | null; heightPx: number | null };
       try { dimensions = await verifyUploadedObject(r2Config(), key, file, true); }
       catch (error) {
@@ -2257,20 +2309,86 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
     case 'cleanupMediaUpload': {
       mustAdmin();
       const uploadId = uuid(payload.assetId, 'Media upload ID');
-      const { data, error } = await service().from('media_upload_intents').select('object_key,status,signed_expires_at').eq('id', uploadId).eq('uploaded_by', actor!.id).maybeSingle();
+      const { data, error } = await service().from('media_upload_intents')
+        .select('object_key,status,signed_expires_at,uploaded_by,original_name,content_type,size_bytes')
+        .eq('id', uploadId).maybeSingle();
       if (error) throw error;
       if (!data) fail(404, 'UPLOAD_INTENT_NOT_FOUND', 'This upload could not be found.');
       const intent = data as Dict;
       if (intent.status === 'completed') fail(409, 'UPLOAD_ALREADY_COMPLETED', 'This upload is already finalized and was not removed.');
       if (!['pending', 'cleanup_pending', 'failed', 'expired'].includes(String(intent.status))) fail(409, 'UPLOAD_NOT_CLEANABLE', 'This upload cannot be cleaned up.');
       if (Date.parse(String(intent.signed_expires_at)) > Date.now()) fail(409, 'UPLOAD_URL_STILL_ACTIVE', 'The temporary upload URL is still active. Wait briefly, then retry cleanup.');
-      const state = await service().from('media_upload_intents').update({ status: 'cleanup_pending' }).eq('id', uploadId).neq('status', 'completed');
-      if (state.error) throw state.error;
-      try { await deleteObject(r2Config(), String(intent.object_key)); }
-      catch { fail(503, 'STORAGE_CLEANUP_PENDING', 'The incomplete upload is marked for cleanup, but storage is temporarily unavailable. Retry cleanup.'); }
-      const cleaned = await service().from('media_upload_intents').update({ status: 'failed' }).eq('id', uploadId).eq('status', 'cleanup_pending');
-      if (cleaned.error) throw cleaned.error;
+      const file = fileValidation('mediaImage', intent.original_name, intent.content_type, Number(intent.size_bytes));
+      const key = assertR2Key(intent.object_key, `media/${String(intent.uploaded_by)}/${uploadId}`, file.extension);
+      if (!isManagedMediaObjectKey(key)) fail(500, 'INVALID_STORED_KEY', 'The upload record has an invalid Media Library object key.');
+      const config = r2Config();
+      try {
+        await cleanupUploadIntent(uploadId, key, {
+          markCleanupPending: async (id) => {
+            const { data: marked, error: markError } = await service().from('media_upload_intents')
+              .update({ status: 'cleanup_pending' }).eq('id', id).in('status', ['pending', 'cleanup_pending', 'failed', 'expired'])
+              .lte('signed_expires_at', new Date().toISOString()).select('id').maybeSingle();
+            if (markError) throw markError;
+            if (!marked) {
+              const { data: latest, error: latestError } = await service().from('media_upload_intents').select('status,signed_expires_at').eq('id', id).maybeSingle();
+              if (latestError) throw latestError;
+              if (!latest) throw new ApiError(404, 'UPLOAD_INTENT_NOT_FOUND', 'This upload has already been cleaned up.');
+              if (latest.status === 'completed') fail(409, 'UPLOAD_ALREADY_COMPLETED', 'This upload is already finalized and was not removed.');
+              if (Date.parse(String(latest.signed_expires_at)) > Date.now()) fail(409, 'UPLOAD_URL_STILL_ACTIVE', 'The temporary upload URL is still active. Wait briefly, then retry cleanup.');
+              fail(409, 'UPLOAD_CLEANUP_IN_PROGRESS', 'Another cleanup request changed this upload. Refresh the library and retry if it is still listed.');
+            }
+          },
+          deleteObject: (objectKey) => deleteObject(config, objectKey),
+          removeIntent: async (id) => {
+            const { error: removeError } = await service().from('media_upload_intents').delete().eq('id', id).eq('status', 'cleanup_pending');
+            if (removeError) throw removeError;
+          },
+        });
+      } catch (cause) {
+        if (cause instanceof ApiError) throw cause;
+        if (cause instanceof MediaLifecycleStepError && cause.phase === 'storage') fail(503, 'STORAGE_CLEANUP_PENDING', 'R2 cleanup failed. The upload intent remains recoverable; retry cleanup after checking server-side R2 access.');
+        if (cause instanceof MediaLifecycleStepError) fail(503, 'DATABASE_CLEANUP_PENDING', 'The R2 object was removed, but its upload intent could not be cleared. Retry cleanup to finish safely.');
+        throw cause;
+      }
       return { id: uploadId, cleaned: true };
+    }
+    case 'cleanupOrphanedMediaObject': {
+      mustAdmin();
+      const key = text(payload.objectKey, 'Object key', 500);
+      if (!isManagedMediaObjectKey(key)) fail(400, 'INVALID_INPUT', 'Only managed Media Library objects can be reconciled.');
+      const config = r2Config();
+      const [assetResult, intentResult] = await Promise.all([
+        service().from('media_assets').select('id,storage_state').eq('object_key', key).maybeSingle(),
+        service().from('media_upload_intents').select('id,status').eq('object_key', key).maybeSingle(),
+      ]);
+      if (assetResult.error) throw assetResult.error;
+      if (intentResult.error) throw intentResult.error;
+      if (assetResult.data) fail(409, 'MEDIA_ASSET_TRACKED', 'This object still belongs to a Media Library asset. Use the asset’s delete or retry-cleanup control.');
+      const intent = intentResult.data as Dict | null;
+      if (intent && intent.status !== 'completed') fail(409, 'UPLOAD_INTENT_TRACKED', 'This object belongs to an incomplete upload. Finalize it or use the upload cleanup control.');
+      let exists = false;
+      try {
+        const metadata = await headObject(config, key);
+        exists = true;
+        const modifiedAt = metadata.LastModified instanceof Date ? metadata.LastModified.getTime() : Number.NaN;
+        if (!Number.isFinite(modifiedAt) || Date.now() - modifiedAt < MEDIA_ORPHAN_GRACE_MS) {
+          fail(409, 'MEDIA_ORPHAN_TOO_RECENT', 'This object is newer than the 24-hour cleanup grace period. Reconcile it again later.');
+        }
+      } catch (cause) {
+        if (cause instanceof ApiError) throw cause;
+        if (!isMissingR2ObjectError(cause)) fail(503, 'MEDIA_ORPHAN_CHECK_FAILED', 'R2 could not verify this object. No cleanup was recorded; check server-side R2 access and retry.');
+      }
+      if (exists) {
+        try { await deleteObject(config, key); }
+        catch { fail(503, 'MEDIA_ORPHAN_DELETE_FAILED', 'R2 could not remove this aged orphan. Retry after checking server-side R2 delete access.'); }
+      }
+      if (intent) {
+        const { error: intentError } = await service().from('media_upload_intents').delete().eq('id', intent.id).eq('status', 'completed');
+        if (intentError) fail(503, 'MEDIA_ORPHAN_METADATA_PENDING', 'The object is gone, but its completed upload record remains. Retry reconciliation to clear it.');
+      }
+      const objectId = key.slice(key.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '');
+      await audit(ctx, 'media_orphan_reconciled', 'media_r2_object', objectId, null, { objectKey: key, objectExisted: exists });
+      return { objectKey: key, cleaned: true, objectExisted: exists };
     }
     case 'updateMediaAsset': {
       mustAdmin();
@@ -2314,15 +2432,51 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
     case 'deleteMediaAsset': {
       mustAdmin();
       const assetId = uuid(payload.assetId, 'Media asset ID');
-      const { data, error } = await service().from('media_assets').select('object_key,storage_state').eq('id', assetId).maybeSingle();
-      if (error) throw error; if (!data || (data as Dict).storage_state === 'deleted') fail(404, 'NOT_FOUND', 'The media asset is no longer available.');
-      const marked = await service().rpc('mark_media_asset_delete_pending', { p_asset_id: assetId });
-      if (marked.error) throw marked.error;
-      if (marked.data !== true) fail(404, 'NOT_FOUND', 'The media asset is no longer available.');
-      try { await deleteObject(r2Config(), String((data as Dict).object_key)); }
-      catch { fail(503, 'STORAGE_CLEANUP_PENDING', 'The asset has been hidden and its website assignments removed, but storage cleanup is pending. Retry deletion to finish safely.'); }
-      const finished = await service().from('media_assets').update({ storage_state: 'deleted', updated_at: new Date().toISOString() }).eq('id', assetId).eq('storage_state', 'delete_pending');
-      if (finished.error) throw finished.error;
+      const { data, error } = await service().from('media_assets')
+        .select('object_key,storage_state,uploaded_by,original_name,content_type,size_bytes').eq('id', assetId).maybeSingle();
+      if (error) throw error;
+      if (!data) fail(404, 'NOT_FOUND', 'The media asset is no longer available.');
+      const asset = data as Dict;
+      const file = fileValidation('mediaImage', asset.original_name, asset.content_type, Number(asset.size_bytes));
+      const key = assertR2Key(asset.object_key, `media/${String(asset.uploaded_by)}/${assetId}`, file.extension);
+      if (!isManagedMediaObjectKey(key)) fail(500, 'INVALID_STORED_KEY', 'The media record has an invalid Media Library object key.');
+      const slots = await mediaAssetAssignmentSlots(service(), assetId);
+      if (slots.length) failReferencedMediaAsset(slots);
+      const config = r2Config();
+      let deleted: boolean;
+      try {
+        deleted = await deleteMediaAssetLifecycle(assetId, key, {
+          markDeletePending: async (id) => {
+            const result = await service().rpc('mark_media_asset_delete_pending', { p_asset_id: id });
+            if (result.error) {
+              if ((result.error as { code?: string }).code === 'P0001') {
+                const racedSlots = await mediaAssetAssignmentSlots(service(), id);
+                if (racedSlots.length) failReferencedMediaAsset(racedSlots);
+              }
+              throw result.error;
+            }
+            return result.data === true;
+          },
+          deleteObject: (objectKey) => deleteObject(config, objectKey),
+          removeAsset: async (id) => {
+            const result = await service().rpc('purge_media_asset_after_storage_cleanup', { p_asset_id: id });
+            if (result.error) {
+              if ((result.error as { code?: string }).code === 'P0001') {
+                const racedSlots = await mediaAssetAssignmentSlots(service(), id);
+                if (racedSlots.length) failReferencedMediaAsset(racedSlots);
+              }
+              throw result.error;
+            }
+            return result.data === true;
+          },
+        });
+      } catch (cause) {
+        if (cause instanceof ApiError) throw cause;
+        if (cause instanceof MediaLifecycleStepError && cause.phase === 'storage') fail(503, 'STORAGE_CLEANUP_PENDING', 'The asset is hidden from delivery, but R2 cleanup failed. Its database record remains recoverable; retry deletion after checking server-side R2 access.');
+        if (cause instanceof MediaLifecycleStepError) fail(503, 'DATABASE_CLEANUP_PENDING', 'The R2 object was removed, but its database record could not be purged. Retry deletion to finish safely.');
+        throw cause;
+      }
+      if (!deleted) fail(404, 'NOT_FOUND', 'The media asset is no longer available.');
       await audit(ctx, 'media_asset_deleted', 'media_asset', assetId, null, null);
       return { id: assetId };
     }

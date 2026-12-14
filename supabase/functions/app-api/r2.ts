@@ -2,6 +2,7 @@ import {
   GetObjectCommand,
   HeadObjectCommand,
   DeleteObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
   type HeadObjectCommandOutput,
@@ -134,11 +135,43 @@ export async function signedDownloadUrl(config: R2Config, key: string, contentTy
   return getSignedUrl(client(config), new GetObjectCommand({ Bucket: config.bucketName, Key: key, ResponseContentType: contentType }), { expiresIn });
 }
 
-export async function headObject(config: R2Config, key: string): Promise<Pick<HeadObjectCommandOutput, 'ContentLength' | 'ContentType'>> {
+export async function headObject(config: R2Config, key: string): Promise<Pick<HeadObjectCommandOutput, 'ContentLength' | 'ContentType' | 'LastModified'>> {
   const result = await client(config).send(new HeadObjectCommand({ Bucket: config.bucketName, Key: key }));
-  return { ContentLength: result.ContentLength, ContentType: result.ContentType };
+  return { ContentLength: result.ContentLength, ContentType: result.ContentType, LastModified: result.LastModified };
+}
+
+export async function listMediaR2Objects(
+  config: R2Config,
+  continuationToken?: string,
+  maxKeys = 100,
+): Promise<{ objects: { key: string; size: number; lastModified: string | null }[]; nextContinuationToken: string | null }> {
+  if (!Number.isInteger(maxKeys) || maxKeys < 1 || maxKeys > 1000) throw new Error('The object listing page size is invalid.');
+  const result = await client(config).send(new ListObjectsV2Command({
+    Bucket: config.bucketName,
+    Prefix: 'media/',
+    MaxKeys: maxKeys,
+    ...(continuationToken ? { ContinuationToken: continuationToken } : {}),
+  }));
+  const objects = (result.Contents ?? []).flatMap((item) => item.Key ? [{
+    key: item.Key,
+    size: Number(item.Size ?? 0),
+    lastModified: item.LastModified instanceof Date ? item.LastModified.toISOString() : null,
+  }] : []);
+  return { objects, nextContinuationToken: result.NextContinuationToken ?? null };
 }
 
 export async function deleteObject(config: R2Config, key: string): Promise<void> {
-  await client(config).send(new DeleteObjectCommand({ Bucket: config.bucketName, Key: key }));
+  try {
+    await client(config).send(new DeleteObjectCommand({ Bucket: config.bucketName, Key: key }));
+  } catch (error) {
+    if (isMissingR2ObjectError(error)) return;
+    throw error;
+  }
+}
+
+export function isMissingR2ObjectError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const value = error as { name?: unknown; Code?: unknown; code?: unknown; $metadata?: { httpStatusCode?: unknown } };
+  const code = String(value.Code ?? value.code ?? value.name ?? '');
+  return Number(value.$metadata?.httpStatusCode) === 404 || ['NoSuchKey', 'NotFound', 'NoSuchObject', '404'].includes(code);
 }
