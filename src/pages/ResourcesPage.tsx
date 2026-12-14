@@ -7,6 +7,7 @@ import { usePublishedRecords } from '../lib/usePublishedRecords';
 import { SitePageBody } from '../components/SitePageBody';
 import { useSitePage } from '../lib/siteContent';
 import { usePublishedInstitutions, usePublishedSiteSettings } from '../lib/usePublishedSiteSettings';
+import { usePublicImageAssignments, WebsiteImage } from '../components/WebsiteImage';
 
 type ContactForm = { name: string; email: string; topic: string; message: string };
 type PartnershipForm = { institution: string; town: string; contactName: string; email: string; interest: string };
@@ -24,6 +25,7 @@ export function ResourcesPage() {
   const { records: publishedTemplates, loading: templatesLoading, error: templatesError, isPrototype: templatePrototype, reload: reloadTemplates } = usePublishedRecords<Template>('templates', prototypeTemplates);
   const { settings } = usePublishedSiteSettings();
   const { records: institutions, loading: institutionsLoading, isPrototype: institutionsPrototype } = usePublishedInstitutions();
+  const imageAssignments = usePublicImageAssignments([...publishedTemplates.map((template) => `template:${template.id}`), ...institutions.map((institution) => `institution:${institution.id}`)]);
   const [contact, setContact] = useState<ContactForm>(emptyContact);
   const [partnership, setPartnership] = useState<PartnershipForm>(emptyPartnership);
   const [submitting, setSubmitting] = useState(false);
@@ -67,10 +69,10 @@ export function ResourcesPage() {
     </section>
     <section className="section" aria-labelledby="templates-heading"><div className="section-heading"><div><p className="eyebrow">{settings.resources.templatesEyebrow}</p><h2 id="templates-heading">{settings.resources.templatesTitle}</h2><p className="muted small">{settings.resources.templatesDescription}</p></div></div>
       {templatesLoading && <p role="status" className="form-hint">Loading published templates…</p>}{templatesError && <p className="form-alert" role="alert">Templates could not be loaded: {templatesError} <Button variant="quiet" size="small" onClick={reloadTemplates}>Try again</Button></p>}
-      {publishedTemplates.length ? <div className="grid grid--three">{publishedTemplates.map((template) => <Card key={template.id}><details className="detail-block"><summary>{template.title}</summary><pre>{template.body}</pre></details></Card>)}</div> : !templatesLoading && !templatesError ? <Card><EmptyState title="No templates published yet">Check back later for student resources.</EmptyState></Card> : null}
+      {publishedTemplates.length ? <div className="grid grid--three">{publishedTemplates.map((template) => <Card key={template.id}><WebsiteImage assignment={imageAssignments[`template:${template.id}`]} className="public-content-image" fallbackLabel={`Learning resource: ${template.title}`} /><details className="detail-block"><summary>{template.title}</summary><pre>{template.body}</pre></details></Card>)}</div> : !templatesLoading && !templatesError ? <Card><EmptyState title="No templates published yet">Check back later for student resources.</EmptyState></Card> : null}
     </section>
     <section className="section" aria-labelledby="partners-heading"><div className="section-heading"><div><p className="eyebrow">{settings.resources.directoryEyebrow}</p><h2 id="partners-heading">{settings.resources.directoryTitle}</h2><p className="muted small">{settings.resources.directoryDescription}</p></div><Tag tone={institutionsPrototype ? 'warning' : 'success'}>{institutionsPrototype ? 'Examples' : settings.resources.directoryBadge}</Tag></div>
-      {institutionsLoading && <p className="form-hint">Loading verified institutions…</p>}{institutionsPrototype ? <div className="grid grid--three">{partnerInstitutions.map((institution) => <Card key={institution.name} className="stack stack--tight"><h3>{institution.name}</h3><p className="muted small">{institution.town}</p><Tag>{institution.region}</Tag></Card>)}</div> : <div className="grid grid--three">{institutions.map((institution) => <Card key={institution.id} className="stack stack--tight"><h3>{institution.name}</h3><p className="muted small">{institution.town}</p><Tag>{institution.region}</Tag>{institution.website && <a href={institution.website} target="_blank" rel="noreferrer">Visit website</a>}</Card>)}</div>}
+      {institutionsLoading && <p className="form-hint">Loading verified institutions…</p>}{institutionsPrototype ? <div className="grid grid--three">{partnerInstitutions.map((institution) => <Card key={institution.name} className="stack stack--tight"><h3>{institution.name}</h3><p className="muted small">{institution.town}</p><Tag>{institution.region}</Tag></Card>)}</div> : <div className="grid grid--three">{institutions.map((institution) => <Card key={institution.id} className="stack stack--tight"><WebsiteImage assignment={imageAssignments[`institution:${institution.id}`]} className="public-content-image" fallbackLabel={`Verified institution: ${institution.name}`} /><h3>{institution.name}</h3><p className="muted small">{institution.town}</p><Tag>{institution.region}</Tag>{institution.website && <a href={institution.website} target="_blank" rel="noreferrer">Visit website</a>}</Card>)}</div>}
     </section>
     <section className="section" id="connect-heading" aria-labelledby="connect-title"><div className="section-heading"><div><p className="eyebrow">{contactPage.eyebrow}</p><h2 id="connect-title">{contactPage.title}</h2><p className="muted small">{contactPage.description} Only authorized programme administrators can see your submitted message.</p></div></div>
       {contactPage.body && <Card><SitePageBody content={contactPage.body} /></Card>}

@@ -51,6 +51,12 @@ const ADMIN_COLLECTIONS: Record<string, { table: string; search?: string[]; stat
 };
 const SITE_KEYS = new Set(['home', 'about', 'contact', 'terms', 'privacy', 'cv', 'report']);
 const SITE_FIELDS = new Set(['eyebrow', 'title', 'description', 'body', 'announcement', 'checklist', 'chapters', 'chapterGuidance', 'status']);
+const PUBLIC_IMAGE_SLOTS = [
+  { key: 'home.hero', label: 'Homepage hero banner', description: 'Large opening visual beside the homepage headline.', dimensions: '1600 × 1000 px', aspectRatio: '8:5' },
+  { key: 'home.student-opportunities', label: 'Student opportunities section', description: 'Image shown with the student opportunities doorway.', dimensions: '1200 × 900 px', aspectRatio: '4:3' },
+  { key: 'home.institution-partnerships', label: 'Institution partnerships section', description: 'Wide visual for verified institution partnerships.', dimensions: '1600 × 700 px', aspectRatio: '16:7' },
+  { key: 'home.employer-partnerships', label: 'Employer partnerships section', description: 'Image shown with the host-organisation partnership doorway.', dimensions: '1200 × 900 px', aspectRatio: '4:3' },
+];
 const LISTING_CHANGE_FIELDS: Record<string, string> = {
   title: 'title', role: 'role', discipline: 'discipline', town: 'town', district: 'district', region: 'region',
   slotsTotal: 'slots_total', slotsAvailable: 'slots_available', slots: 'slots_available', support: 'support', stipend: 'stipend',
@@ -108,6 +114,13 @@ const enumValue = (value: unknown, name: string, values: string[]): string => {
   if (!values.includes(result)) fail(400, 'INVALID_INPUT', `${name} is not supported.`);
   return result;
 };
+function publicImageSlotKey(value: unknown): string {
+  const key = text(value, 'Image slot', 120);
+  if (PUBLIC_IMAGE_SLOTS.some((slot) => slot.key === key)) return key;
+  const match = /^(placement|institution|organization|template):([0-9a-f-]{36})$/i.exec(key);
+  if (!match) fail(400, 'INVALID_INPUT', 'The public image slot is not supported.');
+  return `${match[1].toLowerCase()}:${uuid(match[2], 'Public content ID').toLowerCase()}`;
+}
 const email = (value: unknown, name = 'Email'): string => {
   const result = text(value, name, 320).toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(result)) fail(400, 'INVALID_INPUT', `${name} is invalid.`);
@@ -546,6 +559,47 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const { data, error } = await client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY')).from('site_settings').select('data').eq('status', 'published').limit(1).maybeSingle();
       if (error) throw error;
       return { settings: data?.data ?? null };
+    }
+    case 'getPublicSiteImages': {
+      if (!Array.isArray(payload.keys) || payload.keys.length > 500) fail(400, 'INVALID_INPUT', 'Provide up to 500 image slot keys.');
+      const keys = [...new Set(payload.keys.map(publicImageSlotKey))];
+      if (!keys.length) return { images: {} };
+      const { data: assignments, error } = await service().from('website_image_assignments').select('slot_key,media_asset_id,alt_text').in('slot_key', keys).eq('status', 'published');
+      if (error) throw error;
+      const rows = (assignments ?? []) as Dict[];
+      const assetIds = [...new Set(rows.map((row) => String(row.media_asset_id)))];
+      if (!assetIds.length) return { images: {} };
+      const { data: assets, error: assetError } = await service().from('media_assets').select('id,object_key,content_type,category').in('id', assetIds).eq('status', 'published').eq('is_public', true).is('deleted_at', null);
+      if (assetError) throw assetError;
+      const assetMap = new Map((assets ?? []).map((asset) => [String((asset as Dict).id), asset as Dict]));
+      const dynamicIds: Record<string, string[]> = { placement: [], institution: [], organization: [], template: [] };
+      for (const row of rows) {
+        const key = String(row.slot_key);
+        const match = /^(placement|institution|organization|template):(.+)$/i.exec(key);
+        if (match) dynamicIds[match[1].toLowerCase()].push(match[2]);
+      }
+      const activeTargets = new Set<string>();
+      const targetQueries = [
+        ['placement', 'internship_listings', 'published'], ['institution', 'institutions', 'verified'],
+        ['organization', 'organizations', 'verified'], ['template', 'templates', 'published'],
+      ] as const;
+      for (const [kind, table, status] of targetQueries) {
+        const ids = [...new Set(dynamicIds[kind])];
+        if (!ids.length) continue;
+        const { data, error: targetError } = await service().from(table).select('id').in('id', ids).eq('status', status);
+        if (targetError) throw targetError;
+        for (const target of data ?? []) activeTargets.add(`${kind}:${String((target as Dict).id).toLowerCase()}`);
+      }
+      const images: Dict = {};
+      for (const row of rows) {
+        const key = String(row.slot_key);
+        const match = /^(placement|institution|organization|template):(.+)$/i.exec(key);
+        if (match && !activeTargets.has(`${match[1].toLowerCase()}:${match[2].toLowerCase()}`)) continue;
+        const asset = assetMap.get(String(row.media_asset_id));
+        if (!asset || ['profile', 'evidence'].includes(String(asset.category))) continue;
+        images[key] = { src: await signedDownloadUrl(r2Config(), String(asset.object_key), String(asset.content_type), 3600), altText: String(row.alt_text), contentType: String(asset.content_type) };
+      }
+      return { images };
     }
     case 'getPublicInstitutions': {
       const pub = client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY'));
@@ -2137,8 +2191,17 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       if (payload.category !== undefined) changes.category = enumValue(payload.category, 'Category', ['hero', 'banner', 'logo', 'cover', 'gallery', 'thumbnail', 'profile', 'evidence', 'content', 'other']);
       if (payload.status !== undefined) { const status = enumValue(payload.status, 'Publication status', ['draft', 'published', 'archived']); changes.status = status; changes.is_public = status === 'published'; changes.published_at = status === 'published' ? new Date().toISOString() : null; }
       if (!Object.keys(changes).length) fail(400, 'INVALID_INPUT', 'Provide at least one media field to update.');
+      if (['profile', 'evidence'].includes(String(changes.category ?? '')) ) {
+        const { data: existingAssignment, error: assignmentError } = await service().from('website_image_assignments').select('slot_key').eq('media_asset_id', assetId).limit(1).maybeSingle();
+        if (assignmentError) throw assignmentError;
+        if (existingAssignment) fail(409, 'INVALID_STATE', 'An asset assigned to a public website slot cannot be changed to a private profile or evidence category.');
+      }
       const { data, error } = await service().from('media_assets').update({ ...changes, updated_at: new Date().toISOString() }).eq('id', assetId).is('deleted_at', null).select('id,original_name,content_type,size_bytes,category,folder,caption,alt_text,status,created_at').maybeSingle();
       if (error) throw error; if (!data) fail(404, 'NOT_FOUND', 'The media asset is no longer available.');
+      if (changes.status && changes.status !== 'published') {
+        const { error: assignmentError } = await service().from('website_image_assignments').update({ status: 'draft', published_at: null, updated_by: actor!.id, updated_at: new Date().toISOString() }).eq('media_asset_id', assetId).eq('status', 'published');
+        if (assignmentError) throw assignmentError;
+      }
       await audit(ctx, 'media_asset_updated', 'media_asset', assetId, null, { fields: Object.keys(changes) });
       return { asset: camel(data) };
     }
@@ -2155,10 +2218,78 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const assetId = uuid(payload.assetId, 'Media asset ID');
       const { data, error } = await service().from('media_assets').select('object_key').eq('id', assetId).is('deleted_at', null).maybeSingle();
       if (error) throw error; if (!data) fail(404, 'NOT_FOUND', 'The media asset is no longer available.');
+      const { error: assignmentError } = await service().from('website_image_assignments').delete().eq('media_asset_id', assetId);
+      if (assignmentError) throw assignmentError;
       await service().from('media_assets').update({ deleted_at: new Date().toISOString(), status: 'archived', is_public: false, updated_at: new Date().toISOString() }).eq('id', assetId);
       await deleteObject(r2Config(), String((data as Dict).object_key));
       await audit(ctx, 'media_asset_deleted', 'media_asset', assetId, null, null);
       return { id: assetId };
+    }
+    case 'getAdminWebsiteImageSlots': {
+      mustAdmin();
+      const [placements, institutions, organizations, templates, assignments] = await Promise.all([
+        service().from('internship_listings').select('id,title,role').eq('status', 'published').order('title').limit(300),
+        service().from('institutions').select('id,name').eq('status', 'verified').order('name').limit(300),
+        service().from('organizations').select('id,name').eq('status', 'verified').order('name').limit(300),
+        service().from('templates').select('id,title').eq('status', 'published').order('title').limit(300),
+        service().from('website_image_assignments').select('slot_key,media_asset_id,alt_text,status,published_at,updated_at').order('slot_key').limit(1200),
+      ]);
+      for (const result of [placements, institutions, organizations, templates, assignments]) if (result.error) throw result.error;
+      const targets = [
+        ...(placements.data ?? []).map((row) => ({ key: `placement:${String((row as Dict).id).toLowerCase()}`, label: `Placement card: ${String((row as Dict).title || (row as Dict).role || 'Placement')}`, description: 'Public placement card image.', dimensions: '1200 × 900 px', aspectRatio: '4:3' })),
+        ...(institutions.data ?? []).map((row) => ({ key: `institution:${String((row as Dict).id).toLowerCase()}`, label: `Institution profile: ${String((row as Dict).name)}`, description: 'Verified institution directory and homepage card image.', dimensions: '1200 × 900 px', aspectRatio: '4:3' })),
+        ...(organizations.data ?? []).map((row) => ({ key: `organization:${String((row as Dict).id).toLowerCase()}`, label: `Host organisation profile: ${String((row as Dict).name)}`, description: 'Verified host organisation imagery used with its public placement cards.', dimensions: '1200 × 900 px', aspectRatio: '4:3' })),
+        ...(templates.data ?? []).map((row) => ({ key: `template:${String((row as Dict).id).toLowerCase()}`, label: `Learning template: ${String((row as Dict).title)}`, description: 'Published learning-template card image.', dimensions: '1200 × 900 px', aspectRatio: '4:3' })),
+      ];
+      const allSlots = [...PUBLIC_IMAGE_SLOTS, ...targets];
+      const rows = (assignments.data ?? []) as Dict[];
+      const assetIds = [...new Set(rows.map((row) => String(row.media_asset_id)))];
+      const { data: assets, error: assetError } = assetIds.length
+        ? await service().from('media_assets').select('id,original_name,content_type,size_bytes,category,folder,caption,alt_text,status,created_at').in('id', assetIds).is('deleted_at', null)
+        : { data: [], error: null };
+      if (assetError) throw assetError;
+      const assetMap = new Map((assets ?? []).map((asset) => [String((asset as Dict).id), camel(asset) as Dict]));
+      const assignmentMap = new Map(rows.map((row) => [String(row.slot_key), row]));
+      return { slots: allSlots.map((slot) => {
+        const row = assignmentMap.get(slot.key);
+        const asset = row ? assetMap.get(String(row.media_asset_id)) : undefined;
+        return { ...slot, supportedImageTypes: 'JPEG, PNG, WebP, GIF, AVIF', publicationStatus: row ? row.status : 'unassigned', assignment: row ? { assetId: row.media_asset_id, altText: row.alt_text, status: row.status, publishedAt: row.published_at, updatedAt: row.updated_at, asset: asset ?? null } : null };
+      }) };
+    }
+    case 'saveWebsiteImageAssignment': {
+      mustAdmin();
+      const slotKey = publicImageSlotKey(payload.slotKey);
+      const assetId = uuid(payload.assetId, 'Media asset ID');
+      const status = enumValue(payload.status ?? 'draft', 'Publication status', ['draft', 'published']);
+      const { data: asset, error: assetError } = await service().from('media_assets').select('id,status,is_public,alt_text,category').eq('id', assetId).is('deleted_at', null).maybeSingle();
+      if (assetError) throw assetError;
+      if (!asset) fail(404, 'NOT_FOUND', 'The selected media asset is no longer available.');
+      if (['profile', 'evidence'].includes(String((asset as Dict).category))) fail(400, 'INVALID_INPUT', 'Private profile images and logbook evidence cannot be assigned to public website slots.');
+      if (status === 'published' && ((asset as Dict).status !== 'published' || (asset as Dict).is_public !== true)) fail(409, 'INVALID_STATE', 'Publish the selected media asset in the Media Library before publishing this assignment.');
+      const dynamic = /^(placement|institution|organization|template):(.+)$/i.exec(slotKey);
+      if (dynamic) {
+        const [kind, id] = [dynamic[1].toLowerCase(), dynamic[2]];
+        const [table, state] = kind === 'placement' ? ['internship_listings', 'published'] : kind === 'institution' ? ['institutions', 'verified'] : kind === 'organization' ? ['organizations', 'verified'] : ['templates', 'published'];
+        const { data: target, error: targetError } = await service().from(table).select('id').eq('id', id).eq('status', state).maybeSingle();
+        if (targetError) throw targetError;
+        if (!target) fail(404, 'NOT_FOUND', 'The selected public content is no longer available.');
+      }
+      const altText = text(payload.altText ?? (asset as Dict).alt_text, 'Alternative text', 500);
+      const now = new Date().toISOString();
+      const row = { slot_key: slotKey, media_asset_id: assetId, alt_text: altText, status, updated_by: actor!.id, updated_at: now, published_at: status === 'published' ? now : null };
+      const { data, error } = await service().from('website_image_assignments').upsert(row, { onConflict: 'slot_key' }).select('slot_key,media_asset_id,alt_text,status,published_at,updated_at').single();
+      if (error) throw error;
+      await audit(ctx, 'website_image_assignment_saved', 'website_image_slot', slotKey, null, { assetId, status });
+      return { assignment: camel(data) };
+    }
+    case 'removeWebsiteImageAssignment': {
+      mustAdmin();
+      const slotKey = publicImageSlotKey(payload.slotKey);
+      const { data, error } = await service().from('website_image_assignments').delete().eq('slot_key', slotKey).select('slot_key,media_asset_id').maybeSingle();
+      if (error) throw error;
+      if (!data) fail(404, 'NOT_FOUND', 'There is no image assignment in this slot.');
+      await audit(ctx, 'website_image_assignment_removed', 'website_image_slot', slotKey, { assetId: (data as Dict).media_asset_id }, null);
+      return { slotKey };
     }
     case 'dashboard': return adminDashboard(ctx);
     case 'adminQueryRecords': return adminQuery(payload, ctx);

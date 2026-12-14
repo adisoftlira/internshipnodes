@@ -101,8 +101,8 @@ export async function signedUploadUrl(config: R2Config, key: string, contentType
   return getSignedUrl(client(config), new PutObjectCommand({ Bucket: config.bucketName, Key: key, ContentType: contentType }), { expiresIn: 300 });
 }
 
-export async function signedDownloadUrl(config: R2Config, key: string, contentType?: string): Promise<string> {
-  return getSignedUrl(client(config), new GetObjectCommand({ Bucket: config.bucketName, Key: key, ResponseContentType: contentType }), { expiresIn: 300 });
+export async function signedDownloadUrl(config: R2Config, key: string, contentType?: string, expiresIn = 300): Promise<string> {
+  return getSignedUrl(client(config), new GetObjectCommand({ Bucket: config.bucketName, Key: key, ResponseContentType: contentType }), { expiresIn });
 }
 
 export async function headObject(config: R2Config, key: string): Promise<Pick<HeadObjectCommandOutput, 'ContentLength' | 'ContentType'>> {

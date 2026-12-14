@@ -37,7 +37,7 @@ async function seedSession(context, role) {
   }, role);
 }
 
-async function mockBackend(context, { role = null, failFirst = {} } = {}) {
+async function mockBackend(context, { role = null, failFirst = {}, publicImages = {} } = {}) {
   const calls = [];
   const counts = new Map();
   const profile = role ? roleProfile(role) : null;
@@ -58,6 +58,7 @@ async function mockBackend(context, { role = null, failFirst = {} } = {}) {
     if (action === 'getPublicStudentDirectory') data = { records: [] };
     if (action === 'getPublicInsights') data = { totals: { placements: 0, slots: 0, regions: 0 }, byRegion: [], byDistrict: [], byDiscipline: [], byInstitution: [], trends: [] };
     if (action === 'getPublicContent') data = { records: [] };
+    if (action === 'getPublicSiteImages') data = { images: publicImages };
     if (action === 'getPublicInternshipDetail') data = { record: { id: body.id || 'demo', title: 'Test placement', host: 'Test host', role: 'Trainee', town: 'Kampala', district: 'Kampala', region: 'Central', discipline: 'ICT', institution: 'Test University', slots: 3, applicationDeadline: null } };
     if (action === 'whoAmI' && profile) data = { user: { id: profile.uid, email: profile.email }, profile };
     if (action === 'getMyDashboard') data = { applications: [], placements: [] };
@@ -105,6 +106,28 @@ test('registered public and account routes render without runtime exceptions', a
   await page.getByRole('button', { name: 'Close' }).click();
   await expect(page).toHaveURL(/\/notifications$/);
   expect(pageErrors, `unexpected runtime errors: ${pageErrors.join('; ')}`).toEqual([]);
+});
+
+test('anonymous homepage renders a published image assignment with its saved alternative text', async ({ page, context }) => {
+  await context.route('**/managed-image.svg', (route) => route.fulfill({
+    status: 200,
+    contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="750"><rect width="1200" height="750" fill="#1d5a3c"/></svg>',
+  }));
+  await mockBackend(context, { publicImages: { 'home.hero': { src: '/managed-image.svg', altText: 'Managed hero illustration', contentType: 'image/svg+xml' } } });
+  await page.goto('/');
+  const image = page.locator('.editorial-hero img.home-managed-image--hero');
+  await expect(image).toHaveAttribute('alt', 'Managed hero illustration');
+  await expect(image).toBeVisible();
+  await expect.poll(() => image.evaluate((element) => element.complete && element.naturalWidth > 0)).toBe(true);
+  expect(new URL(page.url()).pathname).toBe('/');
+});
+
+test('anonymous homepage provides a labeled visual fallback when no assignment exists', async ({ page, context }) => {
+  await mockBackend(context);
+  await page.goto('/');
+  await expect(page.getByRole('img', { name: 'Internship learning in progress' })).toBeVisible();
+  await expect(page.locator('.editorial-hero .website-image--fallback')).toHaveCount(1);
 });
 
 test('Dashboard sign-in opens the retained popup and closing it preserves the background route', async ({ page, context }) => {
