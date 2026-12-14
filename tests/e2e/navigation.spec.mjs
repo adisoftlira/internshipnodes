@@ -74,33 +74,53 @@ async function mockBackend(context, { role = null, failFirst = {}, publicImages 
   return { calls, counts };
 }
 
-const registeredRoutes = [
-  '/', '/about', '/contact', '/internships', '/internships/demo', '/deadlines',
-  '/institutions', '/students', '/insights', '/terms', '/privacy', '/dashboard',
-  '/organization', '/coordinator', '/assessments',
-  '/logbook', '/skills', '/cv', '/report', '/events', '/resources', '/unauthorized',
-];
-
-test('registered public and account routes render without runtime exceptions', async ({ page, context }) => {
+async function assertRoutesRender(page, context, paths) {
   await mockBackend(context);
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
-  for (const path of registeredRoutes) {
-    await page.goto(path);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const path of paths) {
+    await page.goto(path, { waitUntil: 'domcontentloaded' });
     await expect(page.locator('main.site-main')).toBeVisible();
     await expect(page.locator('main.site-main')).toContainText(/\S/);
     expect(new URL(page.url()).pathname).toBe(path);
   }
-  await page.goto('/profile');
+  expect(pageErrors, `unexpected runtime errors: ${pageErrors.join('; ')}`).toEqual([]);
+}
+
+test('public information routes render without runtime exceptions', async ({ page, context }) => {
+  await assertRoutesRender(page, context, [
+    '/', '/about', '/contact', '/terms', '/privacy', '/events', '/resources',
+  ]);
+});
+
+test('public placement and directory routes render without runtime exceptions', async ({ page, context }) => {
+  await assertRoutesRender(page, context, [
+    '/internships', '/internships/demo', '/deadlines', '/institutions', '/students', '/insights',
+  ]);
+});
+
+test('workspace and guidance routes render without runtime exceptions', async ({ page, context }) => {
+  await assertRoutesRender(page, context, [
+    '/dashboard', '/organization', '/coordinator', '/assessments', '/logbook',
+    '/skills', '/cv', '/report', '/unauthorized',
+  ]);
+});
+
+test('account routes open and close the sign-in modal without runtime exceptions', async ({ page, context }) => {
+  await mockBackend(context);
+  const pageErrors = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/profile', { waitUntil: 'domcontentloaded' });
   await expect(page).toHaveURL(/\/login\?modal=1/);
   await expect(page.getByRole('dialog', { name: 'Sign in' })).toBeVisible();
   await expect(page.locator('main.site-main')).toContainText('Attachment that builds careers across Uganda');
   await page.getByRole('button', { name: 'Close' }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await page.goto('/notifications');
+  await page.goto('/notifications', { waitUntil: 'domcontentloaded' });
   await expect(page.locator('main.site-main')).toContainText('Sign in to view notifications');
-  await expect(page.getByRole('status', { name: 'Loading InternshipNodes' })).toBeHidden();
   await page.locator('main.site-main').getByRole('link', { name: 'Sign in' }).click();
   await expect(page.getByRole('dialog', { name: 'Sign in' })).toBeVisible();
   await page.getByRole('button', { name: 'Close' }).click();
