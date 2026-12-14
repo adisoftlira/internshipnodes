@@ -42,7 +42,7 @@ projects_json="$(curl --fail --silent --show-error \
 jq -e \
   --arg production_ref "$SUPABASE_PROJECT_REF" \
   --arg restore_ref "$RESTORE_TEST_PROJECT_REF" \
-  '[.[] | select((.id == $production_ref or .id == $restore_ref) and ((.status // "") == "ACTIVE_HEALTHY"))] | map(.id) | sort == ([$production_ref, $restore_ref] | sort)' \
+  '(if type == "array" then . else (.projects // []) end) | [.[] | . as $project | (($project.ref // $project.id) as $ref | select(($ref == $production_ref or $ref == $restore_ref) and (($project.status // "") == "ACTIVE_HEALTHY")) | $ref)] | sort == ([$production_ref, $restore_ref] | sort)' \
   <<<"$projects_json" >/dev/null || {
   echo "Refusing to reset: configured production and restore projects were not both found as active Supabase projects" >&2
   exit 1
