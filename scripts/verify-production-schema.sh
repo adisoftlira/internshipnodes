@@ -16,7 +16,8 @@ insert into expected_migrations(version) values
   ('20261214100000'),
   ('20261214110000'),
   ('20261214120000'),
-  ('20261214150000');
+  ('20261214150000'),
+  ('20261214160000');
 
 do $$
 declare missing text;
@@ -39,7 +40,7 @@ insert into expected_tables(name) values
   ('assessment_criteria'), ('placement_assessments'), ('placement_assessment_scores'),
   ('notification_preferences'), ('notification_deliveries'), ('integration_endpoints'),
   ('integration_deliveries'), ('data_exchange_jobs'), ('api_rate_limit_events'),
-  ('support_internal_notes'), ('media_assets');
+  ('support_internal_notes'), ('media_assets'), ('website_image_assignments');
 
 do $$
 declare missing text;
@@ -189,7 +190,13 @@ insert into expected_objects values
   ('index','media_assets_institution_idx'),
   ('policy','media_assets_admin_select'),
   ('policy','media_assets_admin_insert'),
-  ('policy','media_assets_admin_update');
+  ('policy','media_assets_admin_update'),
+  ('index','website_image_assignments_asset_idx'),
+  ('index','website_image_assignments_status_idx'),
+  ('policy','website_image_assignments_admin_select'),
+  ('policy','website_image_assignments_admin_insert'),
+  ('policy','website_image_assignments_admin_update'),
+  ('policy','website_image_assignments_admin_delete');
 
 do $$
 declare missing text;

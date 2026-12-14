@@ -981,3 +981,31 @@ td { padding:14px 12px; border-bottom:1px solid var(--line); }
 .password-strength__fill--3 { width: 60%; }
 .password-strength__fill--4 { width: 80%; }
 .password-strength__fill--5 { width: 100%; }
+
+/* Admin-managed public image slots */
+.website-image { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; border-radius: inherit; }
+.website-image--fallback { display: flex; min-height: 180px; align-items: center; justify-content: center; gap: 8px; overflow: hidden; border-radius: 14px; background: linear-gradient(135deg, #eef1e5, #f5dfc5 55%, #e9c2ab); }
+.website-image--fallback span { display: block; width: 11%; height: 48%; border-radius: 999px; background: rgba(23, 82, 57, .15); transform: rotate(24deg); }
+.website-image--fallback span:nth-child(2) { height: 76%; background: rgba(187, 91, 63, .16); transform: rotate(-18deg); }
+.website-image--fallback span:nth-child(3) { height: 36%; background: rgba(23, 82, 57, .12); transform: rotate(14deg); }
+.website-slot { min-width: 0; }
+.website-slot h4 { margin: 0; }
+.website-slot__preview { display: grid; min-height: 180px; aspect-ratio: 4 / 3; place-items: center; overflow: hidden; border-radius: 14px; background: #f1eee6; color: #626c61; text-align: center; }
+.website-slot__preview img { width: 100%; height: 100%; object-fit: cover; }
+.website-slot__preview .media-preview__button { padding: 16px; }
+.home-managed-image { overflow: hidden; border-radius: 22px; background: #f0e8d9; }
+.home-managed-image--hero { min-height: 340px; aspect-ratio: 8 / 5; box-shadow: var(--shadow); }
+.home-managed-image--tile { min-height: 110px; aspect-ratio: 16 / 9; margin: 10px 0 4px; border-radius: 14px; }
+.home-managed-image--institutions { min-height: 150px; aspect-ratio: 16 / 7; margin-bottom: 18px; }
+.door .home-managed-image--tile { grid-column: 2 / 4; grid-row: 2; min-height: 150px; margin: 2px 0 0; }
+.door .door-arrow { grid-column: 4; grid-row: 1; }
+.public-content-image { width: 100%; min-height: 170px; aspect-ratio: 4 / 3; margin-bottom: 16px; overflow: hidden; border-radius: 14px; background: #f0e8d9; }
+.placement-card .public-content-image { min-height: 140px; margin: -2px 0 14px; }
+@media (max-width: 720px) {
+  .home-managed-image--hero { min-height: 220px; }
+  .home-managed-image--institutions { min-height: 110px; aspect-ratio: 4 / 3; }
+  .home-managed-image--tile { min-height: 100px; }
+  .door .home-managed-image--tile { grid-column: 2; grid-row: 2; min-height: 120px; }
+  .door .door-arrow { grid-column: 3; grid-row: 1; }
+  .website-slot__preview { min-height: 150px; }
+}

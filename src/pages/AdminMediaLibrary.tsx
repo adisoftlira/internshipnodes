@@ -4,12 +4,22 @@ import { callApi } from '../lib/api';
 import { putSignedFile } from '../lib/fileUpload';
 
 type Asset = { id: string; originalName: string; contentType: string; sizeBytes: number; category: string; folder: string; caption?: string | null; altText: string; status: string; createdAt: string };
+type WebsiteImageSlot = {
+  key: string; label: string; description: string; dimensions: string; aspectRatio: string; supportedImageTypes: string; publicationStatus: string;
+  assignment: null | { assetId: string; altText: string; status: string; publishedAt?: string | null; updatedAt?: string; asset: Asset | null };
+};
 const categories = ['hero', 'banner', 'logo', 'cover', 'gallery', 'thumbnail', 'profile', 'evidence', 'content', 'other'];
+const publicAsset = (asset: Asset) => !['profile', 'evidence'].includes(asset.category);
 const emptyDraft = { category: 'content', folder: 'general', altText: '', caption: '', status: 'draft' };
 const messageFor = (error: unknown) => error instanceof Error ? error.message : 'The media action could not be completed.';
 
 export function AdminMediaLibrary() {
   const [assets, setAssets] = useState<Asset[]>([]);
+  const [selectableAssets, setSelectableAssets] = useState<Asset[]>([]);
+  const [slots, setSlots] = useState<WebsiteImageSlot[]>([]);
+  const [slotSelections, setSlotSelections] = useState<Record<string, string>>({});
+  const [slotAltTexts, setSlotAltTexts] = useState<Record<string, string>>({});
+  const [slotSaving, setSlotSaving] = useState('');
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
   const [loading, setLoading] = useState(true);
@@ -27,10 +37,23 @@ export function AdminMediaLibrary() {
     catch (cause) { setError(messageFor(cause)); }
     finally { setLoading(false); }
   }
-  useEffect(() => { void load(); }, [category]);
+  async function loadSlots() {
+    try {
+      const [result, media] = await Promise.all([
+        callApi<{ slots: WebsiteImageSlot[] }>('getAdminWebsiteImageSlots'),
+        callApi<{ assets: Asset[] }>('listMediaAssets'),
+      ]);
+      setSelectableAssets(media.assets);
+      setSlots(result.slots);
+      setSlotSelections(Object.fromEntries(result.slots.map((slot) => [slot.key, slot.assignment?.assetId ?? ''])));
+      setSlotAltTexts(Object.fromEntries(result.slots.map((slot) => [slot.key, slot.assignment?.altText ?? slot.assignment?.asset?.altText ?? ''])));
+    } catch (cause) { setError(messageFor(cause)); }
+  }
+  useEffect(() => { void load(); void loadSlots(); }, [category]);
   useEffect(() => () => Object.values(previewUrls).forEach((url) => URL.revokeObjectURL(url)), [previewUrls]);
 
   const visible = useMemo(() => { const term = search.trim().toLocaleLowerCase(); return assets.filter((asset) => !term || `${asset.originalName} ${asset.altText} ${asset.caption ?? ''} ${asset.folder} ${asset.category}`.toLocaleLowerCase().includes(term)); }, [assets, search]);
+  const publicAssets = useMemo(() => selectableAssets.filter(publicAsset), [selectableAssets]);
   function chooseFile(next: File | null) { setFile(next); setMessage(''); setError(''); }
   async function upload() {
     if (!file || !draft.altText.trim()) { setError('Choose an image and provide alternative text before uploading.'); return; }
@@ -39,7 +62,7 @@ export function AdminMediaLibrary() {
       const created = await callApi<{ assetId: string; uploadUrl: string; path: string }>('createMediaUpload', { fileName: file.name, contentType: file.type, size: file.size });
       await putSignedFile(created.uploadUrl, file);
       await callApi('completeMediaUpload', { assetId: created.assetId, path: created.path, fileName: file.name, contentType: file.type, size: file.size, ...draft, ...(replaceAssetId ? { replaceAssetId } : {}) });
-      setFile(null); setReplaceAssetId(''); setDraft(emptyDraft); setMessage('Image uploaded to private R2 storage.'); await load();
+      setFile(null); setReplaceAssetId(''); setDraft(emptyDraft); setMessage('Image uploaded to private R2 storage.'); await load(); await loadSlots();
     } catch (cause) { setError(messageFor(cause)); }
     finally { setBusy(false); }
   }
@@ -48,18 +71,48 @@ export function AdminMediaLibrary() {
     catch (cause) { setError(messageFor(cause)); }
   }
   async function update(asset: Asset, changes: Partial<Asset>) {
-    try { await callApi('updateMediaAsset', { assetId: asset.id, ...changes }); setMessage('Media metadata updated.'); await load(); }
+    try { await callApi('updateMediaAsset', { assetId: asset.id, ...changes }); setMessage('Media metadata updated.'); await load(); await loadSlots(); }
     catch (cause) { setError(messageFor(cause)); }
   }
   async function remove(asset: Asset) {
     if (!window.confirm(`Delete “${asset.originalName}”? This removes the R2 object and cannot be undone.`)) return;
-    try { await callApi('deleteMediaAsset', { assetId: asset.id }); setMessage('Media asset deleted.'); await load(); }
+    try { await callApi('deleteMediaAsset', { assetId: asset.id }); setMessage('Media asset deleted; any website assignments were removed.'); await load(); await loadSlots(); }
     catch (cause) { setError(messageFor(cause)); }
+  }
+  async function saveAssignment(slot: WebsiteImageSlot, status: 'draft' | 'published') {
+    const assetId = slotSelections[slot.key] ?? slot.assignment?.assetId ?? '';
+    if (!assetId) { setError(`Choose an existing image for “${slot.label}” first.`); return; }
+    setSlotSaving(slot.key); setError(''); setMessage('');
+    try {
+      await callApi('saveWebsiteImageAssignment', { slotKey: slot.key, assetId, altText: slotAltTexts[slot.key] || undefined, status });
+      setMessage(`${slot.label} ${status === 'published' ? 'published' : 'saved as a draft'}.`);
+      await loadSlots();
+    } catch (cause) { setError(messageFor(cause)); }
+    finally { setSlotSaving(''); }
+  }
+  async function removeAssignment(slot: WebsiteImageSlot) {
+    setSlotSaving(slot.key); setError(''); setMessage('');
+    try {
+      await callApi('removeWebsiteImageAssignment', { slotKey: slot.key });
+      setMessage(`Image removed from “${slot.label}”.`);
+      await loadSlots();
+    } catch (cause) { setError(messageFor(cause)); }
+    finally { setSlotSaving(''); }
   }
 
   return <section className="stack">
-    <div><h2>Media library</h2><p className="muted small">Manage marketing and content images in private Cloudflare R2. Files are checked server-side, served through short-lived signed URLs, and never expose storage credentials to the browser.</p></div>
-    <Card className="admin-editor stack"><h3>{replaceAssetId ? 'Replace image' : 'Upload image'}</h3><div className="form-row"><label>Image file<input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" onChange={(event) => chooseFile(event.target.files?.[0] ?? null)} /></label><label>Category<select value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value })}>{categories.map((item) => <option key={item}>{item}</option>)}</select></label></div><div className="form-row"><label>Folder<input maxLength={80} value={draft.folder} onChange={(event) => setDraft({ ...draft, folder: event.target.value })} /></label><label>Publication status<select value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value })}><option value="draft">Draft · private</option><option value="published">Published · public-ready</option><option value="archived">Archived</option></select></label></div><label>Alternative text<input required maxLength={500} value={draft.altText} onChange={(event) => setDraft({ ...draft, altText: event.target.value })} placeholder="Describe the image for people who cannot see it" /></label><label>Caption <span className="muted">(optional)</span><input maxLength={500} value={draft.caption} onChange={(event) => setDraft({ ...draft, caption: event.target.value })} /></label><div className="cluster"><Button variant="primary" disabled={busy || !file} onClick={() => void upload()}>{busy ? 'Uploading…' : replaceAssetId ? 'Upload replacement' : 'Upload image'}</Button>{replaceAssetId && <Button type="button" variant="quiet" onClick={() => setReplaceAssetId('')}>Cancel replacement</Button>}</div><p className="form-hint">Supported: JPEG, PNG, WebP, GIF, or AVIF · maximum 20 MB. Use private categories such as evidence only when a future protected record references the asset.</p></Card>
+    <div><h2>Media library</h2><p className="muted small">Manage marketing and content images in private Cloudflare R2. Files are checked server-side, served through short-lived signed URLs, and never expose storage credentials to the browser. Student profile images and logbook evidence are kept outside public website assignments.</p></div>
+    <Card className="admin-editor stack"><h3>{replaceAssetId ? 'Replace image' : 'Upload image'}</h3><div className="form-row"><label>Image file<input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" onChange={(event) => chooseFile(event.target.files?.[0] ?? null)} /></label><label>Category<select value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value })}>{categories.map((item) => <option key={item}>{item}</option>)}</select></label></div><div className="form-row"><label>Folder<input maxLength={80} value={draft.folder} onChange={(event) => setDraft({ ...draft, folder: event.target.value })} /></label><label>Publication status<select value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value })}><option value="draft">Draft · private</option><option value="published">Published · public-ready</option><option value="archived">Archived</option></select></label></div><label>Alternative text<input required maxLength={500} value={draft.altText} onChange={(event) => setDraft({ ...draft, altText: event.target.value })} placeholder="Describe the image for people who cannot see it" /></label><label>Caption <span className="muted">(optional)</span><input maxLength={500} value={draft.caption} onChange={(event) => setDraft({ ...draft, caption: event.target.value })} /></label><div className="cluster"><Button variant="primary" disabled={busy || !file} onClick={() => void upload()}>{busy ? 'Uploading…' : replaceAssetId ? 'Upload replacement' : 'Upload image'}</Button>{replaceAssetId && <Button type="button" variant="quiet" onClick={() => setReplaceAssetId('')}>Cancel replacement</Button>}</div><p className="form-hint">Supported: JPEG, PNG, WebP, GIF, or AVIF · maximum 20 MB. Private profile/evidence categories cannot be assigned to public website slots.</p></Card>
+
+    <section className="stack" aria-labelledby="website-image-slots-title"><div><h3 id="website-image-slots-title">Public website image slots</h3><p className="muted small">Choose an existing library asset, preview it, then save a draft or publish the assignment. Publishing requires the image asset itself to be published. Changes are server-authorized and audited.</p></div>{slots.length ? <div className="grid grid--two">{slots.map((slot) => {
+      const selectedId = slotSelections[slot.key] ?? slot.assignment?.assetId ?? '';
+      const selectedAsset = publicAssets.find((asset) => asset.id === selectedId);
+      const currentAsset = slot.assignment?.asset ?? selectedAsset;
+      const previewId = selectedId || slot.assignment?.assetId || '';
+      const previewUrl = previewUrls[previewId];
+      return <Card key={slot.key} className="website-slot stack"><div className="cluster cluster--between"><h4>{slot.label}</h4><Tag tone={slot.assignment?.status === 'published' ? 'success' : slot.assignment ? 'warning' : 'neutral'}>{slot.assignment?.status ?? 'unassigned'}</Tag></div><p className="muted small">{slot.description}</p><p className="form-hint">Recommended: {slot.dimensions} · {slot.aspectRatio} · {slot.supportedImageTypes}</p><div className="website-slot__preview">{previewUrl ? <img src={previewUrl} alt={slotAltTexts[slot.key] || currentAsset?.altText || ''} /> : currentAsset ? <button type="button" className="media-preview__button" onClick={() => void preview(currentAsset)}>Load preview · {currentAsset.originalName}</button> : <span>No image assigned</span>}</div><label>Choose existing image<select value={selectedId} onChange={(event) => { const asset = publicAssets.find((item) => item.id === event.target.value); setSlotSelections((current) => ({ ...current, [slot.key]: event.target.value })); if (asset && !slotAltTexts[slot.key]) setSlotAltTexts((current) => ({ ...current, [slot.key]: asset.altText })); }}><option value="">Select an asset…</option>{publicAssets.map((asset) => <option key={asset.id} value={asset.id}>{asset.originalName} · {asset.category} · {asset.status}</option>)}</select></label><label>Alternative text<input required maxLength={500} value={slotAltTexts[slot.key] ?? ''} onChange={(event) => setSlotAltTexts((current) => ({ ...current, [slot.key]: event.target.value }))} placeholder="Describe this image for screen-reader users" /></label><p className="muted small">Assignment status: {slot.assignment?.status ?? 'not assigned'}{slot.assignment?.publishedAt ? ` · published ${new Date(slot.assignment.publishedAt).toLocaleDateString()}` : ''}</p><div className="cluster"><Button size="small" variant="secondary" disabled={slotSaving === slot.key || !selectedId} onClick={() => void saveAssignment(slot, 'draft')}>{slotSaving === slot.key ? 'Saving…' : 'Save draft'}</Button><Button size="small" variant="primary" disabled={slotSaving === slot.key || !selectedId || !slotAltTexts[slot.key]?.trim()} onClick={() => void saveAssignment(slot, 'published')}>Publish</Button>{slot.assignment && <Button size="small" variant="danger" disabled={slotSaving === slot.key} onClick={() => void removeAssignment(slot)}>Remove assignment</Button>}</div></Card>;
+    })}</div> : <p className="form-hint" role="status">Loading image slots…</p>}</section>
+
     <Card className="stack"><div className="form-row"><label>Search library<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Filename, caption, alt text, folder…" /></label><label>Filter category<select value={category} onChange={(event) => setCategory(event.target.value)}><option value="">All categories</option>{categories.map((item) => <option key={item}>{item}</option>)}</select></label></div>{error && <p className="form-alert" role="alert">{error}</p>}{message && <p className="form-hint" role="status">{message}</p>}{loading ? <p role="status">Loading media…</p> : visible.length ? <div className="grid grid--three">{visible.map((asset) => <Card key={asset.id} className="stack"><div className="media-preview">{previewUrls[asset.id] ? <img src={previewUrls[asset.id]} alt={asset.altText} /> : <button type="button" className="media-preview__button" onClick={() => void preview(asset)}>Load preview</button>}</div><div className="cluster cluster--between"><strong>{asset.originalName}</strong><Tag tone={asset.status === 'published' ? 'success' : asset.status === 'archived' ? 'accent' : 'warning'}>{asset.status}</Tag></div><p className="muted small">{asset.category} · {asset.folder} · {Math.ceil(asset.sizeBytes / 1024)} KB</p><label>Alt text<input maxLength={500} value={asset.altText} onChange={(event) => void update(asset, { altText: event.target.value })} /></label><label>Status<select value={asset.status} onChange={(event) => void update(asset, { status: event.target.value })}><option value="draft">Draft</option><option value="published">Published</option><option value="archived">Archived</option></select></label><div className="cluster"><Button size="small" variant="secondary" onClick={() => { setReplaceAssetId(asset.id); setDraft({ category: asset.category, folder: asset.folder, altText: asset.altText, caption: asset.caption ?? '', status: asset.status }); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Replace</Button><Button size="small" variant="danger" onClick={() => void remove(asset)}>Delete</Button></div></Card>)}</div> : <EmptyState title="No media assets">Upload an image or adjust the search and category filter.</EmptyState>}</Card>
   </section>;
 }
