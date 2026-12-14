@@ -5,7 +5,8 @@ import { useAuth } from '../lib/AuthContext';
 import { callApi } from '../lib/api';
 
 type Configuration = { id?: string; version?: number; programmeKey?: string | null; status?: string; configuration?: Record<string, unknown> };
-type Analytics = { metrics: Record<string, number | null>; scope: { institutionId: string; programmeKey: string; placementStatus: string | null }; generatedAt: string };
+type Analytics = { metrics: Record<string, number | null>; scope: { institutionId: string; programmeKey: string; placementStatus: string | null }; completeness?: { complete: boolean; rowCounts: Record<string, number> }; generatedAt: string };
+type InstitutionReport = { reportType: string; institutionId: string; programmeKey: string | null; generatedAt: string; rowCounts: Record<string, number>; completeness: { complete: boolean; totalRows: number }; placements: Array<Record<string, unknown>>; dailyRecords: Array<Record<string, unknown>>; assessments: Array<Record<string, unknown>>; visits: Array<Record<string, unknown>> };
 type Workspace = { configurations: Configuration[]; programmes: Array<Record<string, unknown>>; reportTemplates: Array<Record<string, unknown>>; logbookTemplates: Array<Record<string, unknown>> };
 
 const defaultConfig = {
@@ -22,6 +23,7 @@ export function InstitutionConfigurationPage() {
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
+  const [printReport, setPrintReport] = useState<InstitutionReport | null>(null);
 
   const allowed = profile?.role === 'platformAdmin' || profile?.role === 'institutionAdmin' || profile?.role === 'universityCoordinator';
 
@@ -39,6 +41,13 @@ export function InstitutionConfigurationPage() {
   }
 
   useEffect(() => { if (user && allowed) void load(); }, [user, allowed]);
+  useEffect(() => {
+    if (!printReport) return;
+    const afterPrint = () => setPrintReport(null);
+    window.addEventListener('afterprint', afterPrint);
+    const frame = window.requestAnimationFrame(() => window.print());
+    return () => { window.cancelAnimationFrame(frame); window.removeEventListener('afterprint', afterPrint); };
+  }, [printReport]);
 
   function setField(key: keyof typeof defaultConfig, value: string) { setConfig((current) => ({ ...current, [key]: value })); }
   async function preview() {
@@ -57,7 +66,15 @@ export function InstitutionConfigurationPage() {
   }
   async function generateReport(format: 'json' | 'csv' | 'print') {
     setPending(true); setError('');
-    try { const result = await callApi<{ report: unknown; csv?: string | null }>('generateInstitutionReport', { reportType: 'institutionSummary', format, filters: programmeKey ? { programmeKey } : {} }); if (format === 'print') window.print(); else { const blob = new Blob([format === 'csv' ? result.csv ?? '' : JSON.stringify(result.report, null, 2)], { type: format === 'csv' ? 'text/csv' : 'application/json' }); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `internshipnodes-institution-summary.${format === 'csv' ? 'csv' : 'json'}`; link.click(); URL.revokeObjectURL(url); } }
+    try {
+      const result = await callApi<{ report: InstitutionReport; csv?: string | null }>('generateInstitutionReport', { reportType: 'institutionSummary', format, filters: programmeKey ? { programmeKey } : {} });
+      if (format === 'print') setPrintReport(result.report);
+      else {
+        const body = format === 'csv' ? result.csv ?? '' : JSON.stringify(result.report, null, 2);
+        const blob = new Blob([body], { type: format === 'csv' ? 'text/csv;charset=utf-8' : 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `internshipnodes-institution-summary.${format === 'csv' ? 'csv' : 'json'}`; link.click(); URL.revokeObjectURL(url);
+      }
+    }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'The report could not be generated.'); }
     finally { setPending(false); }
   }
@@ -67,17 +84,24 @@ export function InstitutionConfigurationPage() {
   if (!allowed) return <Card><PageHeading eyebrow="Institution administration" title="Authorisation required" description="This workspace is available to institution administrators, university coordinators, and platform administrators." /><Link className="button button--secondary" to="/dashboard">Open your workspace</Link></Card>;
 
   const metrics = analytics?.metrics ?? {};
+  const reportPrintSections: Array<{ title: string; records: Array<Record<string, unknown>> }> = printReport ? [
+    { title: 'Placements', records: printReport.placements },
+    { title: 'Daily logbook records', records: printReport.dailyRecords },
+    { title: 'Assessments', records: printReport.assessments },
+    { title: 'Supervision visits', records: printReport.visits },
+  ] : [];
   return <div className="reference-workspace">
     <PageHeading eyebrow="Institution configuration" title="Set the rules once. Keep every record trustworthy." description="Publish institution and programme settings without rewriting historical logbooks, reviews, visits, or assessments." />
     {error && <p className="form-alert" role="alert">{error}</p>}
     {status && <p className="form-hint" role="status" aria-live="polite">{status}</p>}
     <section className="grid grid--wide" aria-label="Institution analytics">
       <MetricCard label="Placements" value={metrics.placements ?? '—'} note={`${metrics.activePlacements ?? 0} active`} />
-      <MetricCard label="Accumulated hours" value={metrics.accumulatedHours ?? '—'} note="From attendance and weekly reports" />
+      <MetricCard label="Accumulated hours" value={metrics.accumulatedHours ?? '—'} note="Attendance totals; weekly totals only when attendance is absent" />
       <MetricCard label="Pending approvals" value={(metrics.pendingDailyRecords ?? 0) + (metrics.pendingWeeklyReports ?? 0) + (metrics.pendingAssessments ?? 0)} note="Requires review" />
       <MetricCard label="Competency gaps" value={metrics.competencyGaps ?? '—'} note={`${metrics.interventionCandidates ?? 0} intervention candidates`} />
       <MetricCard label="Average assessment" value={metrics.averageAssessmentScore === null || metrics.averageAssessmentScore === undefined ? '—' : `${metrics.averageAssessmentScore}%`} note={`${metrics.finalisedAssessments ?? 0} finalised`} />
     </section>
+    {analytics?.completeness && <p className="muted small">Analytics include all paginated records in this institution scope. Counts: {Object.entries(analytics.completeness.rowCounts).map(([name, count]) => `${name}: ${count}`).join(' · ')}.</p>}
     <Card className="section"><div className="cluster cluster--between"><div><p className="eyebrow">Configuration scope</p><h2>Institution and programme rules</h2></div><Tag tone="success">Version {workspace?.configurations[0]?.version ?? 'new'}</Tag></div><form className="form-stack" onSubmit={save}>
       <div className="form-row"><label>Programme key<input value={config.programmeKey} onChange={(event) => { setField('programmeKey', event.target.value); setProgrammeKey(event.target.value); }} placeholder="e.g. public-health" maxLength={120} /></label><label>Required internship hours<input required type="number" min="0" max="10000" value={config.requiredInternshipHours} onChange={(event) => setField('requiredInternshipHours', event.target.value)} /></label></div>
       <div className="form-row"><label>Weekly reporting frequency<input required type="number" min="1" max="52" value={config.weeklyReportingFrequency} onChange={(event) => setField('weeklyReportingFrequency', event.target.value)} /></label><label>Supervision frequency in days<input required type="number" min="1" max="365" value={config.supervisionFrequencyDays} onChange={(event) => setField('supervisionFrequencyDays', event.target.value)} /></label></div>
@@ -89,7 +113,8 @@ export function InstitutionConfigurationPage() {
       <label>Evidence requirements<textarea rows={3} value={config.evidenceRequirements} onChange={(event) => setField('evidenceRequirements', event.target.value)} /></label>
       <div className="cluster"><Button type="button" variant="secondary" onClick={() => void preview()} disabled={pending}>Preview validation</Button><Button type="submit" variant="primary" disabled={pending}>{pending ? 'Publishing…' : 'Publish new version'}</Button></div>
     </form></Card>
-    <section className="grid grid--wide section" aria-label="Reports and versions"><Card><p className="eyebrow">Reports</p><h2>Institution reports</h2><p className="muted">Exports include scoped placements, logbook records, assessments, visits, and generation metadata.</p><div className="cluster"><Button size="small" onClick={() => void generateReport('json')} disabled={pending}>Export JSON</Button><Button size="small" onClick={() => void generateReport('csv')} disabled={pending}>Export CSV</Button><Button size="small" variant="quiet" onClick={() => void generateReport('print')} disabled={pending}>Print report</Button></div></Card><Card><p className="eyebrow">History</p><h2>Published versions</h2>{workspace?.configurations.length ? <ul className="list">{workspace.configurations.map((item) => <li key={item.id}>Version {item.version} · {item.programmeKey || 'Institution default'} · <Tag tone={item.status === 'active' ? 'success' : 'neutral'}>{item.status}</Tag></li>)}</ul> : <EmptyState title="No configuration versions">Preview and publish the first institution configuration.</EmptyState>}</Card></section>
+    <section className="grid grid--wide section" aria-label="Reports and versions"><Card><p className="eyebrow">Reports</p><h2>Institution reports</h2><p className="muted">Exports include every institution-scoped placement, daily logbook record, assessment, visit, and generation count. Print opens the rendered report for printing or saving as PDF.</p><div className="cluster"><Button size="small" onClick={() => void generateReport('json')} disabled={pending}>Export JSON</Button><Button size="small" onClick={() => void generateReport('csv')} disabled={pending}>Export CSV</Button><Button size="small" variant="quiet" onClick={() => void generateReport('print')} disabled={pending}>Print / save as PDF</Button></div></Card><Card><p className="eyebrow">History</p><h2>Published versions</h2>{workspace?.configurations.length ? <ul className="list">{workspace.configurations.map((item) => <li key={item.id}>Version {item.version} · {item.programmeKey || 'Institution default'} · <Tag tone={item.status === 'active' ? 'success' : 'neutral'}>{item.status}</Tag></li>)}</ul> : <EmptyState title="No configuration versions">Preview and publish the first institution configuration.</EmptyState>}</Card></section>
     <Card className="section"><p className="eyebrow">Governance</p><h2>Audit and reproducibility</h2><p className="muted">Configuration publication and report generation are recorded with actor, timestamp, scope, version, filters, and report type. Historical versions remain available for review.</p><p className="muted small">Analytics generated {analytics?.generatedAt ? new Date(analytics.generatedAt).toLocaleString() : '—'}.</p></Card>
+    {printReport && <section className="institution-report-print print-report" aria-label="Generated institution report"><h1>InternshipNodes institution report</h1><p>Report: {printReport.reportType} · Institution: {printReport.institutionId}</p><p>Programme: {printReport.programmeKey || 'All programmes'} · Generated: {new Date(printReport.generatedAt).toLocaleString()}</p><p>Rows: {printReport.completeness.totalRows} · Complete dataset: {printReport.completeness.complete ? 'Yes' : 'No'}</p>{reportPrintSections.map(({ title, records }) => { const columns = Array.from(new Set(records.flatMap((record) => Object.keys(record)))); return <section key={title}><h2>{title} ({records.length})</h2>{records.length ? <div className="table-wrap"><table><thead><tr>{columns.map((column) => <th key={column}>{column}</th>)}</tr></thead><tbody>{records.map((record, index) => <tr key={String(record.id ?? index)}>{columns.map((column) => { const value = record[column]; return <td key={column}>{value && typeof value === 'object' ? JSON.stringify(value) : String(value ?? '')}</td>; })}</tr>)}</tbody></table></div> : <p>No records in this section.</p>}</section>; })}</section>}
   </div>;
 }

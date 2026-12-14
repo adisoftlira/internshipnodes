@@ -24,14 +24,21 @@ test('configuration changes are validated, institution-scoped, versioned, and au
   assert.match(migration, /revoke insert, update, delete on public\.institution_programmes/);
 });
 
-test('analytics and report queries enforce institution and bounded filters', () => {
+test('analytics and report queries enforce institution scope and complete pagination', () => {
   assert.match(api, /case 'getInstitutionAnalytics':/);
   assert.match(api, /eq\('institution_id', institutionId\)/);
   assert.match(api, /case 'generateInstitutionReport':/);
   assert.match(api, /reportType/);
   assert.match(api, /historicalValuesPreserved: true/);
   assert.match(api, /institution_report_generated/);
-  assert.match(api, /limit\(2000\)/);
+  assert.match(api, /fetchAllPages\(\(start, end\) =>/);
+  assert.match(api, /chunks\(placementIds, 200\)/);
+  assert.match(api, /completeness: \{ complete: true, rowCounts:/);
+  assert.match(api, /rowCounts, totalRows/);
+  assert.doesNotMatch(api.slice(api.indexOf("case 'getInstitutionAnalytics':"), api.indexOf("case 'getInstitutionGovernance':")), /\.limit\((2000|10000|5000)\)/);
+  assert.match(api, /recordType: 'dailyRecord'/);
+  assert.match(api, /recordType: 'assessment'/);
+  assert.match(api, /recordType: 'visit'/);
 });
 
 test('governance data remains institution-scoped and includes report generation', () => {
@@ -48,6 +55,10 @@ test('configuration workspace exposes validation, loading, errors, metrics and e
   assert.match(page, /Publish new version/);
   assert.match(page, /Export JSON/);
   assert.match(page, /Export CSV/);
+  assert.match(page, /setPrintReport\(result\.report\)/);
+  assert.match(page, /window\.print\(\)/);
+  assert.match(page, /Generated institution report/);
+  assert.match(page, /save as PDF/);
   assert.match(page, /Accumulated hours/);
   assert.match(page, /Competency gaps/);
   assert.match(page, /Existing submissions keep their historical configuration/);

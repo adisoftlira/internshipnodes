@@ -15,7 +15,7 @@
     "test:phase2-1-oversight": "node --test tests/phase2-1-logbook-oversight.test.mjs",
     "test:phase2-supervision": "node --test tests/phase2-university-supervision.test.mjs",
     "test:phase2-admin-operations": "node --test tests/phase2-admin-operational.test.mjs",
-    "test:phase3-institution": "node --test tests/phase3-institution-configuration.test.mjs",
+    "test:phase3-institution": "node --test tests/phase3-institution-configuration.test.mjs tests/phase3-reporting-exports.test.mjs",
     "test:phase3-admin-bulk": "node --test tests/phase3-admin-bulk.test.mjs",
     "test:phase3-health": "node --test tests/phase3-operational-health.test.mjs",
     "test:media": "node --test tests/media-management.test.mjs",
