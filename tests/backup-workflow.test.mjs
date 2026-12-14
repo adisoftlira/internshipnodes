@@ -5,6 +5,8 @@ import test from 'node:test';
 const root = new URL('../', import.meta.url);
 const script = await readFile(new URL('scripts/backup-production-to-r2.sh', root), 'utf8');
 const resetScript = await readFile(new URL('scripts/reset-restore-test-target.sh', root), 'utf8');
+const targetValidator = await readFile(new URL('scripts/supabase_target_validation.py', root), 'utf8');
+const targetValidatorTests = await readFile(new URL('tests/test_supabase_target_validation.py', root), 'utf8');
 const promotionScript = await readFile(new URL('scripts/promote-r2-backup.sh', root), 'utf8');
 const backupWorkflow = await readFile(new URL('.github/workflows/backup-production-to-r2.yml', root), 'utf8');
 const migrationWorkflow = await readFile(new URL('.github/workflows/apply-supabase-migrations.yml', root), 'utf8');
@@ -32,13 +34,19 @@ test('backup workflow installs the Supabase CLI and validates the non-production
   assert.match(backupWorkflow, /supabase\/setup-cli@v1/, 'backup job must install Supabase CLI');
   assert.match(script, /docker info/, 'Supabase CLI dump must have Docker available');
   assert.match(backupWorkflow, /RESTORE_TEST_DB_URL/, 'restore test connection must be configured');
+  assert.match(backupWorkflow, /python3 tests\/test_supabase_target_validation\.py/);
+  assert.match(backupWorkflow, /python3 scripts\/supabase_target_validation\.py/);
+  assert.match(script, /python3 scripts\/supabase_target_validation\.py/);
+  assert.match(resetScript, /python3 scripts\/supabase_target_validation\.py/);
   assert.match(resetScript, /SUPABASE_PROJECT_REF/);
   assert.match(resetScript, /RESTORE_TEST_PROJECT_REF/);
-  assert.match(resetScript, /api\.supabase\.com\/v1\/projects\/\$\{project_ref\}/, 'project validation must use direct identity lookups');
-  assert.match(resetScript, /ACTIVE_HEALTHY/, 'project validation must require a healthy active project');
-  assert.match(resetScript, /reported ref=.*status=/, 'project validation must identify the failing non-secret project status');
+  assert.doesNotMatch(resetScript, /SUPABASE_ACCESS_TOKEN|api\.supabase\.com|curl\b/, 'restore resets must not depend on a Management API PAT');
+  assert.match(resetScript, /Production database connection preflight failed/);
+  assert.match(resetScript, /Restore-test database connection preflight failed/);
   assert.match(resetScript, /SUPABASE_PROJECT_REF.*RESTORE_TEST_PROJECT_REF|RESTORE_TEST_PROJECT_REF.*SUPABASE_PROJECT_REF/s, 'reset must compare production and restore project identities');
   assert.match(resetScript, /DROP SCHEMA public CASCADE/);
+  assert.match(resetScript, /DROP SCHEMA public CASCADE[\s\S]*remaining_state=/, 'verify the target is empty after reset, not before, so future rehearsals remain repeatable');
+  assert.doesNotMatch(resetScript, /still contains application or Auth state before reset/);
   assert.match(resetScript, /--single-transaction --file=- <<'SQL'/, 'stdin reset SQL must be passed through -f so the transaction option applies');
   assert.match(resetScript, /pg_catalog\.pg_tables/);
   assert.match(resetScript, /schemaname = 'storage'[\s\S]*tablename IN \('buckets_vectors', 'vector_indexes'\)/, 'do not truncate provider tables excluded from the backup data dump');
@@ -53,6 +61,31 @@ test('backup workflow installs the Supabase CLI and validates the non-production
   assert.match(script, /PGCONNECT_TIMEOUT/, 'bound database connection attempts');
   assert.match(script, /AWS_RETRY_MODE/, 'enable bounded AWS client retries');
   assert.match(script, /AWS_MAX_ATTEMPTS/, 'cap AWS client retry attempts');
+});
+
+test('database URL identity checks bind both credentials to their configured Supabase projects', () => {
+  assert.match(targetValidator, /db\.\{project_ref\}\.supabase\.co/);
+  assert.match(targetValidator, /pooler\.supabase\.com/);
+  assert.match(targetValidator, /username\.rsplit\("\."/);
+  assert.match(targetValidator, /SUPABASE_PROJECT_REF/);
+  assert.match(targetValidator, /RESTORE_TEST_PROJECT_REF/);
+  assert.match(targetValidator, /sslmode/);
+  assert.match(targetValidator, /URI-encode reserved characters/);
+  assert.match(targetValidatorTests, /test_direct_database_hosts_must_match/);
+  assert.match(targetValidatorTests, /test_pooler_username_must_match/);
+  assert.match(targetValidatorTests, /test_restore_target_must_be_a_different_project/);
+  assert.match(targetValidatorTests, /test_malformed_percent_encoding_is_rejected_without_echoing_url/);
+});
+
+test('only Edge Function deployment retains a scoped Supabase PAT with safe failure diagnostics', () => {
+  assert.doesNotMatch(backupWorkflow, /secrets\.SUPABASE_ACCESS_TOKEN/);
+  assert.doesNotMatch(migrationWorkflow, /secrets\.SUPABASE_ACCESS_TOKEN/);
+  assert.match(deploymentWorkflow, /SUPABASE_ACCESS_TOKEN/);
+  assert.match(deploymentWorkflow, /supabase functions deploy app-api/);
+  assert.match(deploymentWorkflow, /Edge Functions Read and Write/);
+  assert.match(deploymentWorkflow, /HTTP 401/);
+  assert.match(deploymentWorkflow, /missing_permissions/);
+  assert.match(deploymentWorkflow, /response body intentionally omitted/);
 });
 
 test('backup uses Supabase-aware role, schema, and data dumps instead of raw pg_dump archives', () => {

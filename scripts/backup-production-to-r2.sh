@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+: "${SUPABASE_PROJECT_REF:?SUPABASE_PROJECT_REF must be configured}"
+: "${RESTORE_TEST_PROJECT_REF:?RESTORE_TEST_PROJECT_REF must be configured}"
 : "${SUPABASE_DB_URL:?SUPABASE_DB_URL must be configured}"
 : "${R2_ENDPOINT:?R2_ENDPOINT must be configured}"
 : "${R2_ACCESS_KEY_ID:?R2_ACCESS_KEY_ID must be configured}"
@@ -30,8 +32,10 @@ schema_backup_schemas="public"
 for command in supabase psql openssl aws tar sha256sum; do
   command -v "$command" >/dev/null 2>&1 || { echo "$command is required" >&2; exit 1; }
 done
+command -v python3 >/dev/null 2>&1 || { echo "python3 is required" >&2; exit 1; }
 command -v docker >/dev/null 2>&1 || { echo "docker is required by supabase db dump" >&2; exit 1; }
 docker info >/dev/null 2>&1 || { echo "Docker must be available to create Supabase CLI dumps" >&2; exit 1; }
+python3 scripts/supabase_target_validation.py
 
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
