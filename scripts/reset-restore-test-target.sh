@@ -51,8 +51,10 @@ jq -e \
 # Reset application objects and restore-test provider data only. The production
 # URL is never used by the destructive statement below, and provider schemas
 # themselves are preserved so Supabase can continue managing them.
+# Keep this cleanup aligned with the backup dump's excluded provider tables.
+# Read stdin with -f so psql applies --single-transaction to the whole reset.
 psql "$RESTORE_TEST_DB_URL" --no-psqlrc --set ON_ERROR_STOP=1 \
-  --single-transaction <<'SQL'
+  --single-transaction --file=- <<'SQL'
 DROP SCHEMA public CASCADE;
 CREATE SCHEMA public;
 GRANT USAGE ON SCHEMA public TO postgres, anon, authenticated, service_role;
@@ -67,6 +69,7 @@ BEGIN
     FROM pg_catalog.pg_tables
     WHERE schemaname IN ('auth', 'storage')
       AND tablename NOT LIKE '%migration%'
+      AND NOT (schemaname = 'storage' AND tablename IN ('buckets_vectors', 'vector_indexes'))
   LOOP
     EXECUTE format('TRUNCATE TABLE %I.%I CASCADE', relation.schemaname, relation.tablename);
   END LOOP;

@@ -24,7 +24,10 @@ test('backup workflow installs the Supabase CLI and validates the non-production
   assert.match(resetScript, /RESTORE_TEST_PROJECT_REF/);
   assert.match(resetScript, /SUPABASE_PROJECT_REF.*RESTORE_TEST_PROJECT_REF|RESTORE_TEST_PROJECT_REF.*SUPABASE_PROJECT_REF/s, 'reset must compare production and restore project identities');
   assert.match(resetScript, /DROP SCHEMA public CASCADE/);
+  assert.match(resetScript, /--single-transaction --file=- <<'SQL'/, 'stdin reset SQL must be passed through -f so the transaction option applies');
   assert.match(resetScript, /pg_catalog\.pg_tables/);
+  assert.match(resetScript, /schemaname = 'storage'[\s\S]*tablename IN \('buckets_vectors', 'vector_indexes'\)/, 'do not truncate provider tables excluded from the backup data dump');
+  assert.match(script, /-x "storage\.buckets_vectors" -x "storage\.vector_indexes"/, 'reset exclusions must match provider-table exclusions in the backup');
   assert.doesNotMatch(resetScript, /DROP SCHEMA (auth|storage)/, 'provider schemas must never be dropped');
   assert.match(script, /to_regclass\('public\.profiles'\)/, 'verify an empty application schema after isolated reset');
   assert.match(script, /FROM auth\.users LIMIT 1/, 'verify an empty Auth data set after isolated reset');
