@@ -6,6 +6,9 @@ const api = fs.readFileSync('supabase/functions/app-api/index.ts', 'utf8');
 const adminPage = fs.readFileSync('src/pages/AdminPage.tsx', 'utf8');
 const migration = fs.readFileSync('supabase/migrations/20261213140000_phase1_admin_access_data_integrity.sql', 'utf8');
 const laterConfigurationMigration = fs.readFileSync('supabase/migrations/20261214090000_phase3_institution_configuration_analytics.sql', 'utf8');
+const privilegeMigration = fs.readFileSync('supabase/migrations/20261214120000_phase2_admin_rpc_privilege_hardening.sql', 'utf8');
+const productionVerifier = fs.readFileSync('scripts/verify-production-schema.sh', 'utf8');
+const migrationWorkflow = fs.readFileSync('.github/workflows/apply-supabase-migrations.yml', 'utf8');
 
 function normalized(value) { return value.toLowerCase(); }
 
@@ -75,4 +78,23 @@ test('Phase 1 owns the audit scope prerequisite before later migrations reuse it
   assert.match(migration, /alter table public\.audit_logs[\s\S]*add column if not exists institution_id uuid references public\.institutions\(id\)/);
   assert.match(migration, /insert into public\.audit_logs \([^)]*institution_id/);
   assert.match(laterConfigurationMigration, /alter table public\.audit_logs add column if not exists institution_id/);
+});
+
+test('administrative RPCs are executable only by service_role and production verification enforces the grants', () => {
+  const functions = [
+    'admin_change_placement_status',
+    'admin_change_placement_supervisor',
+    'admin_dashboard_metrics',
+  ];
+  for (const fn of functions) {
+    assert.match(privilegeMigration, new RegExp(`revoke all on function public\\.${fn}\\([^;]+?\\)\\s+from public, anon, authenticated`, 'i'));
+    assert.match(privilegeMigration, new RegExp(`grant execute on function public\\.${fn}\\([^;]+?\\)\\s+to service_role`, 'i'));
+  }
+  assert.match(privilegeMigration, /has_function_privilege\('anon'[\s\S]*has_function_privilege\('authenticated'/i);
+  assert.match(privilegeMigration, /acl\.grantee = 0[\s\S]*acl\.privilege_type = 'EXECUTE'/i);
+  assert.match(privilegeMigration, /has_function_privilege\('service_role'/i);
+  assert.match(productionVerifier, /20261214120000/);
+  assert.match(productionVerifier, /Administrative RPC is executable by anon or authenticated/);
+  assert.match(productionVerifier, /Administrative RPC still grants EXECUTE to PUBLIC/);
+  assert.match(migrationWorkflow, /20261214120000_phase2_admin_rpc_privilege_hardening\.sql/);
 });
