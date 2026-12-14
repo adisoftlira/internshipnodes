@@ -8,6 +8,7 @@ const migration = await readFile(new URL('supabase/migrations/20261209130000_rec
 const schema = await readFile(new URL('supabase/migrations/20261208230000_initial_application_schema.sql', root), 'utf8');
 const browserApi = await readFile(new URL('src/lib/api.ts', root), 'utf8');
 const r2 = await readFile(new URL('supabase/functions/app-api/r2.ts', root), 'utf8');
+const adminPage = await readFile(new URL('src/pages/AdminPage.tsx', root), 'utf8');
 const contains = (source, pattern, message) => assert.ok(pattern.test(source), message);
 
 test('JWT identity and role come from verified Auth and the trusted profiles row', () => {
@@ -118,6 +119,14 @@ test('R2 file workflows keep credentials server-side and enforce signed, scoped 
   contains(api, /active\('student'\)[\s\S]*?createLogbookAttachmentUpload|case 'createLogbookAttachmentUpload':[\s\S]*?active\('student'\)/, 'logbook uploads must require an active student');
   assert.doesNotMatch(api, /FILE_STORAGE_PHASE4/);
   assert.doesNotMatch(api, /saved_events|event_bookmarks/);
+});
+
+test('registration document review uses short-lived signed access and denies non-admin cross-user requests', () => {
+  contains(adminPage, /Review document/, 'registration review must expose document review');
+  contains(adminPage, /createProfileDownload[\s\S]*?kind: 'verificationDocument'/, 'the UI must request the existing verification-document API action');
+  contains(adminPage, /window\.open\('about:blank', '_blank'\)[\s\S]*?popup\.opener = null[\s\S]*?popup\.location\.replace\(result\.url\)/, 'private document URLs must open safely in a new tab');
+  contains(api, /case 'createProfileDownload':[\s\S]*?profileFileTarget\(ctx, uid, kind\)[\s\S]*?signedDownloadUrl\(r2Config\(\), String\(data\.object_key\), String\(data\.content_type\)\)/, 'downloads must pass the server-side profile-file authorization path');
+  contains(api, /async function profileFileTarget\(ctx: Context, uid: string, kind: 'cv' \| 'verificationDocument'\): Promise<Dict> \{[\s\S]*?if \(actor\.profile\.role === 'platformAdmin'\) \{ admin\(actor\); return getProfile\(ctx\.service\(\), uid\); \}[\s\S]*?else fail\(403, 'FORBIDDEN'/, 'cross-user verification files must be restricted to active platform admins');
 });
 
 test('the Phase 2 policy count is documented from actual declarations', () => {

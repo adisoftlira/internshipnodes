@@ -61,7 +61,12 @@ const contentFields: Record<ContentCollection, { name: string; label: string; mu
   testimonials: [{ name: 'quote', label: 'Testimonial', multiline: true }, { name: 'author', label: 'Author' }, { name: 'organization', label: 'Organisation' }],
 };
 
-function csvCell(value: unknown) { let text = value instanceof Date ? value.toISOString() : typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value ?? ''); if (/^[\s]*[=+@\-]/.test(text)) text = `'${text}`; return `"${text.replace(/"/g, '""')}"`; }
+function exportSafeValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(exportSafeValue);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([key]) => !/cv|document|private|storage|token|secret/i.test(key)).map(([key, item]) => [key, exportSafeValue(item)]));
+}
+function csvCell(value: unknown) { const safe = exportSafeValue(value); let text = safe instanceof Date ? safe.toISOString() : typeof safe === 'object' && safe !== null ? JSON.stringify(safe) : String(safe ?? ''); if (/^[\s]*[=+@\-]/.test(text)) text = `'${text}`; return `"${text.replace(/"/g, '""')}"`; }
 function asString(value: unknown, fallback = '') { return typeof value === 'string' ? value : fallback; }
 function dateInputValue(value: unknown) { const text = asString(value); return text.length >= 10 ? text.slice(0, 10) : text; }
 function dateLabel(value: unknown) {
@@ -115,6 +120,8 @@ export function AdminPage() {
   const [reportHistory, setReportHistory] = useState<string[]>([]);
   const [reportMeta, setReportMeta] = useState({ scanned: 0, total: 0, filteredTotal: 0, pageSize: 25, sortBy: 'created_at', sortDir: 'desc' });
   const [reportLoading, setReportLoading] = useState(false);
+  const [reportExportLoading, setReportExportLoading] = useState(false);
+  const [reportExportScanned, setReportExportScanned] = useState(0);
   const [listing, setListing] = useState<Record<string, string> | null>(null);
   const [editingListingId, setEditingListingId] = useState('');
   const [contentCollection, setContentCollection] = useState<ContentCollection>('events');
@@ -126,6 +133,7 @@ export function AdminPage() {
   const [editingNetworkId, setEditingNetworkId] = useState('');
   const [networkFormOpen, setNetworkFormOpen] = useState(false);
   const [siteSettingsDraft, setSiteSettingsDraft] = useState('');
+  const [openingVerificationDocumentId, setOpeningVerificationDocumentId] = useState('');
 
   const reload = useCallback(async () => {
     if (!verified) return;
@@ -155,6 +163,24 @@ export function AdminPage() {
     } catch (cause) {
       setActionErrorText(actionError(cause));
       return false;
+    }
+  }
+
+  async function openVerificationDocument(uid: string) {
+    if (!verified) { setActionErrorText('Sign in with an authorized administrator account before opening a private document.'); return; }
+    const popup = window.open('about:blank', '_blank');
+    if (!popup) { setActionErrorText('Allow pop-ups for this site to open the private verification document.'); return; }
+    popup.opener = null;
+    setOpeningVerificationDocumentId(uid);
+    setActionErrorText('');
+    try {
+      const result = await callAdminApi<{ url: string }>('createProfileDownload', { uid, kind: 'verificationDocument' });
+      popup.location.replace(result.url);
+    } catch (cause) {
+      popup.close();
+      setActionErrorText(actionError(cause));
+    } finally {
+      setOpeningVerificationDocumentId('');
     }
   }
 
@@ -326,7 +352,30 @@ export function AdminPage() {
         <MetricCard label="Verified institutions" value={data.metrics.institutions?.byStatus?.verified ?? 0} note="Verified institution records" />
         <MetricCard label="Open enquiries" value={newEnquiries} note="Submitted contact and partnership requests" />
       </div>
-      <section className="section"><Card className="stack"><div className="cluster cluster--between"><div><h2>Registration review queue</h2><p className="muted small">Verify the applicant and affiliation before activating privileged account access.</p></div><Tag tone={pendingRegistrations.length ? 'warning' : 'success'}>{pendingRegistrations.length} pending</Tag></div>{pendingRegistrations.length ? <div className="table-wrap"><table><thead><tr><th>Applicant</th><th>Requested access</th><th>Affiliation</th><th>Submitted</th><th>Decision</th></tr></thead><tbody>{pendingRegistrations.map((item) => { const role = asString(item.role); const affiliation = role === 'hostSupervisor' ? asString(item.organizationName, asString(item.organizationId, '—')) : asString(item.institutionName, asString(item.institutionId, '—')); return <tr key={item.id}><td><strong>{currentUserLabel(item)}</strong><br /><span className="muted small">{asString(item.email)} · {asString(item.phone)}</span></td><td>{roleLabels[role as AccountRole] ?? role}</td><td>{affiliation}<br /><span className="muted small">{asString(item.town)} · {asString(item.region)} · {asString(item.contactEmail)}</span></td><td>{dateLabel(item.createdAt)}</td><td><div className="cluster"><Button size="small" variant="primary" onClick={() => { if (window.confirm(`Approve ${currentUserLabel(item)}? This verifies the linked affiliation and activates the account.`)) void runCallable('reviewRegistration', { uid: item.id, decision: 'approved' }, 'Registration approved.'); }}>Approve</Button><Button size="small" variant="danger" onClick={() => { if (window.confirm(`Reject ${currentUserLabel(item)}? The account and linked affiliation will remain inaccessible.`)) void runCallable('reviewRegistration', { uid: item.id, decision: 'rejected' }, 'Registration rejected.'); }}>Reject</Button></div></td></tr>; })}</tbody></table></div> : <EmptyState title="No pending registrations">New host and university registrations will appear here after email confirmation.</EmptyState>}<p className="form-hint">Student profiles activate after email confirmation. Staff and coordinator registrations remain pending until an administrator approves them.</p></Card></section>
+      <section className="section">
+        <Card className="stack">
+          <div className="cluster cluster--between">
+            <div><h2>Registration review queue</h2><p className="muted small">Review submitted details and private verification documents before activating privileged account access.</p></div>
+            <Tag tone={pendingRegistrations.length ? 'warning' : 'success'}>{pendingRegistrations.length} pending</Tag>
+          </div>
+          {pendingRegistrations.length ? <div className="table-wrap"><table>
+            <thead><tr><th>Applicant</th><th>Requested access</th><th>Affiliation</th><th>Submitted</th><th>Verification document</th><th>Decision</th></tr></thead>
+            <tbody>{pendingRegistrations.map((item) => {
+              const role = asString(item.role);
+              const affiliation = role === 'hostSupervisor' ? asString(item.organizationName, asString(item.organizationId, '—')) : asString(item.institutionName, asString(item.institutionId, '—'));
+              return <tr key={item.id}>
+                <td><strong>{currentUserLabel(item)}</strong><br /><span className="muted small">{asString(item.email)} · {asString(item.phone)}</span></td>
+                <td>{roleLabels[role as AccountRole] ?? role}</td>
+                <td>{affiliation}<br /><span className="muted small">{asString(item.town)} · {asString(item.region)} · {asString(item.contactEmail)}</span></td>
+                <td>{dateLabel(item.createdAt)}</td>
+                <td>{['hostSupervisor', 'universityCoordinator'].includes(role) ? <Button size="small" variant="secondary" disabled={Boolean(openingVerificationDocumentId)} onClick={() => void openVerificationDocument(item.id)}>{openingVerificationDocumentId === item.id ? 'Opening…' : 'Review document'}</Button> : <span className="muted">Not required</span>}</td>
+                <td><div className="cluster"><Button size="small" variant="primary" onClick={() => { if (window.confirm(`Approve ${currentUserLabel(item)}? This verifies the linked affiliation and activates the account.`)) void runCallable('reviewRegistration', { uid: item.id, decision: 'approved' }, 'Registration approved.'); }}>Approve</Button><Button size="small" variant="danger" onClick={() => { if (window.confirm(`Reject ${currentUserLabel(item)}? The account and linked affiliation will remain inaccessible.`)) void runCallable('reviewRegistration', { uid: item.id, decision: 'rejected' }, 'Registration rejected.'); }}>Reject</Button></div></td>
+              </tr>;
+            })}</tbody>
+          </table></div> : <EmptyState title="No pending registrations">New host and university registrations will appear here after email confirmation.</EmptyState>}
+          <p className="form-hint">Private verification files open through short-lived signed URLs. Student profiles activate after email confirmation; staff and coordinator registrations remain pending until an administrator approves them.</p>
+        </Card>
+      </section>
       <section className="section grid grid--two" aria-label="Review queues and recent activity">
         <Card className="stack">
           <div className="cluster cluster--between"><h2>Awaiting attention</h2><Tag tone="warning">Review queue</Tag></div>
@@ -498,25 +547,52 @@ export function AdminPage() {
     } catch (cause) { setActionErrorText(actionError(cause)); }
     finally { setReportLoading(false); }
   }
-  function exportReportCsv() {
-    if (!reportRows.length) return;
-    const fields = Array.from(new Set(reportRows.flatMap((row) => Object.keys(row).filter((key) => !/cv|document|private|storage|token/i.test(key)))));
-    const csv = [fields.map(csvCell).join(','), ...reportRows.map((row) => fields.map((key) => csvCell(row[key])).join(','))].join('\r\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url; anchor.download = `internshipnodes-${reportCollection}-page.csv`; anchor.click();
-    URL.revokeObjectURL(url);
+  async function exportReportCsv() {
+    if (!reportRows.length || reportExportLoading) return;
+    const collection = reportCollection;
+    const filters = { ...reportFilters };
+    setReportExportLoading(true);
+    setReportExportScanned(0);
+    setActionErrorText('');
+    try {
+      const exportRows: Row[] = [];
+      let cursor: string | undefined;
+      let expectedTotal: number | undefined;
+      let expectedFilteredTotal: number | undefined;
+      do {
+        const result = await callAdminApi<{ records: Row[]; nextCursor: string | null; total: number; filteredTotal: number }>('adminQueryRecords', {
+          collection, ...filters, ...(cursor ? { cursor } : {}), pageSize: 100,
+        });
+        if (expectedTotal === undefined) {
+          expectedTotal = result.total; expectedFilteredTotal = result.filteredTotal;
+          setReportMeta((current) => ({ ...current, total: result.total, filteredTotal: result.filteredTotal }));
+        }
+        else if (result.total !== expectedTotal || result.filteredTotal !== expectedFilteredTotal) throw new Error('The matching record count changed during export. Run the report again and retry.');
+        exportRows.push(...result.records);
+        setReportExportScanned(exportRows.length);
+        cursor = result.nextCursor || undefined;
+        if (expectedFilteredTotal !== undefined && exportRows.length > expectedFilteredTotal) throw new Error('The result set changed during export. Run the report again and retry.');
+      } while (cursor);
+      if (exportRows.length !== expectedFilteredTotal) throw new Error('The export did not include every matching record. Run the report again and retry.');
+      const fields = Array.from(new Set(exportRows.flatMap((row) => Object.keys(row).filter((key) => !/cv|document|private|storage|token|secret/i.test(key)))));
+      const csv = ['\uFEFF' + fields.map(csvCell).join(','), ...exportRows.map((row) => fields.map((key) => csvCell(row[key])).join(','))].join('\r\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url; anchor.download = `internshipnodes-${collection}-filtered.csv`; anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    } catch (cause) { setActionErrorText(actionError(cause)); }
+    finally { setReportExportLoading(false); }
   }
   function renderReports() {
-    return <section className="stack"><div><h2>Platform reports and record search</h2><p className="muted small">Search and filter records on the server by date, status, region, sort field, and direction. Results are paged in groups of 25 with exact filtered totals; CSV export contains only the visible page.</p></div>
+    return <section className="stack"><div><h2>Platform reports and record search</h2><p className="muted small">Search and filter records on the server by date, status, region, sort field, and direction. Results are paged in groups of 25 with exact filtered totals. CSV export retrieves every matching page and omits private document and storage fields.</p></div>
       <Card className="stack"><div className="form-row"><label>Record type<select value={reportCollection} onChange={(event) => { setReportCollection(event.target.value); setReportRows([]); setReportCursor(null); setReportHistory([]); }}><option value="users">Students and accounts</option><option value="organizations">Host organisations</option><option value="institutions">Institutions</option><option value="placementRequests">Placement requests</option><option value="internships">Listings</option><option value="applications">Applications</option><option value="placements">Placements</option><option value="logbookEntries">Logbook entries</option><option value="enquiries">Enquiries</option><option value="auditLogs">Audit records</option></select></label><label>Search<input value={reportFilters.q} maxLength={120} onChange={(event) => setReportFilters({ ...reportFilters, q: event.target.value })} placeholder="Name, location, title, or ID" /></label></div>
         <div className="form-row"><label>Status<input value={reportFilters.status} maxLength={40} onChange={(event) => setReportFilters({ ...reportFilters, status: event.target.value })} placeholder="Any status" /></label><label>Region<select value={reportFilters.region} onChange={(event) => setReportFilters({ ...reportFilters, region: event.target.value })}><option value="">All regions</option>{['Central', 'Eastern', 'Northern', 'Western'].map((region) => <option key={region}>{region}</option>)}</select></label></div>
         <div className="form-row"><label>Created from<input type="date" value={reportFilters.from} onChange={(event) => setReportFilters({ ...reportFilters, from: event.target.value ? `${event.target.value}T00:00:00.000Z` : '' })} /></label><label>Created through<input type="date" value={reportFilters.to.slice(0, 10)} onChange={(event) => setReportFilters({ ...reportFilters, to: event.target.value ? `${event.target.value}T23:59:59.999Z` : '' })} /></label><label>Sort field<select value={reportFilters.sortBy} onChange={(event) => setReportFilters({ ...reportFilters, sortBy: event.target.value })}><option value="created_at">Created</option><option value="name">Name</option><option value="title">Title</option><option value="status">Status</option></select></label><label>Direction<select value={reportFilters.sortDir} onChange={(event) => setReportFilters({ ...reportFilters, sortDir: event.target.value })}><option value="desc">Descending</option><option value="asc">Ascending</option></select></label></div>
-        <div className="cluster"><Button variant="primary" disabled={reportLoading} onClick={() => { setReportHistory([]); void loadAdminReport(); }}>{reportLoading ? 'Searching…' : 'Run report'}</Button><Button variant="secondary" disabled={!reportRows.length} onClick={exportReportCsv}>Export visible page (CSV)</Button></div>
+        <div className="cluster"><Button variant="primary" disabled={reportLoading || reportExportLoading} onClick={() => { setReportHistory([]); void loadAdminReport(); }}>{reportLoading ? 'Searching…' : 'Run report'}</Button><Button variant="secondary" disabled={!reportRows.length || reportLoading || reportExportLoading} onClick={() => void exportReportCsv()}>{reportExportLoading ? `Exporting ${reportExportScanned} of ${reportMeta.filteredTotal}…` : 'Export all matching records (CSV)'}</Button></div>
       </Card>
-      {(reportRows.length > 0 || reportCursor) && <Card><p className="form-hint">{reportRows.length} records shown · {reportMeta.filteredTotal} matching of {reportMeta.total} total records. Export scope: this page only.</p><div className="table-wrap"><table><thead><tr><th>Record</th><th>Status / role</th><th>Region</th><th>Created</th><th>ID</th></tr></thead><tbody>{reportRows.map((row) => <tr key={row.id}><td><strong>{asString(row.displayName, asString(row.name, asString(row.title, asString(row.internshipTitle, asString(row.topic, asString(row.action, asString(row.email, row.id)))))))}</strong></td><td>{displayStatus(row.status ?? row.role ?? row.kind ?? '—')}</td><td>{asString(row.region, '—')}</td><td>{dateLabel(row.createdAt)}</td><td>{row.id}</td></tr>)}</tbody></table></div><div className="cluster cluster mt-12"><Button size="small" variant="secondary" disabled={!reportHistory.length || reportLoading} onClick={() => { const previous = reportHistory.at(-1); setReportHistory((history) => history.slice(0, -1)); void loadAdminReport(previous || undefined); }}>Previous page</Button><Button size="small" variant="secondary" disabled={!reportCursor || reportLoading} onClick={() => { const currentCursor = reportCursor; if (currentCursor) setReportHistory((history) => [...history, reportCurrentCursor]); void loadAdminReport(currentCursor || undefined); }}>Next page</Button></div></Card>}
-      {!reportRows.length && !reportCursor && !reportLoading && <EmptyState title="No report results">Run a report to search records with server-side filters. Exports are bounded to a visible page and omit private document/storage fields.</EmptyState>}
+      {(reportRows.length > 0 || reportCursor) && <Card><p className="form-hint">{reportRows.length} records shown · {reportMeta.filteredTotal} matching of {reportMeta.total} total records. CSV export includes all matching pages and confirms the exact filtered count.</p><div className="table-wrap"><table><thead><tr><th>Record</th><th>Status / role</th><th>Region</th><th>Created</th><th>ID</th></tr></thead><tbody>{reportRows.map((row) => <tr key={row.id}><td><strong>{asString(row.displayName, asString(row.name, asString(row.title, asString(row.internshipTitle, asString(row.topic, asString(row.action, asString(row.email, row.id)))))))}</strong></td><td>{displayStatus(row.status ?? row.role ?? row.kind ?? '—')}</td><td>{asString(row.region, '—')}</td><td>{dateLabel(row.createdAt)}</td><td>{row.id}</td></tr>)}</tbody></table></div><div className="cluster cluster mt-12"><Button size="small" variant="secondary" disabled={!reportHistory.length || reportLoading || reportExportLoading} onClick={() => { const previous = reportHistory.at(-1); setReportHistory((history) => history.slice(0, -1)); void loadAdminReport(previous || undefined); }}>Previous page</Button><Button size="small" variant="secondary" disabled={!reportCursor || reportLoading || reportExportLoading} onClick={() => { const currentCursor = reportCursor; if (currentCursor) setReportHistory((history) => [...history, reportCurrentCursor]); void loadAdminReport(currentCursor || undefined); }}>Next page</Button></div></Card>}
+      {!reportRows.length && !reportCursor && !reportLoading && <EmptyState title="No report results">Run a report to search records with server-side filters. CSV includes all matching records and omits private document/storage fields.</EmptyState>}
     </section>;
   }
   function renderAudit() {

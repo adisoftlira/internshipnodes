@@ -210,6 +210,21 @@ function camel(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value as Dict).map(([key, item]) => [key.replace(/_([a-z])/g, (_match, letter: string) => letter.toUpperCase()), camel(item)]));
 }
 function asDict(value: unknown): Dict { return value && typeof value === 'object' && !Array.isArray(value) ? value as Dict : {}; }
+async function fetchAllPages(makeQuery: (start: number, end: number) => any, pageSize = 500): Promise<Dict[]> {
+  const records: Dict[] = [];
+  for (let start = 0; ; start += pageSize) {
+    const { data, error } = await makeQuery(start, start + pageSize - 1);
+    if (error) throw error;
+    const page = (data ?? []) as Dict[];
+    records.push(...page);
+    if (page.length < pageSize) return records;
+  }
+}
+function chunks<T>(items: T[], size: number): T[][] {
+  const result: T[][] = [];
+  for (let start = 0; start < items.length; start += size) result.push(items.slice(start, start + size));
+  return result;
+}
 function isMainAdmin(actor: Actor): boolean { return actor.profile.protected_admin === true; }
 function activeRole(actor: Actor, ...roles: string[]): void {
   if (actor.profile.status !== 'active' || (roles.length && !roles.includes(String(actor.profile.role)))) fail(403, 'FORBIDDEN', 'Your account is not authorized for this operation.');
@@ -1964,42 +1979,81 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       mustInstitutionManager();
       const institutionId = institutionScope(); const filters = asDict(payload.filters);
       const programmeKey = filters.programmeKey ? text(filters.programmeKey, 'Programme key', 120) : ''; const status = filters.placementStatus ? enumValue(filters.placementStatus, 'Placement status', ['active', 'completed', 'cancelled', 'archived']) : '';
-      let placementQuery = service().from('placements').select('id,student_id,internship_id,organization_id,institution_id,status,start_date,end_date').eq('institution_id', institutionId);
-      if (programmeKey) placementQuery = placementQuery.eq('programme_key', programmeKey); if (status) placementQuery = placementQuery.eq('status', status);
-      const { data: placements, error: placementError } = await placementQuery.limit(2000); if (placementError) throw placementError;
-      const placementRows = (placements ?? []) as Dict[]; const placementIds = placementRows.map((row) => String(row.id)); const studentIds = [...new Set(placementRows.map((row) => String(row.student_id)))];
-      const [{ data: daily, error: dailyError }, { data: attendance, error: attendanceError }, { data: weekly, error: weeklyError }, { data: visits, error: visitsError }, { data: assessments, error: assessmentError }, { data: competencies, error: competencyError }] = await Promise.all([
-        placementIds.length ? service().from('logbook_daily_records').select('placement_id,status,hours_spent,student_id').in('placement_id', placementIds).limit(10000) : Promise.resolve({ data: [], error: null }),
-        placementIds.length ? service().from('logbook_attendance').select('placement_id,status,hours_worked').in('placement_id', placementIds).limit(10000) : Promise.resolve({ data: [], error: null }),
-        placementIds.length ? service().from('logbook_weekly_reports').select('placement_id,status,total_hours').in('placement_id', placementIds).limit(10000) : Promise.resolve({ data: [], error: null }),
-        placementIds.length ? service().from('coordinator_visits').select('placement_id,status,visit_at,follow_up_date').in('placement_id', placementIds).limit(5000) : Promise.resolve({ data: [], error: null }),
-        placementIds.length ? service().from('placement_assessments').select('placement_id,status,overall_score,assessor_role').in('placement_id', placementIds).limit(5000) : Promise.resolve({ data: [], error: null }),
-        placementIds.length ? service().from('placement_competencies').select('placement_id,status').in('placement_id', placementIds).limit(5000) : Promise.resolve({ data: [], error: null }),
+      const placementRows = await fetchAllPages((start, end) => {
+        let query = service().from('placements').select('id,student_id,internship_id,organization_id,institution_id,status,start_date,end_date').eq('institution_id', institutionId);
+        if (programmeKey) query = query.eq('programme_key', programmeKey); if (status) query = query.eq('status', status);
+        return query.order('id', { ascending: true }).range(start, end);
+      });
+      const placementIds = placementRows.map((row) => String(row.id)); const studentIds = [...new Set(placementRows.map((row) => String(row.student_id)))];
+      const fetchPlacementRows = async (table: string, columns: string, orderBy = 'id') => {
+        const results: Dict[] = [];
+        for (const placementGroup of chunks(placementIds, 200)) {
+          results.push(...await fetchAllPages((start, end) => service().from(table).select(columns).in('placement_id', placementGroup).order(orderBy, { ascending: false }).order('id', { ascending: false }).range(start, end)));
+        }
+        return results;
+      };
+      const [dailyRows, attendanceRows, weeklyRows, visitRows, assessmentRows, competencyRows] = await Promise.all([
+        fetchPlacementRows('logbook_daily_records', 'id,placement_id,status,hours_spent,student_id'),
+        fetchPlacementRows('logbook_attendance', 'id,placement_id,status,hours_worked'),
+        fetchPlacementRows('logbook_weekly_reports', 'id,placement_id,status,total_hours'),
+        fetchPlacementRows('coordinator_visits', 'id,placement_id,status,visit_at,follow_up_date'),
+        fetchPlacementRows('placement_assessments', 'id,placement_id,status,overall_score,assessor_role'),
+        fetchPlacementRows('placement_competencies', 'id,placement_id,status'),
       ]);
-      if (dailyError) throw dailyError; if (attendanceError) throw attendanceError; if (weeklyError) throw weeklyError; if (visitsError) throw visitsError; if (assessmentError) throw assessmentError; if (competencyError) throw competencyError;
-      const rows = (items: unknown[]) => items as Dict[]; const dailyRows = rows(daily ?? []); const attendanceRows = rows(attendance ?? []); const weeklyRows = rows(weekly ?? []); const visitRows = rows(visits ?? []); const assessmentRows = rows(assessments ?? []); const competencyRows = rows(competencies ?? []);
       const count = (items: Dict[], key: string, value: string) => items.filter((item) => String(item[key]) === value).length;
       const scoreRows = assessmentRows.filter((item) => item.overall_score !== null && item.overall_score !== undefined); const averageScore = scoreRows.length ? Math.round(scoreRows.reduce((sum, item) => sum + Number(item.overall_score), 0) / scoreRows.length * 100) / 100 : null;
-      const hours = attendanceRows.reduce((sum, row) => sum + Number(row.hours_worked ?? 0), 0) + weeklyRows.reduce((sum, row) => sum + Number(row.total_hours ?? 0), 0);
-      const interventionStudentIds = new Set([...dailyRows.filter((row) => row.status === 'returned').map((row) => String(row.student_id)), ...competencyRows.filter((row) => row.status === 'needs_support').map((row) => String(row.placement_id))]);
-      return { scope: { institutionId, programmeKey, placementStatus: status || null }, metrics: { placements: placementRows.length, activePlacements: count(placementRows, 'status', 'active'), completedPlacements: count(placementRows, 'status', 'completed'), students: studentIds.length, dailyRecords: dailyRows.length, pendingDailyRecords: count(dailyRows, 'status', 'pending'), approvedDailyRecords: count(dailyRows, 'status', 'approved'), weeklyReports: weeklyRows.length, pendingWeeklyReports: count(weeklyRows, 'status', 'pending'), attendanceDays: attendanceRows.length, accumulatedHours: Math.round(hours * 100) / 100, supervisionVisits: visitRows.length, completedVisits: count(visitRows, 'status', 'completed'), pendingAssessments: count(assessmentRows, 'status', 'submitted'), finalisedAssessments: count(assessmentRows, 'status', 'finalised'), averageAssessmentScore: averageScore, competencyGaps: count(competencyRows, 'status', 'needs_support'), interventionCandidates: interventionStudentIds.size }, filters: { programmeKey, placementStatus: status || null }, generatedAt: new Date().toISOString() };
+      const attendanceHours = new Map<string, number>();
+      for (const row of attendanceRows) attendanceHours.set(String(row.placement_id), (attendanceHours.get(String(row.placement_id)) ?? 0) + Number(row.hours_worked ?? 0));
+      const weeklyHours = new Map<string, number>();
+      for (const row of weeklyRows) weeklyHours.set(String(row.placement_id), (weeklyHours.get(String(row.placement_id)) ?? 0) + Number(row.total_hours ?? 0));
+      const hours = placementIds.reduce((sum, id) => sum + (attendanceHours.has(id) ? attendanceHours.get(id)! : weeklyHours.get(id) ?? 0), 0);
+      const studentByPlacement = new Map(placementRows.map((row) => [String(row.id), String(row.student_id)]));
+      const interventionStudentIds = new Set([
+        ...dailyRows.filter((row) => row.status === 'returned').map((row) => String(row.student_id)),
+        ...competencyRows.filter((row) => row.status === 'needs_support').map((row) => studentByPlacement.get(String(row.placement_id)) ?? '').filter(Boolean),
+      ]);
+      return { scope: { institutionId, programmeKey, placementStatus: status || null }, metrics: { placements: placementRows.length, activePlacements: count(placementRows, 'status', 'active'), completedPlacements: count(placementRows, 'status', 'completed'), students: studentIds.length, dailyRecords: dailyRows.length, pendingDailyRecords: count(dailyRows, 'status', 'pending'), approvedDailyRecords: count(dailyRows, 'status', 'approved'), weeklyReports: weeklyRows.length, pendingWeeklyReports: count(weeklyRows, 'status', 'pending'), attendanceDays: attendanceRows.length, accumulatedHours: Math.round(hours * 100) / 100, supervisionVisits: visitRows.length, completedVisits: count(visitRows, 'status', 'completed'), pendingAssessments: count(assessmentRows, 'status', 'submitted'), finalisedAssessments: count(assessmentRows, 'status', 'finalised'), averageAssessmentScore: averageScore, competencyGaps: count(competencyRows, 'status', 'needs_support'), interventionCandidates: interventionStudentIds.size }, completeness: { complete: true, rowCounts: { placements: placementRows.length, dailyRecords: dailyRows.length, attendanceDays: attendanceRows.length, weeklyReports: weeklyRows.length, visits: visitRows.length, assessments: assessmentRows.length, competencies: competencyRows.length } }, filters: { programmeKey, placementStatus: status || null }, generatedAt: new Date().toISOString() };
     }
     case 'generateInstitutionReport': {
       mustInstitutionManager();
       const institutionId = institutionScope(); const reportType = enumValue(payload.reportType ?? 'institutionSummary', 'Report type', ['studentLogbook', 'weeklyProgress', 'monthlyProgress', 'supervisorEvaluation', 'universitySupervision', 'competency', 'finalAssessment', 'institutionSummary']); const format = enumValue(payload.format ?? 'json', 'Report format', ['csv', 'json', 'print']); const filters = asDict(payload.filters); const programmeKey = filters.programmeKey ? text(filters.programmeKey, 'Programme key', 120) : '';
-      let query = service().from('placements').select('id,student_id,internship_id,organization_id,status,start_date,end_date').eq('institution_id', institutionId); if (programmeKey) query = query.eq('programme_key', programmeKey);
-      const { data: placements, error } = await query.limit(2000); if (error) throw error; const rows = (placements ?? []) as Dict[]; const ids = rows.map((row) => String(row.id));
-      const [{ data: entries, error: entryError }, { data: assessments, error: assessmentError }, { data: visits, error: visitError }] = await Promise.all([
-        ids.length ? service().from('logbook_daily_records').select('placement_id,student_id,activity_date,category,title,hours_spent,status').in('placement_id', ids).order('activity_date', { ascending: false }).limit(10000) : Promise.resolve({ data: [], error: null }),
-        ids.length ? service().from('placement_assessments').select('placement_id,assessor_id,assessor_role,assessment_period,status,overall_score,final_recommendation,comments').in('placement_id', ids).limit(5000) : Promise.resolve({ data: [], error: null }),
-        ids.length ? service().from('coordinator_visits').select('placement_id,visit_at,meeting_method,status,purpose,follow_up_date').in('placement_id', ids).limit(5000) : Promise.resolve({ data: [], error: null }),
-      ]); if (entryError) throw entryError; if (assessmentError) throw assessmentError; if (visitError) throw visitError;
+      const rows = await fetchAllPages((start, end) => {
+        let query = service().from('placements').select('id,student_id,internship_id,organization_id,status,start_date,end_date').eq('institution_id', institutionId);
+        if (programmeKey) query = query.eq('programme_key', programmeKey);
+        return query.order('id', { ascending: true }).range(start, end);
+      });
+      const ids = rows.map((row) => String(row.id));
+      const fetchReportRows = async (table: string, columns: string, orderBy = 'id') => {
+        const results: Dict[] = [];
+        for (const placementGroup of chunks(ids, 200)) {
+          results.push(...await fetchAllPages((start, end) => service().from(table).select(columns).in('placement_id', placementGroup).order(orderBy, { ascending: false }).order('id', { ascending: false }).range(start, end)));
+        }
+        return results;
+      };
+      const [entries, assessments, visits] = await Promise.all([
+        fetchReportRows('logbook_daily_records', 'id,placement_id,student_id,activity_date,category,title,hours_spent,status', 'activity_date'),
+        fetchReportRows('placement_assessments', 'id,placement_id,assessor_id,assessor_role,assessment_period,status,overall_score,final_recommendation,comments'),
+        fetchReportRows('coordinator_visits', 'id,placement_id,visit_at,meeting_method,status,purpose,follow_up_date', 'visit_at'),
+      ]);
       const templateQuery = await service().from('report_template_versions').select('version,name,template,branding').eq('institution_id', institutionId).eq('report_type', reportType).eq('status', 'active').order('version', { ascending: false }).limit(1).maybeSingle(); if (templateQuery.error) throw templateQuery.error;
-      const report = { reportType, format, institutionId, programmeKey: programmeKey || null, generatedAt: new Date().toISOString(), template: templateQuery.data ? camel(templateQuery.data) : null, placements: rows, dailyRecords: entries ?? [], assessments: assessments ?? [], visits: visits ?? [], historicalValuesPreserved: true };
-      const csvCell = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
-      const csv = format === 'csv' ? [['reportType', 'placementId', 'studentId', 'status', 'startDate', 'endDate'], ...rows.map((row) => [reportType, row.id, row.student_id, row.status, row.start_date, row.end_date])].map((row) => row.map(csvCell).join(',')).join('\r\n') : null;
-      const saved = await service().from('report_exports').insert({ institution_id: institutionId, programme_key: programmeKey || null, report_type: reportType, format, filters, row_count: rows.length, created_by: actor!.id }).select('id,created_at,row_count').single(); if (saved.error) throw saved.error;
-      await audit(ctx, 'institution_report_generated', 'report_export', String((saved.data as Dict).id), null, { reportType, format, filters, rowCount: rows.length, templateVersion: templateQuery.data?.version ?? null }); return { export: camel(saved.data), report, csv };
+      const rowCounts = { placements: rows.length, dailyRecords: entries.length, assessments: assessments.length, visits: visits.length };
+      const totalRows = Object.values(rowCounts).reduce((sum, value) => sum + value, 0);
+      const report = { reportType, format, institutionId, programmeKey: programmeKey || null, generatedAt: new Date().toISOString(), template: templateQuery.data ? camel(templateQuery.data) : null, placements: rows.map(camel), dailyRecords: entries.map(camel), assessments: assessments.map(camel), visits: visits.map(camel), rowCounts, completeness: { complete: true, totalRows }, historicalValuesPreserved: true };
+      const csvCell = (value: unknown) => {
+        const raw = typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value ?? '');
+        const safe = /^[\s]*[=+@-]/.test(raw) ? `'${raw}` : raw;
+        return `"${safe.replace(/"/g, '""')}"`;
+      };
+      const csvRows = format === 'csv' ? [
+        ...rows.map((row) => ({ recordType: 'placement', ...asDict(camel(row)) })),
+        ...entries.map((row) => ({ recordType: 'dailyRecord', ...asDict(camel(row)) })),
+        ...assessments.map((row) => ({ recordType: 'assessment', ...asDict(camel(row)) })),
+        ...visits.map((row) => ({ recordType: 'visit', ...asDict(camel(row)) })),
+      ] : [];
+      const csvFields = ['recordType', ...new Set(csvRows.flatMap((row) => Object.keys(row).filter((key) => !['recordType'].includes(key))))];
+      const csv = format === 'csv' ? [csvFields.map(csvCell).join(','), ...csvRows.map((row) => csvFields.map((key) => csvCell(row[key])).join(','))].join('\r\n') : null;
+      const saved = await service().from('report_exports').insert({ institution_id: institutionId, programme_key: programmeKey || null, report_type: reportType, format, filters, row_count: totalRows, created_by: actor!.id }).select('id,created_at,row_count').single(); if (saved.error) throw saved.error;
+      await audit(ctx, 'institution_report_generated', 'report_export', String((saved.data as Dict).id), null, { reportType, format, filters, rowCounts, totalRows, templateVersion: templateQuery.data?.version ?? null }); return { export: camel(saved.data), report, csv };
     }
     case 'getInstitutionGovernance': {
       mustInstitutionManager(); const institutionId = institutionScope(); const limit = Math.min(integer(payload.limit ?? 100, 'Audit limit', 1, 200), 200); let query = service().from('audit_logs').select('*').order('created_at', { ascending: false }).limit(limit); query = query.eq('institution_id', institutionId); const { data, error } = await query; if (error) throw error; return { entries: (data ?? []).map(camel), scope: institutionId, generatedAt: new Date().toISOString() };
@@ -2539,10 +2593,13 @@ async function adminQuery(payload: Dict, ctx: Context): Promise<unknown> {
     }
     return query;
   };
-  let query = applyFilters(ctx.service().from(spec.table).select('*').order(sortBy, { ascending }).order('id', { ascending }).range(offset, offset + pageSize - 1));
-  let countQuery = applyFilters(ctx.service().from(spec.table).select('id', { count: 'exact', head: true }));
-  const [{ data, error }, { count, error: countError }] = await Promise.all([query, countQuery]);
-  if (error) throw error; if (countError) throw countError;
+  const query = applyFilters(ctx.service().from(spec.table).select('*').order(sortBy, { ascending }).order('id', { ascending }).range(offset, offset + pageSize - 1));
+  const [{ data, error }, { count: total, error: totalError }, { count: filteredTotal, error: filteredError }] = await Promise.all([
+    query,
+    ctx.service().from(spec.table).select('id', { count: 'exact', head: true }),
+    applyFilters(ctx.service().from(spec.table).select('id', { count: 'exact', head: true })),
+  ]);
+  if (error) throw error; if (totalError) throw totalError; if (filteredError) throw filteredError;
   const rows = (data ?? []) as Dict[];
   const converted = await Promise.all(rows.map(async (row) => {
     const result = asDict(camel(row));
@@ -2553,7 +2610,7 @@ async function adminQuery(payload: Dict, ctx: Context): Promise<unknown> {
     if (collection === 'users') { result.uid = row.id; }
     return result;
   }));
-  return { records: converted, nextCursor: rows.length === pageSize ? String(offset + pageSize) : null, pageSize, total: count ?? 0, filteredTotal: count ?? 0, scanned: converted.length, scanCapReached: false, sortBy, sortDir };
+  return { records: converted, nextCursor: rows.length === pageSize ? String(offset + pageSize) : null, pageSize, total: total ?? 0, filteredTotal: filteredTotal ?? 0, scanned: converted.length, scanCapReached: false, sortBy, sortDir };
 }
 
 async function adminOperationalQuery(payload: Dict, ctx: Context): Promise<unknown> {
