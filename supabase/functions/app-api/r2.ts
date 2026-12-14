@@ -1,6 +1,7 @@
 import {
   GetObjectCommand,
   HeadObjectCommand,
+  DeleteObjectCommand,
   PutObjectCommand,
   S3Client,
   type HeadObjectCommandOutput,
@@ -15,7 +16,7 @@ export type R2Config = {
   endpoint: string;
 };
 
-export type FileKind = 'cv' | 'verificationDocument' | 'logbookAttachment';
+export type FileKind = 'cv' | 'verificationDocument' | 'logbookAttachment' | 'mediaImage';
 
 export type FileRule = {
   maxBytes: number;
@@ -51,6 +52,17 @@ export const FILE_RULES: Record<FileKind, FileRule> = {
       '.png': 'image/png',
     },
   },
+  mediaImage: {
+    maxBytes: 20 * 1024 * 1024,
+    contentTypes: {
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.png': 'image/png',
+      '.webp': 'image/webp',
+      '.gif': 'image/gif',
+      '.avif': 'image/avif',
+    },
+  },
 };
 
 function client(config: R2Config): S3Client {
@@ -81,7 +93,7 @@ export function validateFileMetadata(kind: FileKind, fileName: unknown, contentT
   return { fileName: normalizedName, contentType, size: numericSize, extension: ext };
 }
 
-export function objectKey(scope: 'profiles' | 'logbook', actorId: string, recordId: string, fileExtension: string): string {
+export function objectKey(scope: 'profiles' | 'logbook' | 'media', actorId: string, recordId: string, fileExtension: string): string {
   return `${scope}/${actorId}/${recordId}/${crypto.randomUUID()}${fileExtension}`;
 }
 
@@ -96,4 +108,8 @@ export async function signedDownloadUrl(config: R2Config, key: string, contentTy
 export async function headObject(config: R2Config, key: string): Promise<Pick<HeadObjectCommandOutput, 'ContentLength' | 'ContentType'>> {
   const result = await client(config).send(new HeadObjectCommand({ Bucket: config.bucketName, Key: key }));
   return { ContentLength: result.ContentLength, ContentType: result.ContentType };
+}
+
+export async function deleteObject(config: R2Config, key: string): Promise<void> {
+  await client(config).send(new DeleteObjectCommand({ Bucket: config.bucketName, Key: key }));
 }
