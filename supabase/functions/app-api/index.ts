@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
-import { deleteObject, headObject, objectKey, signedDownloadUrl, signedUploadUrl, validateFileMetadata, type FileKind, type R2Config } from './r2.ts';
+import { deleteObject, headObject, objectKey, readObjectBytes, signedDownloadUrl, signedUploadUrl, validateFileMetadata, type FileKind, type R2Config } from './r2.ts';
+import { configuredMediaMaxBytes, inspectMediaImage, MediaValidationError, validateMediaImageMetadata } from './media-validation.ts';
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Dict = Record<string, unknown>;
@@ -159,9 +160,16 @@ function r2Config(): R2Config {
     bucketName: env('R2_BUCKET_NAME'),
     endpoint: env('R2_ENDPOINT'),
   };
-  try { if (new URL(config.endpoint).protocol !== 'https:') fail(503, 'SERVICE_NOT_CONFIGURED', 'Private file storage is not configured.'); }
+  try {
+    const endpoint = new URL(config.endpoint);
+    if (!/^[a-f0-9]{32}$/i.test(config.accountId) || endpoint.protocol !== 'https:' || endpoint.hostname !== `${config.accountId.toLowerCase()}.r2.cloudflarestorage.com` || endpoint.port || endpoint.pathname !== '/' || endpoint.search || endpoint.hash || endpoint.username || endpoint.password) fail(503, 'SERVICE_NOT_CONFIGURED', 'Private file storage is not configured.');
+  }
   catch { fail(503, 'SERVICE_NOT_CONFIGURED', 'Private file storage is not configured.'); }
   return config;
+}
+function mediaImageMaxBytes(): number {
+  try { return configuredMediaMaxBytes(Deno.env.get('MEDIA_IMAGE_MAX_BYTES')); }
+  catch { return fail(503, 'SERVICE_NOT_CONFIGURED', 'The configured image upload limit is invalid.'); }
 }
 function fileKind(value: unknown, allowed: FileKind[]): FileKind { return enumValue(value, 'File kind', allowed) as FileKind; }
 function profileFileKind(value: unknown): 'cv' | 'verificationDocument' {
@@ -171,13 +179,17 @@ function fileValidation(kind: FileKind, fileName: unknown, contentType: unknown,
   try { return validateFileMetadata(kind, fileName, contentType, size); }
   catch (error) { return fail(400, 'INVALID_FILE', error instanceof Error ? error.message : 'The file is not valid.'); }
 }
+function mediaFileValidation(fileName: unknown, contentType: unknown, size: unknown) {
+  try { return validateMediaImageMetadata(fileName, contentType, size, mediaImageMaxBytes()); }
+  catch (error) { return fail(400, 'INVALID_FILE', error instanceof Error ? error.message : 'The image is not valid.'); }
+}
 function assertR2Key(key: unknown, prefix: string, expectedExtension?: string): string {
   const result = text(key, 'Object key', 500);
   if (!result.startsWith(`${prefix}/`) || result.includes('..') || result.includes('\\')) fail(400, 'INVALID_INPUT', 'The object key is invalid.');
   if (expectedExtension && !result.toLowerCase().endsWith(expectedExtension)) fail(400, 'INVALID_INPUT', 'The object key extension does not match the file type.');
   return result;
 }
-async function verifyUploadedObject(config: R2Config, key: string, expected: { contentType: string; size: number }): Promise<void> {
+async function verifyUploadedObject(config: R2Config, key: string, expected: { contentType: string; size: number }, inspectImage = false): Promise<{ widthPx: number | null; heightPx: number | null }> {
   try {
     const object = await headObject(config, key);
     if (Number(object.ContentLength ?? 0) !== expected.size || String(object.ContentType ?? '').toLowerCase() !== expected.contentType.toLowerCase()) fail(400, 'INVALID_FILE', 'The uploaded file metadata does not match the requested file.');
@@ -185,6 +197,12 @@ async function verifyUploadedObject(config: R2Config, key: string, expected: { c
     if (error instanceof ApiError) throw error;
     fail(400, 'UPLOAD_NOT_FOUND', 'The uploaded file could not be verified. Upload it again.');
   }
+  if (!inspectImage) return { widthPx: null, heightPx: null };
+  let bytes: Uint8Array;
+  try { bytes = await readObjectBytes(config, key, expected.size); }
+  catch { return fail(400, 'INVALID_FILE', 'The uploaded image bytes could not be verified. Upload a valid image again.'); }
+  try { return inspectMediaImage(bytes, expected.contentType); }
+  catch (error) { return fail(400, 'INVALID_FILE', error instanceof MediaValidationError ? error.message : 'The file contents are not a supported image.'); }
 }
 async function verifiedHostAccess(ctx: Context, targetStudentId: string, placementId?: string): Promise<void> {
   const actor = ctx.actor!;
@@ -569,7 +587,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const rows = (assignments ?? []) as Dict[];
       const assetIds = [...new Set(rows.map((row) => String(row.media_asset_id)))];
       if (!assetIds.length) return { images: {} };
-      const { data: assets, error: assetError } = await service().from('media_assets').select('id,object_key,content_type,category').in('id', assetIds).eq('status', 'published').eq('is_public', true).is('deleted_at', null);
+      const { data: assets, error: assetError } = await service().from('media_assets').select('id,object_key,content_type,category').in('id', assetIds).eq('status', 'published').eq('is_public', true).is('deleted_at', null).eq('storage_state', 'active');
       if (assetError) throw assetError;
       const assetMap = new Map((assets ?? []).map((asset) => [String((asset as Dict).id), asset as Dict]));
       const dynamicIds: Record<string, string[]> = { placement: [], institution: [], organization: [], template: [] };
@@ -2144,7 +2162,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       mustAdmin();
       const search = text(payload.search, 'Search', 120, false).toLocaleLowerCase();
       const category = payload.category ? enumValue(payload.category, 'Category', ['hero', 'banner', 'logo', 'cover', 'gallery', 'thumbnail', 'profile', 'evidence', 'content', 'other']) : null;
-      let query = service().from('media_assets').select('id,original_name,content_type,size_bytes,category,folder,caption,alt_text,status,created_at').is('deleted_at', null).order('created_at', { ascending: false }).limit(200);
+      let query = service().from('media_assets').select('id,original_name,content_type,size_bytes,width_px,height_px,category,folder,caption,alt_text,status,storage_state,created_at').or('deleted_at.is.null,storage_state.eq.delete_pending').neq('storage_state', 'deleted').order('created_at', { ascending: false }).limit(200);
       if (category) query = query.eq('category', category);
       if (payload.status) query = query.eq('status', enumValue(payload.status, 'Status', ['draft', 'published', 'archived']));
       const { data, error } = await query;
@@ -2152,34 +2170,106 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const rows = (data ?? []).map((row) => camel(row) as Dict).filter((row) => !search || `${row.originalName} ${row.altText} ${row.caption ?? ''} ${row.folder} ${row.category}`.toLocaleLowerCase().includes(search));
       return { assets: rows };
     }
+    case 'listIncompleteMediaUploads': {
+      mustAdmin();
+      const { data, error } = await service().from('media_upload_intents')
+        .select('id,original_name,content_type,size_bytes,status,signed_expires_at,expires_at,created_at')
+        .eq('uploaded_by', actor!.id).in('status', ['pending', 'cleanup_pending', 'failed', 'expired'])
+        .order('created_at', { ascending: false }).limit(100);
+      if (error) throw error;
+      return { uploads: (data ?? []).map(camel) };
+    }
     case 'createMediaUpload': {
       mustAdmin();
-      const file = fileValidation('mediaImage', payload.fileName, payload.contentType, payload.size);
+      const file = mediaFileValidation(payload.fileName, payload.contentType, payload.size);
       const assetId = crypto.randomUUID();
       const key = objectKey('media', actor!.id, assetId, file.extension);
-      const uploadUrl = await signedUploadUrl(r2Config(), key, file.contentType);
-      return { assetId, uploadUrl, path: key, contentType: file.contentType, size: file.size, expiresIn: 300 };
+      const config = r2Config();
+      const replaceAssetId = payload.replaceAssetId ? uuid(payload.replaceAssetId, 'Replacement asset ID') : null;
+      if (replaceAssetId) {
+        const prior = await service().from('media_assets').select('id').eq('id', replaceAssetId).is('deleted_at', null).eq('storage_state', 'active').maybeSingle();
+        if (prior.error) throw prior.error;
+        if (!prior.data) fail(404, 'NOT_FOUND', 'The asset selected for replacement is no longer available.');
+      }
+      const signedExpiresAt = new Date(Date.now() + 180_000).toISOString();
+      const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60_000).toISOString();
+      const inserted = await service().from('media_upload_intents').insert({
+        id: assetId, object_key: key, uploaded_by: actor!.id, original_name: file.fileName,
+        content_type: file.contentType, size_bytes: file.size, replace_asset_id: replaceAssetId,
+        status: 'pending', signed_expires_at: signedExpiresAt, expires_at: expiresAt,
+      });
+      if (inserted.error) throw inserted.error;
+      try {
+        const uploadUrl = await signedUploadUrl(config, key, file.contentType, 120);
+        return { assetId, uploadUrl, path: key, contentType: file.contentType, size: file.size, expiresIn: 120 };
+      } catch (error) {
+        await service().from('media_upload_intents').update({ status: 'failed' }).eq('id', assetId).eq('status', 'pending');
+        throw error;
+      }
     }
     case 'completeMediaUpload': {
       mustAdmin();
       const assetId = uuid(payload.assetId, 'Media asset ID');
-      const file = fileValidation('mediaImage', payload.fileName, payload.contentType, payload.size);
-      const key = assertR2Key(payload.path, `media/${actor!.id}/${assetId}`, file.extension);
-      await verifyUploadedObject(r2Config(), key, file);
+      const intentResult = await service().from('media_upload_intents').select('id,object_key,uploaded_by,original_name,content_type,size_bytes,replace_asset_id,status,expires_at').eq('id', assetId).eq('uploaded_by', actor!.id).maybeSingle();
+      if (intentResult.error) throw intentResult.error;
+      if (!intentResult.data) fail(404, 'UPLOAD_INTENT_NOT_FOUND', 'This upload could not be found. Start the upload again.');
+      const intent = intentResult.data as Dict;
+      if (intent.status === 'completed') {
+        const existing = await service().from('media_assets').select('id,original_name,content_type,size_bytes,width_px,height_px,category,folder,caption,alt_text,status,storage_state,created_at').eq('id', assetId).maybeSingle();
+        if (existing.error) throw existing.error;
+        if (!existing.data) fail(404, 'NOT_FOUND', 'The completed asset is no longer available.');
+        return { asset: camel(existing.data) };
+      }
+      if (intent.status !== 'pending') fail(409, 'UPLOAD_NOT_FINALIZABLE', 'This upload is no longer available for finalization. Start a new upload.');
+      const file = mediaFileValidation(intent.original_name, intent.content_type, Number(intent.size_bytes));
+      if ((payload.fileName !== undefined && payload.fileName !== intent.original_name)
+        || (payload.contentType !== undefined && payload.contentType !== intent.content_type)
+        || (payload.size !== undefined && Number(payload.size) !== Number(intent.size_bytes))) {
+        fail(400, 'INVALID_FILE', 'The file metadata does not match the authorized upload. Start again with the original file.');
+      }
+      const key = assertR2Key(intent.object_key, `media/${actor!.id}/${assetId}`, file.extension);
+      if (payload.path !== undefined && assertR2Key(payload.path, `media/${actor!.id}/${assetId}`, file.extension) !== key) fail(400, 'INVALID_INPUT', 'The object key does not match the authorized upload.');
+      let dimensions: { widthPx: number | null; heightPx: number | null };
+      try { dimensions = await verifyUploadedObject(r2Config(), key, file, true); }
+      catch (error) {
+        if (error instanceof ApiError && error.code === 'INVALID_FILE') {
+          const { error: stateError } = await service().from('media_upload_intents').update({ status: 'cleanup_pending' }).eq('id', assetId).eq('status', 'pending');
+          if (stateError) throw stateError;
+        }
+        throw error;
+      }
       const category = enumValue(payload.category ?? 'other', 'Category', ['hero', 'banner', 'logo', 'cover', 'gallery', 'thumbnail', 'profile', 'evidence', 'content', 'other']);
       const altText = text(payload.altText, 'Alternative text', 500);
       const status = enumValue(payload.status ?? 'draft', 'Publication status', ['draft', 'published', 'archived']);
-      const row = { id: assetId, object_key: key, original_name: file.fileName, content_type: file.contentType, size_bytes: file.size, category, folder: text(payload.folder ?? 'general', 'Folder', 80), caption: text(payload.caption, 'Caption', 500, false) || null, alt_text: altText, status, is_public: status === 'published', uploaded_by: actor!.id, published_at: status === 'published' ? new Date().toISOString() : null };
-      const { data, error } = await service().from('media_assets').insert(row).select('id,original_name,content_type,size_bytes,category,folder,caption,alt_text,status,created_at').single();
+      const folder = text(payload.folder ?? 'general', 'Folder', 80);
+      const caption = text(payload.caption, 'Caption', 500, false) || null;
+      const { data, error } = await service().rpc('finalize_media_asset_upload', {
+        p_upload_id: assetId, p_category: category, p_folder: folder, p_caption: caption, p_alt_text: altText,
+        p_status: status, p_width_px: dimensions.widthPx, p_height_px: dimensions.heightPx,
+      });
       if (error) throw error;
-      if (payload.replaceAssetId) {
-        const priorId = uuid(payload.replaceAssetId, 'Replacement asset ID');
-        const replacement = await service().from('media_assets').update({ status: 'archived', is_public: false, updated_at: new Date().toISOString() }).eq('id', priorId).is('deleted_at', null);
-        if (replacement.error) throw replacement.error;
-        await audit(ctx, 'media_asset_replaced', 'media_asset', priorId, assetId, { replacementAssetId: assetId });
-      }
+      const priorId = intent.replace_asset_id ? String(intent.replace_asset_id) : null;
+      if (priorId) await audit(ctx, 'media_asset_replaced', 'media_asset', priorId, assetId, { replacementAssetId: assetId });
       await audit(ctx, 'media_asset_uploaded', 'media_asset', assetId, null, { category, size: file.size, contentType: file.contentType, status });
       return { asset: camel(data) };
+    }
+    case 'cleanupMediaUpload': {
+      mustAdmin();
+      const uploadId = uuid(payload.assetId, 'Media upload ID');
+      const { data, error } = await service().from('media_upload_intents').select('object_key,status,signed_expires_at').eq('id', uploadId).eq('uploaded_by', actor!.id).maybeSingle();
+      if (error) throw error;
+      if (!data) fail(404, 'UPLOAD_INTENT_NOT_FOUND', 'This upload could not be found.');
+      const intent = data as Dict;
+      if (intent.status === 'completed') fail(409, 'UPLOAD_ALREADY_COMPLETED', 'This upload is already finalized and was not removed.');
+      if (!['pending', 'cleanup_pending', 'failed', 'expired'].includes(String(intent.status))) fail(409, 'UPLOAD_NOT_CLEANABLE', 'This upload cannot be cleaned up.');
+      if (Date.parse(String(intent.signed_expires_at)) > Date.now()) fail(409, 'UPLOAD_URL_STILL_ACTIVE', 'The temporary upload URL is still active. Wait briefly, then retry cleanup.');
+      const state = await service().from('media_upload_intents').update({ status: 'cleanup_pending' }).eq('id', uploadId).neq('status', 'completed');
+      if (state.error) throw state.error;
+      try { await deleteObject(r2Config(), String(intent.object_key)); }
+      catch { fail(503, 'STORAGE_CLEANUP_PENDING', 'The incomplete upload is marked for cleanup, but storage is temporarily unavailable. Retry cleanup.'); }
+      const cleaned = await service().from('media_upload_intents').update({ status: 'failed' }).eq('id', uploadId).eq('status', 'cleanup_pending');
+      if (cleaned.error) throw cleaned.error;
+      return { id: uploadId, cleaned: true };
     }
     case 'updateMediaAsset': {
       mustAdmin();
@@ -2191,6 +2281,12 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       if (payload.category !== undefined) changes.category = enumValue(payload.category, 'Category', ['hero', 'banner', 'logo', 'cover', 'gallery', 'thumbnail', 'profile', 'evidence', 'content', 'other']);
       if (payload.status !== undefined) { const status = enumValue(payload.status, 'Publication status', ['draft', 'published', 'archived']); changes.status = status; changes.is_public = status === 'published'; changes.published_at = status === 'published' ? new Date().toISOString() : null; }
       if (!Object.keys(changes).length) fail(400, 'INVALID_INPUT', 'Provide at least one media field to update.');
+      const current = await service().from('media_assets').select('category,status').eq('id', assetId).is('deleted_at', null).eq('storage_state', 'active').maybeSingle();
+      if (current.error) throw current.error;
+      if (!current.data) fail(404, 'NOT_FOUND', 'The media asset is no longer available.');
+      const resultingCategory = String(changes.category ?? current.data.category);
+      const resultingStatus = String(changes.status ?? current.data.status);
+      if (['profile', 'evidence'].includes(resultingCategory) && resultingStatus === 'published') fail(400, 'INVALID_STATE', 'Private profile and evidence images cannot be published.');
       if (['profile', 'evidence'].includes(String(changes.category ?? '')) ) {
         const { data: existingAssignment, error: assignmentError } = await service().from('website_image_assignments').select('slot_key').eq('media_asset_id', assetId).limit(1).maybeSingle();
         if (assignmentError) throw assignmentError;
@@ -2208,7 +2304,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
     case 'getMediaAssetDownload': {
       mustAdmin();
       const assetId = uuid(payload.assetId, 'Media asset ID');
-      const { data, error } = await service().from('media_assets').select('object_key,content_type,original_name').eq('id', assetId).is('deleted_at', null).maybeSingle();
+      const { data, error } = await service().from('media_assets').select('object_key,content_type,original_name').eq('id', assetId).eq('storage_state', 'active').is('deleted_at', null).maybeSingle();
       if (error) throw error; if (!data) fail(404, 'NOT_FOUND', 'The media asset is no longer available.');
       const url = await signedDownloadUrl(r2Config(), String((data as Dict).object_key), String((data as Dict).content_type));
       return { url, contentType: (data as Dict).content_type, fileName: (data as Dict).original_name, expiresIn: 300 };
@@ -2216,12 +2312,15 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
     case 'deleteMediaAsset': {
       mustAdmin();
       const assetId = uuid(payload.assetId, 'Media asset ID');
-      const { data, error } = await service().from('media_assets').select('object_key').eq('id', assetId).is('deleted_at', null).maybeSingle();
-      if (error) throw error; if (!data) fail(404, 'NOT_FOUND', 'The media asset is no longer available.');
-      const { error: assignmentError } = await service().from('website_image_assignments').delete().eq('media_asset_id', assetId);
-      if (assignmentError) throw assignmentError;
-      await service().from('media_assets').update({ deleted_at: new Date().toISOString(), status: 'archived', is_public: false, updated_at: new Date().toISOString() }).eq('id', assetId);
-      await deleteObject(r2Config(), String((data as Dict).object_key));
+      const { data, error } = await service().from('media_assets').select('object_key,storage_state').eq('id', assetId).maybeSingle();
+      if (error) throw error; if (!data || (data as Dict).storage_state === 'deleted') fail(404, 'NOT_FOUND', 'The media asset is no longer available.');
+      const marked = await service().rpc('mark_media_asset_delete_pending', { p_asset_id: assetId });
+      if (marked.error) throw marked.error;
+      if (marked.data !== true) fail(404, 'NOT_FOUND', 'The media asset is no longer available.');
+      try { await deleteObject(r2Config(), String((data as Dict).object_key)); }
+      catch { fail(503, 'STORAGE_CLEANUP_PENDING', 'The asset has been hidden and its website assignments removed, but storage cleanup is pending. Retry deletion to finish safely.'); }
+      const finished = await service().from('media_assets').update({ storage_state: 'deleted', updated_at: new Date().toISOString() }).eq('id', assetId).eq('storage_state', 'delete_pending');
+      if (finished.error) throw finished.error;
       await audit(ctx, 'media_asset_deleted', 'media_asset', assetId, null, null);
       return { id: assetId };
     }
