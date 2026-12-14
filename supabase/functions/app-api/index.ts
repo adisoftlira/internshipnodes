@@ -2283,9 +2283,10 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       if (!Object.keys(changes).length) fail(400, 'INVALID_INPUT', 'Provide at least one media field to update.');
       const current = await service().from('media_assets').select('category,status').eq('id', assetId).is('deleted_at', null).eq('storage_state', 'active').maybeSingle();
       if (current.error) throw current.error;
-      if (!current.data) fail(404, 'NOT_FOUND', 'The media asset is no longer available.');
-      const resultingCategory = String(changes.category ?? current.data.category);
-      const resultingStatus = String(changes.status ?? current.data.status);
+      const currentData = current.data;
+      if (currentData === null) throw new ApiError(404, 'NOT_FOUND', 'The media asset is no longer available.');
+      const resultingCategory = String(changes.category ?? currentData.category);
+      const resultingStatus = String(changes.status ?? currentData.status);
       if (['profile', 'evidence'].includes(resultingCategory) && resultingStatus === 'published') fail(400, 'INVALID_STATE', 'Private profile and evidence images cannot be published.');
       if (['profile', 'evidence'].includes(String(changes.category ?? '')) ) {
         const { data: existingAssignment, error: assignmentError } = await service().from('website_image_assignments').select('slot_key').eq('media_asset_id', assetId).limit(1).maybeSingle();
