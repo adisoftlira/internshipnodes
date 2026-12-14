@@ -17,6 +17,13 @@ export AWS_RETRY_MODE="${AWS_RETRY_MODE:-standard}"
 export AWS_MAX_ATTEMPTS="${AWS_MAX_ATTEMPTS:-5}"
 export AWS_CLI_AUTO_PROMPT=off
 
+# migration_control contains legacy/provider import bookkeeping that is not
+# part of the application recovery contract. Its firestore_import_ledger
+# schema can be emitted with duplicate constraints by a hosted Supabase dump.
+# Keep the recovery archive focused on the application, Auth, and Storage
+# schemas instead of attempting to restore provider-control relations.
+backup_schemas="public,auth,storage"
+
 for command in supabase psql openssl aws tar sha256sum; do
   command -v "$command" >/dev/null 2>&1 || { echo "$command is required" >&2; exit 1; }
 done
@@ -75,10 +82,12 @@ target_has_realtime="$(psql "$RESTORE_TEST_DB_URL" --no-psqlrc --tuples-only --n
 [[ "$target_has_realtime" == "t" ]] || { echo "Restore target could not provide the supabase_realtime publication" >&2; exit 1; }
 echo "restore_target_compatibility=passed postgres_major=$source_major supabase_realtime=present"
 
-# Supabase's CLI applies platform-specific filtering for managed schemas and roles.
+# Supabase's CLI applies platform-specific filtering for managed roles. Keep
+# the schema scope explicit so legacy migration-control relations are not
+# copied into the recovery archive.
 supabase db dump --remote="$SUPABASE_DB_URL" -f "$dump_dir/roles.sql" --role-only
-supabase db dump --remote="$SUPABASE_DB_URL" -f "$dump_dir/schema.sql"
-supabase db dump --remote="$SUPABASE_DB_URL" -f "$dump_dir/data.sql" --use-copy --data-only \
+supabase db dump --remote="$SUPABASE_DB_URL" -f "$dump_dir/schema.sql" --schema="$backup_schemas"
+supabase db dump --remote="$SUPABASE_DB_URL" -f "$dump_dir/data.sql" --schema="$backup_schemas" --use-copy --data-only \
   -x "storage.buckets_vectors" -x "storage.vector_indexes"
 for file in roles.sql schema.sql data.sql; do
   test -s "$dump_dir/$file" || { echo "Supabase CLI produced an empty $file" >&2; exit 1; }
