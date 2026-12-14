@@ -33,6 +33,7 @@ type Section = 'overview' | 'reports' | 'logbookOversight' | 'universityOversigh
 type ContentCollection = 'events' | 'resources' | 'faqs' | 'templates' | 'news' | 'testimonials';
 type NetworkKind = 'organization' | 'institution';
 const emptyData: AdminData = { users: [], internships: [], applications: [], placements: [], logbookEntries: [], events: [], resources: [], faqs: [], news: [], testimonials: [], templates: [], enquiries: [], auditLogs: [], organizations: [], institutions: [], placementRequests: [], skills: [], siteSettings: null, metrics: {} };
+const ADMIN_DASHBOARD_TIMEOUT_MS = 45_000;
 const roleLabels: Record<AccountRole, string> = { student: 'Student', hostSupervisor: 'Host supervisor', universityCoordinator: 'University coordinator', institutionAdmin: 'Institution admin', platformAdmin: 'Platform admin' };
 const sections: { id: Section; label: string }[] = [
   { id: 'overview', label: 'Overview' }, { id: 'reports', label: 'Reports & search' }, { id: 'logbookOversight', label: 'Logbook oversight' }, { id: 'universityOversight', label: 'University supervision' }, { id: 'assessmentOversight', label: 'Assessments & competencies' }, { id: 'notificationOperations', label: 'Notification operations' }, { id: 'integrationOperations', label: 'Integrations & exchange' }, { id: 'hostWorkflows', label: 'Reports, support & changes' }, { id: 'placementRequests', label: 'Host requests' }, { id: 'internships', label: 'Internships' },
@@ -126,7 +127,7 @@ export function AdminPage() {
     setLoading(true);
     setLoadError('');
     try {
-      const result = await callAdminApi<{ data: AdminData; accounts: AdminAccount[] }>('dashboard');
+      const result = await callAdminApi<{ data: AdminData; accounts: AdminAccount[] }>('dashboard', {}, undefined, { timeoutMs: ADMIN_DASHBOARD_TIMEOUT_MS });
       setData(result.data);
       setAdminAccounts(result.accounts);
     } catch (cause) {

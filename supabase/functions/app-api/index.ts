@@ -2176,7 +2176,23 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       else { affiliationTable = 'institutions'; affiliationId = String(target.institution_id ?? ''); }
       if (decision === 'approved') {
         if (!affiliationId) fail(409, 'AFFILIATION_REQUIRED', 'A pending affiliation record must be reviewed and linked first.');
-        const affiliation = await getById(service(), affiliationTable, affiliationId); if (affiliation.status !== 'verified') fail(409, 'AFFILIATION_REQUIRED', 'Verify the linked affiliation before activating this account.');
+        const affiliation = await getById(service(), affiliationTable, affiliationId);
+        const affiliationPrior = { status: affiliation.status, verified_by: affiliation.verified_by ?? null, verified_at: affiliation.verified_at ?? null };
+        if (affiliation.status === 'rejected' || affiliation.status === 'archived') fail(409, 'AFFILIATION_REQUIRED', 'This linked affiliation must be returned to pending review before the account can be approved.');
+        if (affiliation.status !== 'verified') {
+          const verified = await service().from(affiliationTable).update({ status: 'verified', verified_by: actor!.id, verified_at: new Date().toISOString() }).eq('id', affiliationId).select('id').maybeSingle();
+          if (verified.error || !verified.data) throw verified.error ?? new Error('The linked affiliation could not be verified.');
+          try {
+            const activated = await service().from('profiles').update({ status: 'active' }).eq('id', targetId).eq('status', 'pending').select('id').maybeSingle();
+            if (activated.error || !activated.data) throw activated.error ?? new Error('The registration could not be activated.');
+          } catch (cause) {
+            await service().from(affiliationTable).update(affiliationPrior).eq('id', affiliationId);
+            throw cause;
+          }
+          await audit(ctx, 'network_record_verified', affiliationTable === 'organizations' ? 'organization' : 'institution', affiliationId, affiliationPrior, { status: 'verified', verifiedBy: actor!.id });
+          await audit(ctx, 'registration_reviewed', 'profile', targetId, { status: target.status }, { status: 'active' });
+          return { id: targetId, status: 'active' };
+        }
       }
       const { error } = await service().from('profiles').update({ status: decision === 'approved' ? 'active' : 'rejected' }).eq('id', targetId); if (error) throw error;
       await audit(ctx, 'registration_reviewed', 'profile', targetId, { status: target.status }, { status: decision === 'approved' ? 'active' : 'rejected' }); return { id: targetId, status: decision === 'approved' ? 'active' : 'rejected' };
@@ -2367,19 +2383,23 @@ async function adminDashboard(ctx: Context): Promise<unknown> {
   const endorsementsBySkill = new Map<string, Dict[]>();
   for (const endorsement of (skillEndorsements ?? []) as Dict[]) endorsementsBySkill.set(String(endorsement.skill_id), [...(endorsementsBySkill.get(String(endorsement.skill_id)) ?? []), endorsement]);
   const [orgs, institutions, userRows, listingRows, appRows, placementRows, logRows, skillRows, enquiryRows] = [snapshots.organizations ?? [], snapshots.institutions ?? [], snapshots.users ?? [], snapshots.internships ?? [], snapshots.applications ?? [], snapshots.placements ?? [], snapshots.logbookEntries ?? [], extra.student_skills ?? [], snapshots.enquiries ?? []];
-  const enrichedProfiles = await Promise.all(userRows.map(async (profile) => {
-    const [org, inst] = await Promise.all([
-      profile.organization_id ? db.from('organizations').select('name,status').eq('id', profile.organization_id).maybeSingle() : Promise.resolve({ data: null }),
-      profile.institution_id ? db.from('institutions').select('name,status').eq('id', profile.institution_id).maybeSingle() : Promise.resolve({ data: null }),
-    ]);
-    return { ...asDict(camel(profile)), organizationName: org.data?.name, organizationStatus: org.data?.status, institutionName: inst.data?.name, institutionStatus: inst.data?.status };
-  }));
+  const organizationById = new Map(orgs.map((row) => [String(row.id), row]));
+  const institutionById = new Map(institutions.map((row) => [String(row.id), row]));
+  const enrichedProfiles = userRows.map((profile) => {
+    const organization = profile.organization_id ? organizationById.get(String(profile.organization_id)) : undefined;
+    const institution = profile.institution_id ? institutionById.get(String(profile.institution_id)) : undefined;
+    return { ...asDict(camel(profile)), organizationName: organization?.name, organizationStatus: organization?.status, institutionName: institution?.name, institutionStatus: institution?.status };
+  });
   const listingView = listingRows.map((row) => ({ ...asDict(camel(row)), host: orgs.find((org) => org.id === row.organization_id)?.name ?? '', slots: row.slots_available }));
-  const appView = await Promise.all(appRows.map(async (row) => {
-    const student = await db.from('profiles').select('display_name').eq('id', row.student_id).maybeSingle();
+  const applicationStudentIds = [...new Set(appRows.map((row) => String(row.student_id)).filter(Boolean))];
+  const applicationStudents = applicationStudentIds.length ? await db.from('profiles').select('id,display_name').in('id', applicationStudentIds) : { data: [], error: null };
+  if (applicationStudents.error) throw applicationStudents.error;
+  const applicationStudentById = new Map((applicationStudents.data ?? []).map((row) => [String(row.id), row]));
+  const appView = appRows.map((row) => {
+    const student = applicationStudentById.get(String(row.student_id));
     const listing = listingRows.find((item) => item.id === row.internship_id);
-    return { ...asDict(camel(row)), studentName: student.data?.display_name, studentUid: row.student_id, internshipTitle: listing?.title, internshipId: row.internship_id, createdAt: row.submitted_at };
-  }));
+    return { ...asDict(camel(row)), studentName: student?.display_name, studentUid: row.student_id, internshipTitle: listing?.title, internshipId: row.internship_id, createdAt: row.submitted_at };
+  });
   const placementView = placementRows.map((row) => ({ ...asDict(camel(row)), studentUid: row.student_id, supervisorUid: row.supervisor_id, internshipTitle: listingRows.find((item) => item.id === row.internship_id)?.title }));
   const applicationsByStatus = asDict(asDict(metrics.applications).byStatus);
   const userMetric = asDict(metrics.users);
