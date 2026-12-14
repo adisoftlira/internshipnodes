@@ -99,6 +99,7 @@ test('registered public and account routes render without runtime exceptions', a
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.goto('/notifications');
   await expect(page.locator('main.site-main')).toContainText('Sign in to view notifications');
+  await expect(page.getByRole('status', { name: 'Loading InternshipNodes' })).toBeHidden();
   await page.locator('main.site-main').getByRole('link', { name: 'Sign in' }).click();
   await expect(page.getByRole('dialog', { name: 'Sign in' })).toBeVisible();
   await page.getByRole('button', { name: 'Close' }).click();
