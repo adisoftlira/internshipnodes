@@ -4,6 +4,7 @@ import fs from 'node:fs';
 
 const root = process.cwd();
 const migration = fs.readFileSync(`${root}/supabase/migrations/20261216170000_verified_account_badges.sql`, 'utf8');
+const hostMigration = fs.readFileSync(`${root}/supabase/migrations/20261216120000_host_organization_profiles.sql`, 'utf8');
 const api = fs.readFileSync(`${root}/supabase/functions/app-api/index.ts`, 'utf8');
 const badge = fs.readFileSync(`${root}/src/components/VerifiedBadge.tsx`, 'utf8');
 const publicPage = fs.readFileSync(`${root}/src/pages/PlacementExtensions.tsx`, 'utf8');
@@ -51,4 +52,8 @@ test('administrator review UI captures reasons and sends compare-and-set status'
 test('the controlled production migration workflow includes the badge projection migration', () => {
   has(workflow, /test -f supabase\/migrations\/20261216170000_verified_account_badges\.sql/);
   has(workflow, /cp supabase\/migrations\/20261216170000_verified_account_badges\.sql \/tmp\/release-migrations\//);
+});
+
+test('the host profile migration has no trailing comma before the media table close', () => {
+  assert.doesNotMatch(hostMigration, /created_at timestamptz not null default now\(\),\n\);/);
 });
