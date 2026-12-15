@@ -6,6 +6,39 @@ export type SiteRegion = { towns: string; description: string };
 export type SiteLegalPage = { eyebrow: string; title: string; description: string; sections: { heading: string; body: string }[] };
 export type SocialPlatform = 'facebook' | 'instagram' | 'linkedin' | 'x' | 'youtube' | 'tiktok' | 'whatsapp' | 'whatsappChannel' | 'telegramChannel' | 'telegramContact' | 'website';
 export type SiteSocialLink = { platform: SocialPlatform; label: string; url: string };
+export const socialPlatforms = ['facebook', 'instagram', 'linkedin', 'x', 'youtube', 'tiktok', 'whatsapp', 'whatsappChannel', 'telegramChannel', 'telegramContact', 'website'] as const satisfies readonly SocialPlatform[];
+export const socialPlatformLabels: Record<SocialPlatform, string> = {
+  facebook: 'Facebook', instagram: 'Instagram', linkedin: 'LinkedIn', x: 'X', youtube: 'YouTube', tiktok: 'TikTok',
+  whatsapp: 'WhatsApp', whatsappChannel: 'WhatsApp channel', telegramChannel: 'Telegram channel', telegramContact: 'Telegram contact', website: 'Website',
+};
+
+export function isSupportedSocialPlatform(value: unknown): value is SocialPlatform {
+  return typeof value === 'string' && (socialPlatforms as readonly string[]).includes(value);
+}
+
+export function isValidSocialUrl(value: unknown): value is string {
+  if (typeof value !== 'string' || !value.trim()) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && Boolean(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
+export function validateSocialLinks(value: unknown): string | null {
+  if (!Array.isArray(value)) return 'Social links must be a list.';
+  if (value.length > 8) return 'Add no more than eight social links.';
+  for (const [index, item] of value.entries()) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return `Social link ${index + 1} is invalid.`;
+    const link = item as Record<string, unknown>;
+    if (!isSupportedSocialPlatform(link.platform)) return `Social link ${index + 1} uses an unsupported platform.`;
+    if (typeof link.label !== 'string' || !link.label.trim()) return `Enter an accessible label for ${socialPlatformLabels[link.platform]}.`;
+    if (link.label.length > 60) return `${socialPlatformLabels[link.platform]} label must be 60 characters or fewer.`;
+    if (!isValidSocialUrl(link.url)) return `Enter a valid HTTPS URL for ${socialPlatformLabels[link.platform]}.`;
+  }
+  return null;
+}
 
 export type SiteSettings = {
   status: SiteStatus;
@@ -157,7 +190,7 @@ export function mergeSiteSettings(value: unknown): SiteSettings {
   const regions = mergeObject(defaultSiteSettings.home.regions, home.regions);
   const quickLinks = Array.isArray(home.quickLinks) ? home.quickLinks.filter(isRecord).map((item, index) => mergeObject(defaultSiteSettings.home.quickLinks[index] ?? defaultSiteSettings.home.quickLinks[0], item)) : defaultSiteSettings.home.quickLinks;
   const navigation = Array.isArray(value.navigation) ? value.navigation.filter(isRecord).map((item, index) => mergeObject(defaultSiteSettings.navigation[index] ?? defaultSiteSettings.navigation[0], item)) : defaultSiteSettings.navigation;
-  const socialLinks = Array.isArray(value.socialLinks) ? value.socialLinks.filter(isRecord).map((item) => ({ platform: typeof item.platform === 'string' ? item.platform : 'website', label: typeof item.label === 'string' ? item.label : 'Website', url: typeof item.url === 'string' ? item.url : '' })).filter((item) => item.url) as SiteSocialLink[] : defaultSiteSettings.socialLinks;
+  const socialLinks = Array.isArray(value.socialLinks) ? value.socialLinks.filter(isRecord).map((item) => ({ platform: isSupportedSocialPlatform(item.platform) ? item.platform : 'website', label: typeof item.label === 'string' ? item.label : socialPlatformLabels.website, url: typeof item.url === 'string' ? item.url : '' })).filter((item) => isSupportedSocialPlatform(item.platform) && isValidSocialUrl(item.url)) as SiteSocialLink[] : defaultSiteSettings.socialLinks;
   const mergeLegalPage = (page: unknown, fallback: SiteLegalPage) => {
     const result = mergeObject(fallback, page);
     const sections = isRecord(page) && Array.isArray(page.sections) ? page.sections.filter(isRecord).map((item, index) => mergeObject(fallback.sections[index] ?? fallback.sections[0], item)) : fallback.sections;
