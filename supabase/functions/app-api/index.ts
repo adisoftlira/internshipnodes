@@ -59,6 +59,7 @@ const PUBLIC_IMAGE_SLOTS = [
   { key: 'home.student-opportunities', label: 'Student opportunities section', description: 'Image shown with the student opportunities doorway.', dimensions: '1200 × 900 px', aspectRatio: '4:3' },
   { key: 'home.institution-partnerships', label: 'Institution partnerships section', description: 'Wide visual for verified institution partnerships.', dimensions: '1600 × 700 px', aspectRatio: '16:7' },
   { key: 'home.employer-partnerships', label: 'Employer partnerships section', description: 'Image shown with the host-organisation partnership doorway.', dimensions: '1200 × 900 px', aspectRatio: '4:3' },
+  { key: 'home.internship-experience', label: 'Internship experience story', description: 'Photo accompanying the homepage story about workplace learning and the digital logbook.', dimensions: '1600 × 900 px', aspectRatio: '16:9' },
 ];
 const LISTING_CHANGE_FIELDS: Record<string, string> = {
   title: 'title', role: 'role', discipline: 'discipline', town: 'town', district: 'district', region: 'region',

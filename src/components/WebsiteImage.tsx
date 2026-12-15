@@ -26,16 +26,42 @@ export function WebsiteImage({
   assignment,
   className = '',
   fallbackLabel,
+  fallbackAltText,
+  fallbackSrc,
+  fallbackSrcSet,
+  fallbackPictureClassName = '',
+  sizes,
   loading = 'lazy',
+  fetchPriority = 'auto',
 }: {
   assignment?: PublicImageAssignment;
   className?: string;
   fallbackLabel: string;
+  fallbackAltText?: string;
+  fallbackSrc?: string;
+  fallbackSrcSet?: string;
+  fallbackPictureClassName?: string;
+  sizes?: string;
   loading?: 'eager' | 'lazy';
+  fetchPriority?: 'high' | 'low' | 'auto';
 }) {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [assignment?.src]);
+  const [failedAssignment, setFailedAssignment] = useState(false);
+  const [failedFallback, setFailedFallback] = useState(false);
+  useEffect(() => {
+    setFailedAssignment(false);
+    setFailedFallback(false);
+  }, [assignment?.src, fallbackSrc]);
+
   const classes = `website-image ${className}`.trim();
-  if (!assignment || failed) return <div className={`${classes} website-image--fallback`} role="img" aria-label={fallbackLabel}><span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" /></div>;
-  return <img className={classes} src={assignment.src} alt={assignment.altText} loading={loading} decoding="async" onError={() => setFailed(true)} />;
+  const useAssignment = Boolean(assignment && !failedAssignment);
+  if (useAssignment && assignment) {
+    return <img className={classes} src={assignment.src} alt={assignment.altText} loading={loading} decoding="async" fetchPriority={fetchPriority} onError={() => setFailedAssignment(true)} />;
+  }
+  if (fallbackSrc && !failedFallback) {
+    return <picture className={fallbackPictureClassName || undefined}>
+      {fallbackSrcSet && <source type="image/webp" srcSet={fallbackSrcSet} sizes={sizes} />}
+      <img className={classes} src={fallbackSrc} alt={fallbackAltText || fallbackLabel} loading={loading} decoding="async" fetchPriority={fetchPriority} onError={() => setFailedFallback(true)} />
+    </picture>;
+  }
+  return <div className={`${classes} website-image--fallback`} role="img" aria-label={fallbackLabel}><span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" /></div>;
 }
