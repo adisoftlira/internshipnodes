@@ -685,17 +685,26 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const images: Dict = {}; for (const row of (media.data ?? []) as Dict[]) images[String(row.kind) + 'Url'] = await signedDownloadUrl(r2Config(), String(row.object_key), String(row.content_type), 300);
       return { organization: { ...asDict(camel(data)), ...images }, listings: (listings.data ?? []).map((row) => listingDto(row as Dict)) };
     }
+    case 'getPublicInstitutionDetail': {
+      const id = uuid(payload.id, 'Institution ID'); const pub = client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY'));
+      const { data, error } = await pub.from('public_institutions').select('*').eq('id', id).maybeSingle(); if (error) throw error; if (!data) fail(404, 'NOT_FOUND', 'This institution profile is not available.');
+      const listings = await pub.from('public_internship_listings').select('*').eq('institution_id', id).order('published_at', { ascending: false }).limit(100); if (listings.error && listings.error.code !== '42703') throw listings.error;
+      const media = await service().from('institution_media').select('kind,object_key,content_type').eq('institution_id', id).eq('active', true); if (media.error) throw media.error;
+      const images: Dict = {}; for (const row of (media.data ?? []) as Dict[]) images[String(row.kind) + 'Url'] = await signedDownloadUrl(r2Config(), String(row.object_key), String(row.content_type), 300);
+      return { institution: { ...asDict(camel(data)), ...images }, listings: (listings.data ?? []).map((row) => listingDto(row as Dict)) };
+    }
     case 'getPublicInstitutions': {
       const pub = client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY'));
       const [{ data, error }, { data: listings, error: listingsError }] = await Promise.all([
-        pub.from('public_institutions').select('id,name,town,region,website,description').order('name').limit(300),
+        pub.from('public_institutions').select('id,name,type,industry,town,region,address,website,description').order('name').limit(300),
         pub.from('public_internship_listings').select('institution_id').not('institution_id', 'is', null).limit(2000),
       ]);
       if (error) throw error;
       if (listingsError && listingsError.code !== '42703') throw listingsError;
       const counts = new Map<string, number>();
       for (const row of listings ?? []) { const institutionId = (row as Dict).institution_id; if (institutionId) counts.set(String(institutionId), (counts.get(String(institutionId)) ?? 0) + 1); }
-      return { records: (data ?? []).map((row) => ({ ...asDict(camel(row)), placementCount: counts.get(String((row as Dict).id)) ?? 0 })) };
+      const ids = (data ?? []).map((row) => String((row as Dict).id)); const media = ids.length ? await service().from('institution_media').select('institution_id,kind,object_key,content_type').in('institution_id', ids).eq('active', true) : { data: [], error: null }; if (media.error) throw media.error; const logos = new Map<string, string>(); for (const row of (media.data ?? []) as Dict[]) if (row.kind === 'logo') logos.set(String(row.institution_id), await signedDownloadUrl(r2Config(), String(row.object_key), String(row.content_type), 300));
+      return { records: (data ?? []).map((row) => ({ ...asDict(camel(row)), placementCount: counts.get(String((row as Dict).id)) ?? 0, logoUrl: logos.get(String((row as Dict).id)) })) };
     }
     case 'getPublicInsights': {
       const now = Date.now();
@@ -2110,6 +2119,28 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const { data, error } = await service().rpc('admin_set_integration_endpoint_status', { p_actor_id: actor!.id, p_endpoint_id: endpointId, p_status: status });
       if (error) throw error;
       return asDict(camel(data));
+    }
+    case 'getMyInstitutionProfile': {
+      mustInstitutionManager(); const institutionId = institutionScope();
+      const institution = await service().from('institutions').select('id,name,type,industry,town,region,address,website,description,contact_email,official_email,official_phone,status,accreditation_details').eq('id', institutionId).maybeSingle(); if (institution.error) throw institution.error; if (!institution.data) fail(404, 'NOT_FOUND', 'Your institution profile is unavailable.');
+      const media = await service().from('institution_media').select('kind,object_key,content_type').eq('institution_id', institutionId).eq('active', true); if (media.error) throw media.error; const images: Dict = {}; for (const row of (media.data ?? []) as Dict[]) images[String(row.kind) + 'Url'] = await signedDownloadUrl(r2Config(), String(row.object_key), String(row.content_type), 300);
+      return { institution: { ...asDict(camel(institution.data)), ...images } };
+    }
+    case 'updateMyInstitutionProfile': {
+      mustInstitutionManager(); const institutionId = institutionScope(); const values = object(payload.data, 'Institution profile'); const isAdmin = actor!.profile.role === 'institutionAdmin' || actor!.profile.role === 'platformAdmin'; const allowed = new Set(['description', 'address', 'website', 'contactEmail', 'officialEmail', 'officialPhone', ...(isAdmin ? ['name', 'type', 'industry', 'town', 'region', 'accreditationDetails'] : [])]); const patch: Dict = {}; const columns: Record<string, string> = { name: 'name', type: 'type', industry: 'industry', town: 'town', region: 'region', address: 'address', website: 'website', description: 'description', contactEmail: 'contact_email', officialEmail: 'official_email', officialPhone: 'official_phone', accreditationDetails: 'accreditation_details' };
+      for (const [key, value] of Object.entries(values)) { if (!allowed.has(key)) fail(400, 'INVALID_INPUT', `Institution field ${key} is not editable for this role.`); patch[columns[key]] = value; }
+      const lengths: Record<string, number> = { name: 180, type: 80, industry: 120, town: 100, region: 20, address: 300, website: 400, description: 3000, contact_email: 320, official_email: 320, official_phone: 40, accreditation_details: 2000 }; for (const [column, max] of Object.entries(lengths)) if (Object.hasOwn(patch, column)) patch[column] = text(patch[column], column.replaceAll('_', ' '), max, column === 'name') || null;
+      if (patch.region && !REGIONS.has(String(patch.region))) fail(400, 'INVALID_INPUT', 'Region is invalid.'); if (patch.website && !/^https:\/\//i.test(String(patch.website))) fail(400, 'INVALID_INPUT', 'Institution website must use HTTPS.'); for (const column of ['contact_email', 'official_email']) if (patch[column]) patch[column] = email(patch[column], column.replaceAll('_', ' '));
+      const { data, error } = await service().from('institutions').update(patch).eq('id', institutionId).select('id,name,type,industry,town,region,address,website,description,contact_email,official_email,official_phone,status,accreditation_details').single(); if (error) throw error; await audit(ctx, 'institution_profile_updated', 'institution', institutionId, null, { fields: Object.keys(patch) }); return { institution: camel(data) };
+    }
+    case 'createInstitutionImageUpload': {
+      mustInstitutionManager(); const institutionId = institutionScope(); const kind = enumValue(payload.kind, 'Image kind', ['logo', 'cover']); const file = fileValidation('profilePicture', payload.fileName, payload.contentType, payload.size); const key = `media/institutions/${institutionId}/${kind}/${crypto.randomUUID()}${file.extension}`; return { uploadUrl: await signedUploadUrl(r2Config(), key, file.contentType), path: key, kind, contentType: file.contentType, size: file.size, expiresIn: 300 };
+    }
+    case 'completeInstitutionImageUpload': {
+      mustInstitutionManager(); const institutionId = institutionScope(); const kind = enumValue(payload.kind, 'Image kind', ['logo', 'cover']); const file = fileValidation('profilePicture', payload.fileName, payload.contentType, payload.size); const key = assertR2Key(payload.path, `media/institutions/${institutionId}/${kind}`, file.extension); await verifyUploadedObject(r2Config(), key, file, true); const current = await service().from('institution_media').select('id,object_key').eq('institution_id', institutionId).eq('kind', kind).eq('active', true).maybeSingle(); if (current.error) throw current.error; if (current.data) { await deleteObject(r2Config(), String((current.data as Dict).object_key)); await service().from('institution_media').update({ active: false }).eq('id', String((current.data as Dict).id)); } const { data, error } = await service().from('institution_media').insert({ institution_id: institutionId, kind, object_key: key, content_type: file.contentType, size_bytes: file.size, active: true }).select('id,kind').single(); if (error) throw error; await audit(ctx, 'institution_image_uploaded', 'institution', institutionId, null, { kind }); return { id: data.id, kind };
+    }
+    case 'removeInstitutionImage': {
+      mustInstitutionManager(); const institutionId = institutionScope(); const kind = enumValue(payload.kind, 'Image kind', ['logo', 'cover']); const current = await service().from('institution_media').select('id,object_key').eq('institution_id', institutionId).eq('kind', kind).eq('active', true).maybeSingle(); if (current.error) throw current.error; if (!current.data) return { removed: false, kind }; await deleteObject(r2Config(), String((current.data as Dict).object_key)); const { error } = await service().from('institution_media').update({ active: false }).eq('id', String((current.data as Dict).id)); if (error) throw error; await audit(ctx, 'institution_image_removed', 'institution', institutionId, null, { kind }); return { removed: true, kind };
     }
     case 'getInstitutionConfiguration': {
       mustInstitutionManager();
