@@ -138,6 +138,16 @@ const parseDate = (value: unknown, name: string, optional = true): string | null
   if (typeof value !== 'string' || Number.isNaN(Date.parse(value))) return fail(400, 'INVALID_INPUT', `${name} must be a valid date.`);
   return value;
 };
+const parseCalendarDate = (value: unknown, name: string, optional = true, timestamp = false): string | null => {
+  if (value === '' || value === null || value === undefined) {
+    if (optional) return null;
+    return fail(400, 'INVALID_INPUT', `${name} is required.`);
+  }
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return fail(400, 'INVALID_INPUT', `${name} must use YYYY-MM-DD format.`);
+  const instant = new Date(`${value}T00:00:00.000Z`);
+  if (Number.isNaN(instant.getTime()) || instant.toISOString().slice(0, 10) !== value) return fail(400, 'INVALID_INPUT', `${name} must be a valid calendar date.`);
+  return timestamp ? `${value}T00:00:00.000Z` : value;
+};
 const ok = (data: unknown, status = 200) => new Response(JSON.stringify({ data }), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
 const failResponse = (error: unknown, requestId: string) => {
   if (error instanceof ApiError) return new Response(JSON.stringify({ error: error.message, code: error.code, requestId }), { status: error.status, headers: { 'content-type': 'application/json; charset=utf-8' } });
@@ -1101,7 +1111,8 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
         if (!column || ['slots_total', 'slots_available'].includes(column)) fail(400, 'INVALID_INPUT', `The field ${key} cannot be proposed through this workflow.`);
         if (column === 'region') normalized[column] = enumValue(value, key, [...REGIONS]);
         else if (column === 'duration_weeks') normalized[column] = value === null ? null : integer(value, key, 1, 104);
-        else if (['application_deadline', 'expected_start_date', 'expected_end_date'].includes(column)) normalized[column] = parseDate(value, key, true);
+        else if (column === 'application_deadline') normalized[column] = parseCalendarDate(value, key, true, true);
+        else if (['expected_start_date', 'expected_end_date'].includes(column)) normalized[column] = parseCalendarDate(value, key, true);
         else if (column === 'featured') fail(400, 'INVALID_INPUT', 'Featured status cannot be changed through host proposals.');
         else {
           const required = ['title', 'role', 'town', 'description'].includes(column);
@@ -2484,7 +2495,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
     case 'getAdminWebsiteImageSlots': {
       mustAdmin();
       const [placements, institutions, organizations, templates, assignments] = await Promise.all([
-        service().from('internship_listings').select('id,title,role').eq('status', 'published').order('title').limit(300),
+        service().from('internship_listings').select('id,title,role,status').order('title').limit(300),
         service().from('institutions').select('id,name').eq('status', 'verified').order('name').limit(300),
         service().from('organizations').select('id,name').eq('status', 'verified').order('name').limit(300),
         service().from('templates').select('id,title').eq('status', 'published').order('title').limit(300),
@@ -2501,7 +2512,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const rows = (assignments.data ?? []) as Dict[];
       const assetIds = [...new Set(rows.map((row) => String(row.media_asset_id)))];
       const { data: assets, error: assetError } = assetIds.length
-        ? await service().from('media_assets').select('id,original_name,content_type,size_bytes,category,folder,caption,alt_text,status,created_at').in('id', assetIds).is('deleted_at', null)
+        ? await service().from('media_assets').select('id,original_name,content_type,size_bytes,category,folder,caption,alt_text,status,storage_state,created_at').in('id', assetIds).is('deleted_at', null)
         : { data: [], error: null };
       if (assetError) throw assetError;
       const assetMap = new Map((assets ?? []).map((asset) => [String((asset as Dict).id), camel(asset) as Dict]));
@@ -2517,7 +2528,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const slotKey = publicImageSlotKey(payload.slotKey);
       const assetId = uuid(payload.assetId, 'Media asset ID');
       const status = enumValue(payload.status ?? 'draft', 'Publication status', ['draft', 'published']);
-      const { data: asset, error: assetError } = await service().from('media_assets').select('id,status,is_public,alt_text,category').eq('id', assetId).is('deleted_at', null).maybeSingle();
+      const { data: asset, error: assetError } = await service().from('media_assets').select('id,status,is_public,alt_text,category').eq('id', assetId).eq('storage_state', 'active').is('deleted_at', null).maybeSingle();
       if (assetError) throw assetError;
       if (!asset) fail(404, 'NOT_FOUND', 'The selected media asset is no longer available.');
       if (['profile', 'evidence'].includes(String((asset as Dict).category))) fail(400, 'INVALID_INPUT', 'Private profile images and logbook evidence cannot be assigned to public website slots.');
@@ -2526,7 +2537,9 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       if (dynamic) {
         const [kind, id] = [dynamic[1].toLowerCase(), dynamic[2]];
         const [table, state] = kind === 'placement' ? ['internship_listings', 'published'] : kind === 'institution' ? ['institutions', 'verified'] : kind === 'organization' ? ['organizations', 'verified'] : ['templates', 'published'];
-        const { data: target, error: targetError } = await service().from(table).select('id').eq('id', id).eq('status', state).maybeSingle();
+        let targetQuery = service().from(table).select('id').eq('id', id);
+        if (kind !== 'placement' || status === 'published') targetQuery = targetQuery.eq('status', state);
+        const { data: target, error: targetError } = await targetQuery.maybeSingle();
         if (targetError) throw targetError;
         if (!target) fail(404, 'NOT_FOUND', 'The selected public content is no longer available.');
       }
@@ -2636,7 +2649,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       if (total > 1000) fail(400, 'INVALID_INPUT', 'The total number of placement slots cannot exceed 1,000.');
       if (total < reserved) fail(409, 'INVALID_STATE', 'The total capacity cannot be lower than reserved applications.');
       const available = data.slotsAvailable !== undefined ? integer(data.slotsAvailable, 'Available slots', 0, total - reserved) : data.slotsTotal !== undefined && data.slots === undefined ? total - reserved : integer(data.slots ?? requestedAvailable, 'Available slots', 0, total - reserved);
-      const row: Dict = { title: text(data.title, 'Title', 180), role: text(data.role, 'Role', 180), discipline: text(data.discipline, 'Discipline', 180, false) || null, organization_id: organizationId, town: text(data.town, 'Town', 100), region: enumValue(data.region, 'Region', [...REGIONS]), slots_total: total, slots_available: available, support: text(data.support, 'Support', 300, false) || null, stipend: text(data.stipend, 'Stipend', 300, false) || null, duration_weeks: data.durationWeeks ? integer(data.durationWeeks, 'Duration', 1, 104) : null, application_deadline: parseDate(data.applicationDeadline, 'Application deadline'), expected_start_date: parseDate(data.expectedStartDate, 'Start date'), expected_end_date: parseDate(data.expectedEndDate, 'End date'), supervisor_name: text(data.supervisorName, 'Supervisor name', 120, false) || null, coordinator_visit_week: text(data.coordinatorVisitWeek, 'Visit week', 40, false) || null, coordinator_visit_purpose: text(data.coordinatorVisitPurpose, 'Visit purpose', 240, false) || null, description: text(data.description, 'Description', 10000), requirements: text(data.requirements, 'Requirements', 5000, false) || null, application_instructions: text(data.applicationInstructions, 'Application instructions', 5000, false) || null, featured: data.featured === true, status };
+      const row: Dict = { title: text(data.title, 'Title', 180), role: text(data.role, 'Role', 180), discipline: text(data.discipline, 'Discipline', 180, false) || null, organization_id: organizationId, town: text(data.town, 'Town', 100), region: enumValue(data.region, 'Region', [...REGIONS]), slots_total: total, slots_available: available, support: text(data.support, 'Support', 300, false) || null, stipend: text(data.stipend, 'Stipend', 300, false) || null, duration_weeks: data.durationWeeks ? integer(data.durationWeeks, 'Duration', 1, 104) : null, application_deadline: parseCalendarDate(data.applicationDeadline, 'Application deadline', true, true), expected_start_date: parseCalendarDate(data.expectedStartDate, 'Start date'), expected_end_date: parseCalendarDate(data.expectedEndDate, 'End date'), supervisor_name: text(data.supervisorName, 'Supervisor name', 120, false) || null, coordinator_visit_week: text(data.coordinatorVisitWeek, 'Visit week', 40, false) || null, coordinator_visit_purpose: text(data.coordinatorVisitPurpose, 'Visit purpose', 240, false) || null, description: text(data.description, 'Description', 10000), requirements: text(data.requirements, 'Requirements', 5000, false) || null, application_instructions: text(data.applicationInstructions, 'Application instructions', 5000, false) || null, featured: data.featured === true, status };
       const { data: org, error: orgError } = await service().from('organizations').select('status').eq('id', organizationId).maybeSingle(); if (orgError) throw orgError;
       if (!org) return fail(400, 'INVALID_INPUT', 'Select an available host organisation.');
       if (status === 'published' && org.status !== 'verified') fail(409, 'INVALID_STATE', 'Listings can be published only for verified organisations.');
