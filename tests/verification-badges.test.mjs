@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+const root = process.cwd();
+const migration = fs.readFileSync(`${root}/supabase/migrations/20261216170000_verified_account_badges.sql`, 'utf8');
+const api = fs.readFileSync(`${root}/supabase/functions/app-api/index.ts`, 'utf8');
+const badge = fs.readFileSync(`${root}/src/components/VerifiedBadge.tsx`, 'utf8');
+const publicPage = fs.readFileSync(`${root}/src/pages/PlacementExtensions.tsx`, 'utf8');
+const home = fs.readFileSync(`${root}/src/pages/HomePage.tsx`, 'utf8');
+const admin = fs.readFileSync(`${root}/src/pages/AdminPage.tsx`, 'utf8');
+const workflow = fs.readFileSync(`${root}/.github/workflows/apply-supabase-migrations.yml`, 'utf8');
+
+function has(value, expression, message) { assert.match(value, expression, message); }
+
+test('public projections derive badge identity from verified status predicates', () => {
+  has(migration, /where status = 'verified'/g);
+  has(migration, /true as verified/);
+  has(migration, /hostOrganization/);
+  has(migration, /educationalInstitution/);
+  has(migration, /organization_verified/);
+  has(migration, /institution_verified/);
+});
+
+test('verification decisions are server protected and stale decisions cannot overwrite newer reviews', () => {
+  has(api, /expectedStatus/);
+  has(api, /INVALID_STATE.*This verification record changed/);
+  has(api, /row\.status === 'rejected' && !row\.verification_note/);
+  has(api, /\.eq\('status', 'pending'\).*maybeSingle\(\)/);
+  has(api, /verification_approved/);
+  has(api, /verification_rejected/);
+});
+
+test('badges are proper accessible checkmark symbols and used across public surfaces', () => {
+  has(badge, /verified-badge--\$\{kind\}/);
+  has(badge, /aria-label/);
+  has(badge, /✓/);
+  has(publicPage, /VerifiedBadge kind="organization"/);
+  has(publicPage, /VerifiedBadge kind="institution"/);
+  has(home, /VerifiedBadge kind="organization"/);
+  has(home, /VerifiedBadge kind="institution"/);
+});
+
+test('administrator review UI captures reasons and sends compare-and-set status', () => {
+  has(admin, /verificationNote/);
+  has(admin, /expectedStatus/);
+  has(admin, /required for rejection/);
+  has(admin, /reviewRegistration.*note/);
+});
+
+test('the controlled production migration workflow includes the badge projection migration', () => {
+  has(workflow, /test -f supabase\/migrations\/20261216170000_verified_account_badges\.sql/);
+  has(workflow, /cp supabase\/migrations\/20261216170000_verified_account_badges\.sql \/tmp\/release-migrations\//);
+});
