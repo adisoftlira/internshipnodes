@@ -20,7 +20,8 @@ insert into expected_migrations(version) values
   ('20261214160000'),
   ('20261214170000'),
   ('20261214200000'),
-  ('20261215090000');
+  ('20261215090000'),
+  ('20261215120000');
 
 do $$
 declare missing text;
@@ -76,13 +77,40 @@ do $$
 declare missing text;
 begin
   select string_agg(required.column_name, ', ' order by required.column_name) into missing
-  from (values ('width_px'), ('height_px'), ('storage_state')) as required(column_name)
+  from (values ('width_px'), ('height_px'), ('storage_state'), ('media_kind'), ('duration_seconds'), ('poster_asset_id')) as required(column_name)
   where not exists (
     select 1 from information_schema.columns c
     where c.table_schema = 'public' and c.table_name = 'media_assets' and c.column_name = required.column_name
   );
   if missing is not null then
     raise exception 'Required media lifecycle columns are missing: %', missing;
+  end if;
+end $$;
+
+do $$
+begin
+  if not exists (
+    select 1 from information_schema.columns c
+    where c.table_schema = 'public' and c.table_name = 'media_assets'
+      and c.column_name = 'media_kind' and c.data_type = 'text'
+      and c.is_nullable = 'NO' and c.column_default ilike '%image%'
+  ) then
+    raise exception 'media_kind must be non-null text defaulting to image';
+  end if;
+  if not exists (
+    select 1 from information_schema.columns c
+    where c.table_schema = 'public' and c.table_name = 'media_assets'
+      and c.column_name = 'duration_seconds' and c.data_type = 'numeric'
+      and c.numeric_precision = 6 and c.numeric_scale = 2 and c.is_nullable = 'YES'
+  ) then
+    raise exception 'duration_seconds must be nullable numeric(6,2)';
+  end if;
+  if not exists (
+    select 1 from information_schema.columns c
+    where c.table_schema = 'public' and c.table_name = 'media_assets'
+      and c.column_name = 'poster_asset_id' and c.data_type = 'uuid' and c.is_nullable = 'YES'
+  ) then
+    raise exception 'poster_asset_id must be a nullable UUID';
   end if;
 end $$;
 
@@ -104,6 +132,62 @@ begin
       and not t.tgisinternal
   ) then
     raise exception 'The active-media assignment guard trigger is disabled';
+  end if;
+end $$;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint c
+    where c.conrelid = 'public.media_assets'::regclass
+      and c.conname = 'media_assets_media_kind_check'
+      and c.contype = 'c' and c.convalidated
+      and pg_get_constraintdef(c.oid) ilike '%image%'
+      and pg_get_constraintdef(c.oid) ilike '%video%'
+  ) then
+    raise exception 'Media kind must be constrained to image and video';
+  end if;
+  if not exists (
+    select 1 from pg_constraint c
+    where c.conrelid = 'public.media_assets'::regclass
+      and c.conname = 'media_assets_content_type_check'
+      and c.contype = 'c' and c.convalidated
+      and pg_get_constraintdef(c.oid) ilike '%image/jpeg%'
+      and pg_get_constraintdef(c.oid) ilike '%image/png%'
+      and pg_get_constraintdef(c.oid) ilike '%image/webp%'
+      and pg_get_constraintdef(c.oid) ilike '%image/gif%'
+      and pg_get_constraintdef(c.oid) ilike '%image/avif%'
+      and pg_get_constraintdef(c.oid) ilike '%video/mp4%'
+      and pg_get_constraintdef(c.oid) ilike '%video/webm%'
+  ) then
+    raise exception 'Media content types must include the approved video formats';
+  end if;
+  if not exists (
+    select 1 from pg_constraint c
+    where c.conrelid = 'public.media_assets'::regclass
+      and c.conname = 'media_assets_size_bytes_check'
+      and c.contype = 'c' and c.convalidated
+      and pg_get_constraintdef(c.oid) ilike '%52428800%'
+  ) then
+    raise exception 'Media asset size limit must match the approved 50 MiB ceiling';
+  end if;
+  if not exists (
+    select 1 from pg_constraint c
+    where c.conrelid = 'public.media_assets'::regclass
+      and c.conname = 'media_assets_duration_seconds_check'
+      and c.contype = 'c' and c.convalidated
+      and pg_get_constraintdef(c.oid) ilike '%duration_seconds%'
+      and pg_get_constraintdef(c.oid) ilike '%10%'
+  ) then
+    raise exception 'Media duration must remain nullable or bounded to 10 seconds';
+  end if;
+  if not exists (
+    select 1 from pg_constraint c
+    where c.conrelid = 'public.media_assets'::regclass
+      and c.conname = 'media_assets_poster_asset_id_fkey'
+      and c.contype = 'f' and c.confdeltype = 'n' and c.convalidated
+  ) then
+    raise exception 'Media poster references must use ON DELETE SET NULL';
   end if;
 end $$;
 
@@ -232,6 +316,12 @@ insert into expected_objects values
   ('index','media_assets_folder_idx'),
   ('index','media_assets_owner_idx'),
   ('index','media_assets_institution_idx'),
+  ('index','media_assets_kind_idx'),
+  ('constraint','media_assets_media_kind_check'),
+  ('constraint','media_assets_content_type_check'),
+  ('constraint','media_assets_size_bytes_check'),
+  ('constraint','media_assets_duration_seconds_check'),
+  ('constraint','media_assets_poster_asset_id_fkey'),
   ('policy','media_assets_admin_select'),
   ('policy','media_assets_admin_insert'),
   ('policy','media_assets_admin_update'),
@@ -254,6 +344,10 @@ begin
     union all
     select 1 from pg_indexes i
     where e.object_type = 'index' and i.schemaname = 'public' and i.indexname = e.object_name
+    union all
+    select 1 from pg_constraint c
+    where e.object_type = 'constraint' and c.conrelid = 'public.media_assets'::regclass
+      and c.conname = e.object_name and c.convalidated
     union all
     select 1 from pg_policies p
     where e.object_type = 'policy' and p.schemaname = 'public' and p.policyname = e.object_name
