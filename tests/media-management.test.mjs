@@ -8,6 +8,7 @@ const r2 = await readFile(new URL('supabase/functions/app-api/r2.ts', root), 'ut
 const validation = await readFile(new URL('supabase/functions/app-api/media-validation.ts', root), 'utf8');
 const migration = await readFile(new URL('supabase/migrations/20261214150000_media_asset_library.sql', root), 'utf8');
 const lifecycleMigration = await readFile(new URL('supabase/migrations/20261214170000_media_storage_lifecycle.sql', root), 'utf8');
+const safeCleanupMigration = await readFile(new URL('supabase/migrations/20261214200000_media_library_safe_cleanup.sql', root), 'utf8');
 const assignmentMigration = await readFile(new URL('supabase/migrations/20261214160000_public_website_image_assignments.sql', root), 'utf8');
 const ui = await readFile(new URL('src/pages/AdminMediaLibrary.tsx', root), 'utf8');
 const uploader = await readFile(new URL('src/lib/fileUpload.ts', root), 'utf8');
@@ -39,7 +40,7 @@ test('Media Library retry expiry matches the signed PUT URL lifetime', () => {
 
 test('media records remain protected and delivery uses short-lived signed URLs', () => {
   contains(api, /case 'getMediaAssetDownload':[\s\S]*?mustAdmin\(\)[\s\S]*?signedDownloadUrl/, 'media previews must be signed and admin-authorized');
-  contains(api, /case 'completeMediaUpload':[\s\S]*?eq\('uploaded_by', actor!\.id\)[\s\S]*?verifyUploadedObject[\s\S]*?finalize_media_asset_upload/, 'completion must bind to an actor-owned intent, inspect bytes, and finalize via a server RPC');
+  contains(api, /case 'completeMediaUpload':[\s\S]*?mustAdmin\(\)[\s\S]*?intent\.uploaded_by[\s\S]*?verifyUploadedObject[\s\S]*?finalize_media_asset_upload/, 'completion must remain administrator-only, bind keys to the intent owner, inspect bytes, and finalize via a server RPC');
   contains(api, /async function verifyUploadedObject[\s\S]*?readObjectBytes[\s\S]*?inspectMediaImage/, 'the shared verification helper must inspect actual R2 bytes');
   contains(lifecycleMigration, /width_px integer[\s\S]*?height_px integer/, 'validated image dimensions must be persisted');
   contains(lifecycleMigration, /CREATE TABLE public\.media_upload_intents[\s\S]*?ENABLE ROW LEVEL SECURITY[\s\S]*?REVOKE ALL ON TABLE public\.media_upload_intents FROM PUBLIC, anon, authenticated/, 'upload intent metadata must be server-only and RLS-protected');
@@ -48,13 +49,18 @@ test('media records remain protected and delivery uses short-lived signed URLs',
   contains(migration, /content_type text NOT NULL CHECK/, 'content types must be constrained in the database');
 });
 
+test('upload finalization retries return the existing asset rather than creating duplicates', () => {
+  contains(api, /case 'completeMediaUpload':[\s\S]*?if \(intent\.status === 'completed'\)[\s\S]*?from\('media_assets'\)[\s\S]*?return \{ asset: camel\(existing\.data\) \}/, 'a repeated completion request must return the asset already created for its upload intent');
+  contains(lifecycleMigration, /IF v_intent\.status = 'completed' THEN[\s\S]*?SELECT \* INTO v_asset FROM public\.media_assets WHERE id = p_upload_id[\s\S]*?RETURN to_jsonb\(v_asset\)/, 'the finalization transaction must return its existing asset when the same intent is retried');
+});
+
 test('publication, alternative text, replacement-safe metadata, and deletion are explicit', () => {
   contains(api, /altText = text\(payload\.altText, 'Alternative text', 500\)/, 'alternative text is required');
   contains(api, /published_at: status === 'published'/, 'publication timestamp must be controlled server-side');
   contains(api, /case 'updateMediaAsset':[\s\S]*?updated_at/, 'metadata editing must be supported');
   contains(api, /payload\.replaceAssetId[\s\S]*?replace_asset_id: replaceAssetId/, 'replacement intent must bind the old asset before the PUT begins');
   contains(lifecycleMigration, /UPDATE public\.website_image_assignments[\s\S]*?UPDATE public\.media_assets[\s\S]*?status = 'archived'/, 'replacement and assignment retargeting must be atomic');
-  contains(api, /case 'deleteMediaAsset':[\s\S]*?mark_media_asset_delete_pending[\s\S]*?deleteObject[\s\S]*?storage_state: 'deleted'/, 'deletion must hide/unassign atomically and retry R2 cleanup safely');
+  contains(api, /case 'deleteMediaAsset':[\s\S]*?mediaAssetAssignmentSlots[\s\S]*?deleteMediaAssetLifecycle[\s\S]*?mark_media_asset_delete_pending[\s\S]*?deleteObject[\s\S]*?purge_media_asset_after_storage_cleanup/, 'deletion must check references and purge metadata only after retryable R2 cleanup');
   contains(ui, /Retry cleanup/, 'the library must expose retry for a pending R2 deletion');
   contains(uploader, /request\.upload\.onprogress/, 'the browser upload must report actual transfer progress');
   contains(ui, /accept="image\/jpeg,image\/png,image\/webp,image\/gif,image\/avif"/, 'the UI must restrict the picker to supported image types');
@@ -70,7 +76,9 @@ test('public website image assignments use a dedicated RLS-protected table witho
   contains(assignmentMigration, /WITH CHECK \(public\.is_platform_admin\(\) AND updated_by = auth\.uid\(\)\)/, 'assignment updates must preserve administrator ownership metadata');
   assert.doesNotMatch(assignmentMigration, /CREATE POLICY[^;]+FOR SELECT TO anon/i, 'anonymous users must not select assignment or media metadata directly');
   contains(migrationWorkflow, /20261214160000_public_website_image_assignments\.sql/, 'the production workflow must apply the additive assignment migration');
+  contains(migrationWorkflow, /20261214200000_media_library_safe_cleanup\.sql/, 'the production workflow must apply the safe cleanup migration');
   contains(schemaVerifier, /website_image_assignments/, 'the deployment schema verifier must require the assignment table and policies');
+  contains(schemaVerifier, /20261214200000/, 'the production schema verifier must require the safe cleanup migration');
 });
 
 test('website image assignment writes require administrators, published assets, safe categories, and explicit audit events', () => {
@@ -85,7 +93,8 @@ test('website image assignment writes require administrators, published assets, 
     'saving or replacing a slot assignment must be audited');
   contains(api, /website_image_assignment_removed/,
     'removing an assignment must be audited');
-  contains(api, /case 'deleteMediaAsset':[\s\S]*website_image_assignments'\)\.delete\(\)/, 'deleting an asset must remove stale slot references');
+  contains(api, /function failReferencedMediaAsset[\s\S]*?ASSET_REFERENCED[\s\S]*?Replace the image or remove each assignment/, 'deletion must explain how admins can resolve active slot references');
+  contains(api, /case 'deleteMediaAsset':[\s\S]*?mediaAssetAssignmentSlots[\s\S]*?if \(slots\.length\) failReferencedMediaAsset\(slots\)/, 'deletion must block while any website slot still references the asset');
 });
 
 test('public image delivery only signs currently published assigned assets and verifies dynamic public targets', () => {
@@ -127,4 +136,22 @@ test('private media stays on owner/placement-authorized signed URL paths', () =>
   contains(api, /if \(uid === actor\.id\)[\s\S]*?if \(actor\.profile\.role === 'platformAdmin'\)[\s\S]*?verifiedHostAccess/, 'profile document target checks must bind owner/admin/verified-host scope');
   contains(api, /case 'getLogbookAttachmentDownload':[\s\S]*?entry\.student_id !== actor!\.id[\s\S]*?verifiedHostAccess[\s\S]*?signedDownloadUrl/, 'logbook evidence must remain student/assigned-host/admin scoped');
   contains(lifecycleMigration, /REVOKE ALL ON FUNCTION public\.finalize_media_asset_upload[\s\S]*?FROM PUBLIC, anon, authenticated/, 'finalization RPCs must not be callable by untrusted roles');
+});
+
+test('upload cleanup and orphan reconciliation are admin-only, bounded, and retryable', () => {
+  contains(api, /case 'listIncompleteMediaUploads':[\s\S]*?mustAdmin\(\)[\s\S]*?\.in\('status', \['pending', 'cleanup_pending', 'failed', 'expired'\]\)/, 'all admins must be able to list incomplete uploads');
+  contains(api, /case 'listIncompleteMediaUploads':[\s\S]*?offsetFrom\(payload\.cursor\)[\s\S]*?\.range\(offset, offset \+ 99\)[\s\S]*?nextCursor/, 'incomplete-upload recovery must expose bounded pagination instead of hiding older records');
+  contains(ui, /Load more incomplete uploads/, 'the Media Library must let administrators reach later recovery pages');
+  assert.doesNotMatch(api.slice(api.indexOf("case 'listIncompleteMediaUploads':"), api.indexOf("case 'listOrphanedMediaObjects':")), /uploaded_by', actor!\.id/, 'incomplete cleanup visibility must not be restricted to the original uploader');
+  contains(api, /case 'cleanupMediaUpload':[\s\S]*?mustAdmin\(\)[\s\S]*?signed_expires_at[\s\S]*?cleanupUploadIntent[\s\S]*?deleteObject[\s\S]*?removeIntent/, 'cleanup must be admin-only, wait for URL expiry, and remove metadata only after storage cleanup');
+  contains(api, /case 'createMediaUpload':[\s\S]*?signed_expires_at: new Date\(\)\.toISOString\(\)/, 'a failed signing attempt must not retain a future URL expiry');
+  contains(api, /case 'listOrphanedMediaObjects':[\s\S]*?mustAdmin\(\)[\s\S]*?listMediaR2Objects[\s\S]*?isManagedMediaObjectKey[\s\S]*?MEDIA_ORPHAN_GRACE_MS[\s\S]*?media_assets[\s\S]*?media_upload_intents/, 'orphan scans must verify key shape, age, and database ownership before offering cleanup');
+  contains(api, /case 'cleanupOrphanedMediaObject':[\s\S]*?mustAdmin\(\)[\s\S]*?isManagedMediaObjectKey[\s\S]*?MEDIA_ORPHAN_GRACE_MS[\s\S]*?deleteObject/, 'orphan deletion must be admin-only, aged, and limited to managed media keys');
+  contains(r2, /Prefix: 'media\/'[\s\S]*?MaxKeys: maxKeys/, 'R2 reconciliation must only list a bounded media prefix');
+  contains(migration, /object_key text NOT NULL UNIQUE/, 'upload intent object keys must be unique to prevent duplicates');
+  contains(api, /cleanupPending|cleanup_pending/, 'partial upload cleanup state must remain visible and retryable');
+  contains(safeCleanupMigration, /FOR UPDATE[\s\S]*?MEDIA_ASSET_REFERENCED[\s\S]*?purge_media_asset_after_storage_cleanup/, 'database deletion and assignment checks must be race-safe');
+  contains(safeCleanupMigration, /website_image_assignments_require_active_asset/, 'assignment writes must lock and reject assets being deleted');
+  contains(safeCleanupMigration, /ON DELETE SET NULL/, 'replacement history must not prevent safe asset purge');
+  contains(apiClient, /'listIncompleteMediaUploads', 'listOrphanedMediaObjects'/, 'reconciliation reads must use the safe read retry path');
 });

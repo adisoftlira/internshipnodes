@@ -18,7 +18,7 @@
     "test:phase3-institution": "node --test tests/phase3-institution-configuration.test.mjs tests/phase3-reporting-exports.test.mjs",
     "test:phase3-admin-bulk": "node --test tests/phase3-admin-bulk.test.mjs",
     "test:phase3-health": "node --test tests/phase3-operational-health.test.mjs",
-    "test:media": "node --test tests/media-management.test.mjs tests/media-validation.test.mjs",
+    "test:media": "node --test tests/media-management.test.mjs tests/media-validation.test.mjs tests/media-lifecycle.test.mjs",
     "test:api-efficiency": "node --test tests/api-request-efficiency.test.mjs",
     "test:security-bundle": "node --test tests/frontend-security.test.mjs tests/phase3-api-security.test.mjs tests/hosting-security.test.mjs",
     "test:e2e": "playwright test",

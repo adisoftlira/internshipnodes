@@ -18,7 +18,8 @@ insert into expected_migrations(version) values
   ('20261214120000'),
   ('20261214150000'),
   ('20261214160000'),
-  ('20261214170000');
+  ('20261214170000'),
+  ('20261214200000');
 
 do $$
 declare missing text;
@@ -84,6 +85,27 @@ begin
   end if;
 end $$;
 
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint c
+    where c.conrelid = 'public.media_upload_intents'::regclass
+      and c.conname = 'media_upload_intents_replace_asset_id_fkey'
+      and c.contype = 'f'
+      and c.confdeltype = 'n'
+  ) then
+    raise exception 'Media replacement history must use ON DELETE SET NULL';
+  end if;
+  if exists (
+    select 1 from pg_trigger t
+    where t.tgname = 'website_image_assignments_require_active_asset'
+      and t.tgenabled = 'D'
+      and not t.tgisinternal
+  ) then
+    raise exception 'The active-media assignment guard trigger is disabled';
+  end if;
+end $$;
+
 create temporary table expected_functions(name text primary key);
 insert into expected_functions(name) values
   ('set_updated_at'), ('is_platform_admin'),
@@ -93,7 +115,8 @@ insert into expected_functions(name) values
   ('prevent_support_internal_note_mutation'), ('post_support_ticket_message'),
   ('admin_update_support_ticket'), ('admin_add_support_internal_note'),
   ('admin_set_integration_endpoint_status'), ('finalize_media_asset_upload'),
-  ('mark_media_asset_delete_pending');
+  ('mark_media_asset_delete_pending'), ('purge_media_asset_after_storage_cleanup'),
+  ('enforce_active_media_assignment');
 do $$
 declare missing text;
 begin
@@ -117,7 +140,8 @@ declare
     'public.admin_change_placement_supervisor(uuid,uuid,uuid,text,text)',
     'public.admin_dashboard_metrics(uuid)',
     'public.finalize_media_asset_upload(uuid,text,text,text,text,text,integer,integer)',
-    'public.mark_media_asset_delete_pending(uuid)'
+    'public.mark_media_asset_delete_pending(uuid)',
+    'public.purge_media_asset_after_storage_cleanup(uuid)'
   ];
 begin
   foreach signature in array signatures loop
@@ -164,6 +188,7 @@ insert into expected_objects values
   ('trigger','data_exchange_jobs_updated_at'),
   ('trigger','audit_logs_immutable'),
   ('trigger','support_internal_notes_immutable'),
+  ('trigger','website_image_assignments_require_active_asset'),
   ('index','supervision_configurations_scope_idx'),
   ('index','supervision_visits_follow_up_idx'),
   ('index','competency_assessments_status_idx'),
