@@ -2547,6 +2547,12 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const now = new Date().toISOString();
       const row = { slot_key: slotKey, media_asset_id: assetId, alt_text: altText, status, updated_by: actor!.id, updated_at: now, published_at: status === 'published' ? now : null };
       const { data, error } = await service().from('website_image_assignments').upsert(row, { onConflict: 'slot_key' }).select('slot_key,media_asset_id,alt_text,status,published_at,updated_at').single();
+      if (error?.code === '23514' && error.message === 'Media asset is no longer available for assignment') {
+        fail(409, 'MEDIA_ASSET_UNAVAILABLE', 'The selected image was removed or became unavailable while you were saving. Refresh the Media Library, choose an active image, and retry the assignment.');
+      }
+      if (error?.code === '23503') {
+        fail(409, 'MEDIA_ASSET_UNAVAILABLE', 'The selected image reference is no longer available. Refresh the Media Library, choose an active image, and retry the assignment.');
+      }
       if (error) throw error;
       await audit(ctx, 'website_image_assignment_saved', 'website_image_slot', slotKey, null, { assetId, status });
       return { assignment: camel(data) };
@@ -2556,9 +2562,9 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const slotKey = publicImageSlotKey(payload.slotKey);
       const { data, error } = await service().from('website_image_assignments').delete().eq('slot_key', slotKey).select('slot_key,media_asset_id').maybeSingle();
       if (error) throw error;
-      if (!data) fail(404, 'NOT_FOUND', 'There is no image assignment in this slot.');
+      if (!data) return { slotKey, removed: false };
       await audit(ctx, 'website_image_assignment_removed', 'website_image_slot', slotKey, { assetId: (data as Dict).media_asset_id }, null);
-      return { slotKey };
+      return { slotKey, removed: true };
     }
     case 'dashboard': return adminDashboard(ctx);
     case 'adminQueryRecords': return adminQuery(payload, ctx);
@@ -2664,7 +2670,16 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       await audit(ctx, 'internship_saved', 'internship_listing', String((result.data as Dict).id), priorRow, { status, slotsTotal: total, slotsAvailable: available }); return { record: listingDto(result.data as Dict) };
     }
     case 'deleteInternship': {
-      mustAdmin(); const listingId = uuid(payload.id, 'Listing ID'); const { data, error } = await service().from('internship_listings').delete().eq('id', listingId).select('id').maybeSingle(); if (error) throw error; if (!data) fail(404, 'NOT_FOUND', 'The requested placement was not found.'); await audit(ctx, 'internship_deleted', 'internship_listing', listingId, null, null); return { id: listingId };
+      mustAdmin();
+      const listingId = uuid(payload.id, 'Listing ID');
+      const { data, error } = await service().from('internship_listings').delete().eq('id', listingId).select('id').maybeSingle();
+      if (error?.code === '23503') {
+        fail(409, 'LISTING_HAS_DEPENDENCIES', 'This listing has applications, placements, or other linked records and cannot be permanently deleted. No records were changed. Use Archive to close it while preserving its history.');
+      }
+      if (error) throw error;
+      if (!data) fail(404, 'NOT_FOUND', 'The requested placement was not found.');
+      await audit(ctx, 'internship_deleted', 'internship_listing', listingId, null, null);
+      return { id: listingId };
     }
     case 'reviewPlacementRequest': {
       mustAdmin(); const requestId = uuid(payload.requestId, 'Request ID'); const status = enumValue(payload.status, 'Review status', ['underReview', 'changesRequested', 'rejected', 'approved']); const note = text(payload.note, 'Review note', 1500, false);

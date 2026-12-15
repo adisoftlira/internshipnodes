@@ -9,6 +9,7 @@ import { usePublishedRecords } from '../lib/usePublishedRecords';
 import { useSitePage } from '../lib/siteContent';
 import { siteRegions } from '../lib/siteSettings';
 import { usePublishedSiteSettings } from '../lib/usePublishedSiteSettings';
+import { formatCalendarDate } from '../lib/calendarDate';
 import { usePublicImageAssignments, WebsiteImage } from '../components/WebsiteImage';
 import hero480 from '../assets/home/hero-students-480.webp';
 import hero960 from '../assets/home/hero-students-960.webp';
@@ -129,7 +130,7 @@ export function HomePage() {
   const closing = [...filtered].filter((item) => item.applicationDeadline).sort((a, b) => String(a.applicationDeadline).localeCompare(String(b.applicationDeadline)));
   const visiblePlacements = (view === 'closing' ? closing : latest).slice(0, 4);
   const availableSlots = published.reduce((total, placement) => total + Number(placement.slots || 0), 0);
-  const formatDate = (value?: string) => value ? new Intl.DateTimeFormat('en-UG', { dateStyle: 'medium' }).format(new Date(value)) : 'Deadline not specified';
+  const formatDate = (value?: string) => formatCalendarDate(value, 'en-UG', 'medium') || 'Deadline not specified';
   async function subscribe(event: FormEvent) { event.preventDefault(); setSubmitting(true); setSubscriptionMessage(''); try { await callApi('subscribeWeeklyPlacementEmail', { email }); setSubscriptionMessage('You are subscribed to published placement updates.'); setEmail(''); toast('Weekly placement updates enabled.'); } catch (cause) { setSubscriptionMessage(cause instanceof Error ? cause.message : 'We could not subscribe this address.'); } finally { setSubmitting(false); } }
   const clearFilters = () => { setQuery(''); setRegionFilter(''); setDisciplineFilter(''); };
 
