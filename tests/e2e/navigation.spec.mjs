@@ -150,7 +150,7 @@ test('anonymous homepage provides a labeled visual fallback when no assignment e
   await expect(fallback).toHaveAttribute('alt', 'Students collaborating on a laptop in a shared study space');
   await expect(fallback).toBeVisible();
   await expect.poll(() => fallback.evaluate((element) => element.complete && element.naturalWidth > 0)).toBe(true);
-  await expect(page.locator('.editorial-hero picture source[type="image/webp"]')).toHaveAttribute('srcset', /480w.*960w.*1440w/);
+  await expect(page.locator('.home-hero-photo .editorial-gallery__frame--1 picture source[type="image/webp"]')).toHaveAttribute('srcset', /480w.*960w.*1440w/);
 });
 
 test('Dashboard sign-in opens the retained popup and closing it preserves the background route', async ({ page, context }) => {
@@ -301,7 +301,7 @@ test('homepage photos and quick navigation stay usable across phone, tablet, des
   await page.goto('/');
   await expect(page.locator('.editorial-hero img.home-managed-image--hero')).toHaveAttribute('loading', 'eager');
   await expect(page.locator('.editorial-hero img.home-managed-image--hero')).toHaveAttribute('fetchpriority', 'high');
-  await expect(page.locator('.lifecycle-feature__image img')).toHaveAttribute('loading', 'lazy');
+  await expect(page.locator('.lifecycle-feature__image .editorial-gallery__frame--1 img')).toHaveAttribute('loading', 'lazy');
   await page.locator('.site-main img.home-managed-image').evaluateAll((images) => images.forEach((image) => { image.loading = 'eager'; }));
   await expect.poll(() => page.locator('.site-main img.home-managed-image').evaluateAll((images) => images.every((image) => image.complete && image.naturalWidth > 0))).toBe(true);
   const sizes = [375, 768, 1024, 1366, 1440, 1920, 2560];
@@ -343,16 +343,18 @@ test('homepage photos and quick navigation stay usable across phone, tablet, des
     await page.screenshot({ path: `/tmp/internshipnodes-homepage-${width}.png`, fullPage: true, animations: 'disabled' });
   }
 
-  const studentCard = page.locator('.door[href="/students"]');
+  const studentCard = page.locator('.door--green');
   await expect(studentCard).toBeVisible();
-  await expect(studentCard.locator('.door-image-caption')).toHaveText('Find your next opportunity');
-  await expect(page.locator('.door[href="/students"] img')).toHaveAttribute('alt', 'Students collaborating while exploring opportunities');
-  await expect(page.locator('.lifecycle-feature__image[href="/logbook"]')).toBeVisible();
-  await expect(page.locator('.lifecycle-feature__image img')).toHaveAttribute('alt', 'Colleagues learning together during a workplace project');
+  await expect(studentCard.getByRole('link')).toBeVisible();
+  await expect(studentCard.getByRole('region', { name: 'Student opportunity gallery' })).toBeVisible();
+  await expect(studentCard.locator('.home-photo-caption')).toHaveText('Find your next opportunity');
+  await expect(studentCard.locator('.editorial-gallery__frame--1 img')).toHaveAttribute('alt', 'Students collaborating while exploring opportunities');
+  await expect(page.getByRole('link', { name: /Explore the digital logbook/ })).toBeVisible();
+  await expect(page.locator('.lifecycle-feature__image .editorial-gallery__frame--1 img')).toHaveAttribute('alt', 'Colleagues learning together during a workplace project');
   await page.setViewportSize({ width: 1440, height: 950 });
   await studentCard.hover();
-  await expect.poll(() => studentCard.locator('.home-managed-image--tile').evaluate((image) => getComputedStyle(image).transform)).not.toBe('none');
+  await expect.poll(() => studentCard.locator('.editorial-gallery__frame--1 .home-managed-image--tile').evaluate((image) => getComputedStyle(image).transform)).not.toBe('none');
   await page.setViewportSize({ width: 375, height: 812 });
-  await expect(studentCard.locator('.door-image-caption')).toBeVisible();
+  await expect(studentCard.locator('.home-photo-caption')).toBeVisible();
   await expect(dock.getByRole('link', { name: 'Internships' })).toBeVisible();
 });
