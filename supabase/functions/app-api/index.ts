@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { deleteObject, headObject, isMissingR2ObjectError, listMediaR2Objects, objectKey, readObjectBytes, signedDownloadUrl, signedUploadUrl, validateFileMetadata, type FileKind, type R2Config } from './r2.ts';
-import { configuredMediaMaxBytes, inspectMediaImage, MediaValidationError, validateMediaImageMetadata } from './media-validation.ts';
+import { configuredMediaMaxBytes, configuredMediaVideoMaxBytes, inspectMedia, inspectMediaImage, MediaValidationError, validateMediaMetadata } from './media-validation.ts';
 import { classifyMediaObject, cleanupUploadIntent, deleteMediaAssetLifecycle, isManagedMediaObjectKey, MEDIA_ORPHAN_GRACE_MS, MediaLifecycleStepError } from './media-lifecycle.ts';
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -193,7 +193,7 @@ function fileValidation(kind: FileKind, fileName: unknown, contentType: unknown,
   catch (error) { return fail(400, 'INVALID_FILE', error instanceof Error ? error.message : 'The file is not valid.'); }
 }
 function mediaFileValidation(fileName: unknown, contentType: unknown, size: unknown) {
-  try { return validateMediaImageMetadata(fileName, contentType, size, mediaImageMaxBytes()); }
+  try { return validateMediaMetadata(fileName, contentType, size, mediaImageMaxBytes(), configuredMediaVideoMaxBytes(Deno.env.get('MEDIA_VIDEO_MAX_BYTES'))); }
   catch (error) { return fail(400, 'INVALID_FILE', error instanceof Error ? error.message : 'The image is not valid.'); }
 }
 function assertR2Key(key: unknown, prefix: string, expectedExtension?: string): string {
@@ -202,7 +202,7 @@ function assertR2Key(key: unknown, prefix: string, expectedExtension?: string): 
   if (expectedExtension && !result.toLowerCase().endsWith(expectedExtension)) fail(400, 'INVALID_INPUT', 'The object key extension does not match the file type.');
   return result;
 }
-async function verifyUploadedObject(config: R2Config, key: string, expected: { contentType: string; size: number }, inspectImage = false): Promise<{ widthPx: number | null; heightPx: number | null }> {
+async function verifyUploadedObject(config: R2Config, key: string, expected: { contentType: string; size: number }, inspectImage = false): Promise<{ widthPx: number | null; heightPx: number | null; durationSeconds: number | null }> {
   try {
     const object = await headObject(config, key);
     if (Number(object.ContentLength ?? 0) !== expected.size || String(object.ContentType ?? '').toLowerCase() !== expected.contentType.toLowerCase()) fail(400, 'INVALID_FILE', 'The uploaded file metadata does not match the requested file.');
@@ -210,12 +210,12 @@ async function verifyUploadedObject(config: R2Config, key: string, expected: { c
     if (error instanceof ApiError) throw error;
     fail(400, 'UPLOAD_NOT_FOUND', 'The uploaded file could not be verified. Upload it again.');
   }
-  if (!inspectImage) return { widthPx: null, heightPx: null };
+  if (!inspectImage) return { widthPx: null, heightPx: null, durationSeconds: null };
   let bytes: Uint8Array;
   try { bytes = await readObjectBytes(config, key, expected.size); }
   catch { return fail(400, 'INVALID_FILE', 'The uploaded image bytes could not be verified. Upload a valid image again.'); }
-  try { return inspectMediaImage(bytes, expected.contentType); }
-  catch (error) { return fail(400, 'INVALID_FILE', error instanceof MediaValidationError ? error.message : 'The file contents are not a supported image.'); }
+  try { return expected.contentType.startsWith('image/') ? { ...inspectMediaImage(bytes, expected.contentType), durationSeconds: null } : inspectMedia(bytes, expected.contentType); }
+  catch (error) { return fail(400, 'INVALID_FILE', error instanceof MediaValidationError ? error.message : 'The file contents are not a supported media file.'); }
 }
 async function mediaAssetAssignmentSlots(db: SupabaseClient, assetId: string): Promise<string[]> {
   const { data, error } = await db.from('website_image_assignments').select('slot_key').eq('media_asset_id', assetId).order('slot_key');
@@ -611,7 +611,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const rows = (assignments ?? []) as Dict[];
       const assetIds = [...new Set(rows.map((row) => String(row.media_asset_id)))];
       if (!assetIds.length) return { images: {} };
-      const { data: assets, error: assetError } = await service().from('media_assets').select('id,object_key,content_type,category').in('id', assetIds).eq('status', 'published').eq('is_public', true).is('deleted_at', null).eq('storage_state', 'active');
+      const { data: assets, error: assetError } = await service().from('media_assets').select('id,object_key,content_type,media_kind,duration_seconds,category').in('id', assetIds).eq('status', 'published').eq('is_public', true).is('deleted_at', null).eq('storage_state', 'active');
       if (assetError) throw assetError;
       const assetMap = new Map((assets ?? []).map((asset) => [String((asset as Dict).id), asset as Dict]));
       const dynamicIds: Record<string, string[]> = { placement: [], institution: [], organization: [], template: [] };
@@ -639,7 +639,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
         if (match && !activeTargets.has(`${match[1].toLowerCase()}:${match[2].toLowerCase()}`)) continue;
         const asset = assetMap.get(String(row.media_asset_id));
         if (!asset || ['profile', 'evidence'].includes(String(asset.category))) continue;
-        images[key] = { src: await signedDownloadUrl(r2Config(), String(asset.object_key), String(asset.content_type), 3600), altText: String(row.alt_text), contentType: String(asset.content_type) };
+        images[key] = { src: await signedDownloadUrl(r2Config(), String(asset.object_key), String(asset.content_type), 3600), altText: String(row.alt_text), contentType: String(asset.content_type), mediaKind: String(asset.media_kind ?? (String(asset.content_type).startsWith('video/') ? 'video' : 'image')), durationSeconds: asset.duration_seconds == null ? null : Number(asset.duration_seconds) };
       }
       return { images };
     }
@@ -2187,7 +2187,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       mustAdmin();
       const search = text(payload.search, 'Search', 120, false).toLocaleLowerCase();
       const category = payload.category ? enumValue(payload.category, 'Category', ['hero', 'banner', 'logo', 'cover', 'gallery', 'thumbnail', 'profile', 'evidence', 'content', 'other']) : null;
-      let query = service().from('media_assets').select('id,original_name,content_type,size_bytes,width_px,height_px,category,folder,caption,alt_text,status,storage_state,created_at').or('deleted_at.is.null,storage_state.eq.delete_pending').neq('storage_state', 'deleted').order('created_at', { ascending: false }).limit(200);
+      let query = service().from('media_assets').select('id,original_name,content_type,size_bytes,width_px,height_px,duration_seconds,category,folder,caption,alt_text,status,storage_state,created_at').or('deleted_at.is.null,storage_state.eq.delete_pending').neq('storage_state', 'deleted').order('created_at', { ascending: false }).limit(200);
       if (category) query = query.eq('category', category);
       if (payload.status) query = query.eq('status', enumValue(payload.status, 'Status', ['draft', 'published', 'archived']));
       const { data, error } = await query;
@@ -2280,7 +2280,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       if (!intentResult.data) fail(404, 'UPLOAD_INTENT_NOT_FOUND', 'This upload could not be found. Start the upload again.');
       const intent = intentResult.data as Dict;
       if (intent.status === 'completed') {
-        const existing = await service().from('media_assets').select('id,original_name,content_type,size_bytes,width_px,height_px,category,folder,caption,alt_text,status,storage_state,created_at').eq('id', assetId).maybeSingle();
+        const existing = await service().from('media_assets').select('id,original_name,content_type,size_bytes,width_px,height_px,duration_seconds,category,folder,caption,alt_text,status,storage_state,created_at').eq('id', assetId).maybeSingle();
         if (existing.error) throw existing.error;
         if (!existing.data) fail(404, 'NOT_FOUND', 'The completed asset is no longer available.');
         return { asset: camel(existing.data) };
@@ -2313,6 +2313,8 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
         p_status: status, p_width_px: dimensions.widthPx, p_height_px: dimensions.heightPx,
       });
       if (error) throw error;
+      const metadataUpdate = await service().from('media_assets').update({ media_kind: file.contentType.startsWith('video/') ? 'video' : 'image', duration_seconds: dimensions.durationSeconds, updated_at: new Date().toISOString() }).eq('id', assetId);
+      if (metadataUpdate.error && metadataUpdate.error.code !== '42703') throw metadataUpdate.error;
       const priorId = intent.replace_asset_id ? String(intent.replace_asset_id) : null;
       if (priorId) await audit(ctx, 'media_asset_replaced', 'media_asset', priorId, assetId, { replacementAssetId: assetId });
       await audit(ctx, 'media_asset_uploaded', 'media_asset', assetId, null, { category, size: file.size, contentType: file.contentType, status });
@@ -2512,7 +2514,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const rows = (assignments.data ?? []) as Dict[];
       const assetIds = [...new Set(rows.map((row) => String(row.media_asset_id)))];
       const { data: assets, error: assetError } = assetIds.length
-        ? await service().from('media_assets').select('id,original_name,content_type,size_bytes,category,folder,caption,alt_text,status,storage_state,created_at').in('id', assetIds).is('deleted_at', null)
+        ? await service().from('media_assets').select('id,original_name,content_type,media_kind,size_bytes,category,folder,caption,alt_text,status,storage_state,created_at').in('id', assetIds).is('deleted_at', null)
         : { data: [], error: null };
       if (assetError) throw assetError;
       const assetMap = new Map((assets ?? []).map((asset) => [String((asset as Dict).id), camel(asset) as Dict]));
@@ -2520,7 +2522,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       return { slots: allSlots.map((slot) => {
         const row = assignmentMap.get(slot.key);
         const asset = row ? assetMap.get(String(row.media_asset_id)) : undefined;
-        return { ...slot, supportedImageTypes: 'JPEG, PNG, WebP, GIF, AVIF', publicationStatus: row ? row.status : 'unassigned', assignment: row ? { assetId: row.media_asset_id, altText: row.alt_text, status: row.status, publishedAt: row.published_at, updatedAt: row.updated_at, asset: asset ?? null } : null };
+        return { ...slot, supportedImageTypes: 'JPEG, PNG, animated GIF/WebP, MP4, WebM (videos up to 10 seconds)', publicationStatus: row ? row.status : 'unassigned', assignment: row ? { assetId: row.media_asset_id, altText: row.alt_text, status: row.status, publishedAt: row.published_at, updatedAt: row.updated_at, asset: asset ?? null } : null };
       }) };
     }
     case 'saveWebsiteImageAssignment': {

@@ -54,7 +54,7 @@ export const FILE_RULES: Record<FileKind, FileRule> = {
     },
   },
   mediaImage: {
-    maxBytes: 20 * 1024 * 1024,
+    maxBytes: 50 * 1024 * 1024, // image baseline: 20 * 1024 * 1024; video ceiling is 50 MB
     contentTypes: {
       '.jpg': 'image/jpeg',
       '.jpeg': 'image/jpeg',
@@ -62,6 +62,8 @@ export const FILE_RULES: Record<FileKind, FileRule> = {
       '.webp': 'image/webp',
       '.gif': 'image/gif',
       '.avif': 'image/avif',
+      '.mp4': 'video/mp4',
+      '.webm': 'video/webm',
     },
   },
 };
