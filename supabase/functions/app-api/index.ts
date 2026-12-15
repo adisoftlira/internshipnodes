@@ -2748,6 +2748,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       if (data.description !== undefined) row.description = text(data.description, 'Description', 2000, false) || null;
       if (data.address !== undefined) row.address = text(data.address, 'Address', 300, false) || null;
       if (data.verificationNote !== undefined) row.verification_note = text(data.verificationNote, 'Verification note', 1500, false) || null;
+      if (row.status === 'rejected' && !row.verification_note) fail(400, 'INVALID_INPUT', 'A rejection reason is required.');
       if (kind === 'organization') {
         if (data.officialPhone !== undefined) row.official_phone = text(data.officialPhone, 'Official phone', 40, false) || null;
         if (data.registrationNumber !== undefined) row.registration_number = text(data.registrationNumber, 'Registration number', 120, false) || null;
@@ -2758,8 +2759,13 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       if (row.status === 'verified') { row.verified_by = actor!.id; row.verified_at = new Date().toISOString(); }
       else { row.verified_by = null; row.verified_at = null; }
       const recordId = payload.id ? uuid(payload.id, 'Network record ID') : null;
-      const result = recordId ? await service().from(table).update(row).eq('id', recordId).select('*').maybeSingle() : await service().from(table).insert({ ...row, created_by: actor!.id }).select('*').single();
-      if (recordId && !result.data && !result.error) fail(404, 'NOT_FOUND', 'The requested affiliation was not found.');
+      const expectedStatus = payload.expectedStatus ? enumValue(payload.expectedStatus, 'Expected status', ['pending', 'verified', 'rejected', 'archived']) : null;
+      const prior = recordId ? await getById(service(), table, recordId, 'id,status,verification_note') : null;
+      if (recordId && expectedStatus && String(prior?.status) !== expectedStatus) fail(409, 'INVALID_STATE', 'This verification record changed while you were reviewing it. Refresh the queue before deciding again.');
+      let updateQuery = recordId ? service().from(table).update(row).eq('id', recordId) : null;
+      if (updateQuery && expectedStatus) updateQuery = updateQuery.eq('status', expectedStatus);
+      const result = recordId ? await updateQuery!.select('*').maybeSingle() : await service().from(table).insert({ ...row, created_by: actor!.id }).select('*').single();
+      if (recordId && !result.data && !result.error) fail(409, 'INVALID_STATE', 'This verification record was already decided.');
       if (result.error) throw result.error; await audit(ctx, 'network_record_saved', kind, String((result.data as Dict).id), null, { status: row.status }); return { record: camel(result.data) };
     }
     case 'saveInternship': {
@@ -2862,7 +2868,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       await audit(ctx, grant ? 'administrator_granted' : 'administrator_revoked', 'profile', targetId, { role: target.role }, { role: grant ? 'platformAdmin' : 'student' }); return { uid: targetId, admin: grant };
     }
     case 'reviewRegistration': {
-      mustAdmin(); const targetId = uuid(payload.uid, 'User ID'); const decision = enumValue(payload.decision, 'Decision', ['approved', 'rejected']); const target = await getById(service(), 'profiles', targetId);
+      mustAdmin(); const targetId = uuid(payload.uid, 'User ID'); const decision = enumValue(payload.decision, 'Decision', ['approved', 'rejected']); const note = text(payload.note, 'Review reason', 1500, false); if (decision === 'rejected' && !note) fail(400, 'INVALID_INPUT', 'A rejection reason is required.'); const target = await getById(service(), 'profiles', targetId);
       if (!['hostSupervisor', 'universityCoordinator'].includes(String(target.role)) || target.status !== 'pending') fail(409, 'INVALID_STATE', 'This registration is not awaiting review.');
       let affiliationTable = ''; let affiliationId = '';
       if (target.role === 'hostSupervisor') { affiliationTable = 'organizations'; affiliationId = String(target.organization_id ?? ''); }
@@ -2882,13 +2888,17 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
             await service().from(affiliationTable).update(affiliationPrior).eq('id', affiliationId);
             throw cause;
           }
-          await audit(ctx, 'network_record_verified', affiliationTable === 'organizations' ? 'organization' : 'institution', affiliationId, affiliationPrior, { status: 'verified', verifiedBy: actor!.id });
-          await audit(ctx, 'registration_reviewed', 'profile', targetId, { status: target.status }, { status: 'active' });
+          await audit(ctx, 'network_record_verified', affiliationTable === 'organizations' ? 'organization' : 'institution', affiliationId, affiliationPrior, { status: 'verified', verifiedBy: actor!.id, note: note || null });
+          await audit(ctx, 'registration_reviewed', 'profile', targetId, { status: target.status }, { status: 'active', note: note || null });
+          await notify(ctx, targetId, 'verification_approved', 'Verification approved', 'Your account and linked affiliation have been approved.', '/dashboard', `verification-approved:${targetId}:${affiliationId}`);
           return { id: targetId, status: 'active' };
         }
       }
-      const { error } = await service().from('profiles').update({ status: decision === 'approved' ? 'active' : 'rejected' }).eq('id', targetId); if (error) throw error;
-      await audit(ctx, 'registration_reviewed', 'profile', targetId, { status: target.status }, { status: decision === 'approved' ? 'active' : 'rejected' }); return { id: targetId, status: decision === 'approved' ? 'active' : 'rejected' };
+      const nextStatus = decision === 'approved' ? 'active' : 'rejected';
+      const { data: changed, error } = await service().from('profiles').update({ status: nextStatus }).eq('id', targetId).eq('status', 'pending').select('id').maybeSingle(); if (error) throw error; if (!changed) fail(409, 'INVALID_STATE', 'This registration has already been reviewed.');
+      await audit(ctx, 'registration_reviewed', 'profile', targetId, { status: target.status }, { status: nextStatus, note: note || null });
+      await notify(ctx, targetId, decision === 'approved' ? 'verification_approved' : 'verification_rejected', decision === 'approved' ? 'Verification approved' : 'Verification decision', decision === 'approved' ? 'Your registration has been approved.' : `Your registration needs attention: ${note}`, '/profile', `verification-${decision}:${targetId}`);
+      return { id: targetId, status: nextStatus };
     }
     case 'assignPlacementSupervisor': {
       mustAdmin(); const placementId = uuid(payload.placementId, 'Placement ID'); const supervisorUid = payload.supervisorUid ? uuid(payload.supervisorUid, 'Supervisor ID') : null; const reason = text(payload.reason, 'Reason', 1000, false);

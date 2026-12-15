@@ -1312,3 +1312,12 @@ td { padding:14px 12px; border-bottom:1px solid var(--line); }
 .institution-public-header__identity { display: flex; align-items: center; gap: 16px; }
 .institution-public-header__identity img, .institution-public-header__identity > span { width: 104px; height: 104px; border-radius: 22px; object-fit: cover; background: #eef1f4; display: grid; place-items: center; font-size: 2rem; font-weight: 700; color: #53606d; }
 @media (max-width: 700px) { .institution-public-header__identity { align-items: flex-start; } .institution-public-header__identity img, .institution-public-header__identity > span { width: 76px; height: 76px; } }
+
+.verified-badge { display: inline-flex; align-items: center; gap: 5px; vertical-align: middle; white-space: nowrap; font-size: .78rem; font-weight: 750; line-height: 1; }
+.verified-badge__mark { display: inline-grid; width: 1.2rem; height: 1.2rem; place-items: center; border-radius: 35% 65% 55% 45% / 45% 40% 60% 55%; color: #fff; font-size: .76rem; font-weight: 900; transform: rotate(-8deg); box-shadow: 0 0 0 2px var(--surface, #fff), 0 1px 3px rgb(0 0 0 / 18%); }
+.verified-badge__label { color: var(--muted); }
+.verified-badge--organization .verified-badge__mark { background: #16864a; }
+.verified-badge--institution .verified-badge__mark { background: #2166d1; }
+h1 > .verified-badge, h2 > .verified-badge, h3 > .verified-badge, .placement-host > .verified-badge { margin-right: .42rem; }
+.live-row p > .verified-badge { margin-right: .28rem; }
+@media (max-width: 600px) { .verified-badge__label { font-size: .72rem; } .verified-badge__mark { width: 1.05rem; height: 1.05rem; font-size: .68rem; } }
