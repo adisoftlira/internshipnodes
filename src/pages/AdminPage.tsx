@@ -3,7 +3,8 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button, Card, EmptyState, MetricCard, PageHeading, Tag, useToast } from '../components/ui';
 import { useAuth, type AccountRole } from '../lib/AuthContext';
-import { callApi as callAdminApi } from '../lib/api';
+import { callApi as callAdminApi, clearApiCaches } from '../lib/api';
+import { formatCalendarDate } from '../lib/calendarDate';
 import { AdminWorkflowQueues } from './AdminWorkflowQueues';
 import { AdminAuditCenter } from './AdminAuditCenter';
 import { AdminOperationalCenter } from './AdminOperationalCenter';
@@ -11,9 +12,11 @@ import { AdminSitePagesPanel } from './AdminSitePagesPanel';
 import { AdminLogbookOversight } from './AdminLogbookOversight';
 import { AdminOperationalHealth } from './AdminOperationalHealth';
 import { AdminMediaLibrary } from './AdminMediaLibrary';
+import { AdminInternshipImageField } from './AdminInternshipImageField';
 import { defaultSiteSettings, mergeSiteSettings, socialPlatformLabels, socialPlatforms, validateSocialLinks, type SiteSocialLink, type SocialPlatform } from '../lib/siteSettings';
 
 type Row = Record<string, unknown> & { id: string };
+type InternshipImageAsset = { id: string; originalName: string; contentType: string; sizeBytes: number; category: string; altText: string; status: string; storageState?: string };
 type AdminAccount = {
   uid: string;
   email: string;
@@ -43,7 +46,7 @@ const sections: { id: Section; label: string }[] = [
   { id: 'operations', label: 'Applications & progress' }, { id: 'users', label: 'Users' }, { id: 'partners', label: 'Partners & affiliations' }, { id: 'skills', label: 'Skills & endorsements' }, { id: 'media', label: 'Media library' },
   { id: 'content', label: 'Public content' }, { id: 'sitePages', label: 'Site pages' }, { id: 'siteSettings', label: 'Site settings' }, { id: 'enquiries', label: 'Enquiries' }, { id: 'audit', label: 'Audit log' },
 ];
-const listingDefaults = { title: '', host: '', organizationId: '', role: '', town: '', region: 'Central', support: 'Unpaid', slots: '1', durationWeeks: '', applicationDeadline: '', expectedStartDate: '', expectedEndDate: '', supervisorName: '', coordinatorVisitWeek: '', coordinatorVisitPurpose: '', description: '', requirements: '', status: 'draft' };
+const listingDefaults = { title: '', host: '', organizationId: '', role: '', town: '', region: 'Central', support: 'Unpaid', slots: '1', durationWeeks: '', applicationDeadline: '', expectedStartDate: '', expectedEndDate: '', supervisorName: '', coordinatorVisitWeek: '', coordinatorVisitPurpose: '', description: '', requirements: '', status: 'draft', imageAssetId: '', originalImageAssetId: '', imageAssetPublished: 'false' };
 const contentDefaults: Record<ContentCollection, Record<string, string>> = {
   events: { title: '', startAt: '', venue: '', category: '', description: '', status: 'draft' },
   resources: { title: '', body: '', category: '', status: 'draft' },
@@ -123,6 +126,7 @@ export function AdminPage() {
   const [reportExportLoading, setReportExportLoading] = useState(false);
   const [reportExportScanned, setReportExportScanned] = useState(0);
   const [listing, setListing] = useState<Record<string, string> | null>(null);
+  const [listingImageAsset, setListingImageAsset] = useState<InternshipImageAsset | null>(null);
   const [editingListingId, setEditingListingId] = useState('');
   const [contentCollection, setContentCollection] = useState<ContentCollection>('events');
   const [contentDraft, setContentDraft] = useState<Record<string, string> | null>(null);
@@ -233,10 +237,63 @@ export function AdminPage() {
   async function saveListing(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!listing) return;
+    if (listing.expectedStartDate && listing.expectedEndDate && listing.expectedEndDate < listing.expectedStartDate) {
+      setActionErrorText('The expected end date cannot be before the expected start date.');
+      return;
+    }
+    if (listing.status === 'published' && listing.imageAssetId && listing.imageAssetPublished !== 'true') {
+      setActionErrorText('Publish this image in the Media Library before publishing the internship.');
+      return;
+    }
+    if (listing.status === 'published' && !window.confirm('Publish this internship listing so it becomes visible publicly?')) return;
+    const imageAssetId = listing.imageAssetId;
+    const originalImageAssetId = listing.originalImageAssetId;
     const payload: Record<string, unknown> = { ...listing, slots: Number(listing.slots) };
-    if (payload.status === 'published' && !window.confirm('Publish this internship listing so it becomes visible publicly?')) return;
-    const ok = await runCallable('saveInternship', { id: editingListingId || undefined, data: payload }, editingListingId ? 'Internship updated.' : 'Internship created.');
-    if (ok) { setListing(null); setEditingListingId(''); }
+    delete payload.imageAssetId;
+    delete payload.originalImageAssetId;
+    delete payload.imageAssetPublished;
+    setActionErrorText('');
+    let savedId = editingListingId;
+    try {
+      const result = await callAdminApi<{ record: Row }>('saveInternship', { id: editingListingId || undefined, data: payload });
+      savedId = result.record.id;
+      try {
+        const slotKey = `placement:${savedId}`;
+        if (imageAssetId) await callAdminApi('saveWebsiteImageAssignment', { slotKey, assetId: imageAssetId, status: listing.status === 'published' ? 'published' : 'draft' });
+        else if (originalImageAssetId) await callAdminApi('removeWebsiteImageAssignment', { slotKey });
+      } catch (cause) {
+        setEditingListingId(savedId);
+        setListing({ ...listing, originalImageAssetId });
+        await reload();
+        setActionErrorText(`The internship was saved, but its image assignment was not. The listing is ready to retry; review the image and save again. ${actionError(cause)}`);
+        return;
+      }
+      clearApiCaches();
+      toast(editingListingId ? 'Internship updated.' : 'Internship created.');
+      await reload();
+      setListing(null); setListingImageAsset(null); setEditingListingId('');
+    } catch (cause) {
+      setActionErrorText(actionError(cause));
+    }
+  }
+
+  async function beginEditListing(item: Row) {
+    setActionErrorText('');
+    try {
+      const result = await callAdminApi<{ slots: { key: string; assignment: { assetId: string; asset: InternshipImageAsset | null } | null }[] }>('getAdminWebsiteImageSlots');
+      const assignment = result.slots.find((slot) => slot.key === `placement:${item.id}`)?.assignment ?? null;
+      const nextListing = { ...listingDefaults, ...Object.fromEntries(Object.entries(item).map(([key, value]) => [key, String(value ?? '')])) };
+      nextListing.applicationDeadline = dateInputValue(item.applicationDeadline);
+      nextListing.expectedStartDate = dateInputValue(item.expectedStartDate);
+      nextListing.expectedEndDate = dateInputValue(item.expectedEndDate);
+      nextListing.imageAssetId = assignment?.assetId ?? '';
+      nextListing.originalImageAssetId = assignment?.assetId ?? '';
+      nextListing.imageAssetPublished = assignment?.asset?.status === 'published' ? 'true' : 'false';
+      setListingImageAsset(assignment?.asset ?? null);
+      setListing(nextListing); setEditingListingId(item.id);
+    } catch (cause) {
+      setActionErrorText(`Could not load the current internship image. Refresh and try again. ${actionError(cause)}`);
+    }
   }
 
   async function saveContent(event: FormEvent<HTMLFormElement>) {
@@ -418,15 +475,16 @@ export function AdminPage() {
 
   function renderInternships() {
     return <section className="stack">
-      <div className="section-heading"><div><h2>Internship listings</h2><p className="muted small">Only published listings appear to the public.</p></div><Button variant="primary" onClick={() => { setListing({ ...listingDefaults }); setEditingListingId(''); }}>Create listing</Button></div>
+      <div className="section-heading"><div><h2>Internship listings</h2><p className="muted small">Only published listings appear to the public.</p></div><Button variant="primary" onClick={() => { setListing({ ...listingDefaults }); setListingImageAsset(null); setEditingListingId(''); }}>Create listing</Button></div>
       <label className="admin-search" htmlFor="admin-listing-search">Search listings<input id="admin-listing-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Title, host, town, region, or status" /></label>
-      {listing && <Card className="admin-editor"><div className="cluster cluster--between"><h3>{editingListingId ? 'Edit internship' : 'New internship'}</h3><Button size="small" variant="quiet" onClick={() => setListing(null)}>Close form</Button></div>
+      {listing && <Card className="admin-editor"><div className="cluster cluster--between"><h3>{editingListingId ? 'Edit internship' : 'New internship'}</h3><Button size="small" variant="quiet" onClick={() => { setListing(null); setListingImageAsset(null); }}>Close form</Button></div>
         <form className="form-stack" onSubmit={saveListing}>
           <div className="form-row"><label>Listing title<input required maxLength={140} value={listing.title} onChange={(e) => setListing({ ...listing, title: e.target.value })} /></label><label>Host organisation<select required value={listing.organizationId} onChange={(e) => { const selected = data.organizations.find((organization) => organization.id === e.target.value); setListing({ ...listing, organizationId: e.target.value, host: asString(selected?.name, listing.host) }); }}><option value="">Choose a host organisation</option>{listing.organizationId && !data.organizations.some((organization) => organization.id === listing.organizationId) && <option value={listing.organizationId}>Linked host record · {listing.organizationId}</option>}{data.organizations.map((organization) => <option key={organization.id} value={organization.id}>{asString(organization.name)} · {displayStatus(organization.status)}</option>)}</select></label></div>
           <label>Host display name<input required={!listing.organizationId} readOnly={Boolean(listing.organizationId)} maxLength={160} value={listing.host} onChange={(e) => setListing({ ...listing, host: e.target.value })} /></label>
           <p className="form-hint">Public internship listings must belong to a verified host organisation. Manage verification in Partners &amp; affiliations.</p>
           <div className="form-row"><label>Role<input required maxLength={140} value={listing.role} onChange={(e) => setListing({ ...listing, role: e.target.value })} /></label><label>Town or district<input required maxLength={100} value={listing.town} onChange={(e) => setListing({ ...listing, town: e.target.value })} /></label></div>
           <div className="form-row"><label>Region<select value={listing.region} onChange={(e) => setListing({ ...listing, region: e.target.value })}>{['Central', 'Eastern', 'Northern', 'Western'].map((region) => <option key={region}>{region}</option>)}</select></label><label>Support<select value={listing.support} onChange={(e) => setListing({ ...listing, support: e.target.value })}>{['Paid', 'Transport', 'Unpaid'].map((support) => <option key={support}>{support}</option>)}</select></label></div>
+          <AdminInternshipImageField value={listing.imageAssetId} listingStatus={listing.status} currentAsset={listingImageAsset} onChange={(assetId, published) => setListing((current) => current ? { ...current, imageAssetId: assetId, imageAssetPublished: String(published) } : current)} />
           <div className="form-row"><label>Duration (weeks)<input type="number" min="1" max="104" step="1" value={listing.durationWeeks} onChange={(e) => setListing({ ...listing, durationWeeks: e.target.value })} placeholder="e.g. 12" /></label><label>Application deadline<input type="date" value={listing.applicationDeadline} onChange={(e) => setListing({ ...listing, applicationDeadline: e.target.value })} /></label></div>
           <div className="form-row"><label>Expected start date<input type="date" value={listing.expectedStartDate} onChange={(e) => setListing({ ...listing, expectedStartDate: e.target.value })} /></label><label>Expected end date<input type="date" value={listing.expectedEndDate} onChange={(e) => setListing({ ...listing, expectedEndDate: e.target.value })} /></label></div>
           <div className="form-row"><label>Available slots<input type="number" min="0" max="1000" step="1" required value={listing.slots} onChange={(e) => setListing({ ...listing, slots: e.target.value })} /></label><label>Publication status<select value={listing.status} onChange={(e) => setListing({ ...listing, status: e.target.value })}>{['draft', 'published', 'archived'].map((status) => <option key={status} value={status}>{displayStatus(status)}</option>)}</select></label></div>
@@ -437,7 +495,7 @@ export function AdminPage() {
           <p className="form-hint">Validation and publication permissions are enforced by the server-side API. Publishing requires confirmation.</p><Button type="submit" variant="primary">{editingListingId ? 'Save changes' : 'Create listing'}</Button>
         </form>
       </Card>}
-      <Card><div className="table-wrap"><table><thead><tr><th>Listing</th><th>Location</th><th>Duration</th><th>Deadline</th><th>Slots</th><th>Status</th><th>Actions</th></tr></thead><tbody>{filteredListings.map((item) => <tr key={item.id}><td><strong>{asString(item.title, asString(item.role))}</strong><br /><span className="muted small">{asString(item.host)}</span></td><td>{asString(item.town)} · {asString(item.region)}</td><td>{item.durationWeeks ? `${String(item.durationWeeks)} weeks` : 'Not listed'}</td><td>{item.applicationDeadline ? dateLabel(item.applicationDeadline) : 'Not listed'}</td><td>{String(item.slots ?? 0)}</td><td><Tag tone={item.status === 'published' ? 'success' : 'warning'}>{displayStatus(item.status)}</Tag></td><td><div className="cluster"><Button size="small" onClick={() => { const nextListing = { ...listingDefaults, ...Object.fromEntries(Object.entries(item).map(([key, value]) => [key, String(value ?? '')])) }; nextListing.applicationDeadline = dateInputValue(item.applicationDeadline); nextListing.expectedStartDate = dateInputValue(item.expectedStartDate); nextListing.expectedEndDate = dateInputValue(item.expectedEndDate); setListing(nextListing); setEditingListingId(item.id); }}>Edit</Button>{item.status !== 'archived' && <Button size="small" variant="secondary" onClick={() => void runCallable('saveInternship', { id: item.id, data: { ...item, status: 'archived' } }, 'Listing archived.')}>Archive</Button>}<Button size="small" variant="danger" onClick={() => { if (window.confirm(`Permanently delete “${asString(item.title, asString(item.role))}”? This cannot be undone. Listings with applications cannot be deleted.`)) void runCallable('deleteInternship', { id: item.id }, 'Listing deleted.'); }}>Delete</Button></div></td></tr>)}</tbody></table></div>{filteredListings.length === 0 && <EmptyState title="No listings found">Create a draft listing or adjust your search.</EmptyState>}</Card>
+      <Card><div className="table-wrap"><table><thead><tr><th>Listing</th><th>Location</th><th>Duration</th><th>Deadline</th><th>Slots</th><th>Status</th><th>Actions</th></tr></thead><tbody>{filteredListings.map((item) => <tr key={item.id}><td><strong>{asString(item.title, asString(item.role))}</strong><br /><span className="muted small">{asString(item.host)}</span></td><td>{asString(item.town)} · {asString(item.region)}</td><td>{item.durationWeeks ? `${String(item.durationWeeks)} weeks` : 'Not listed'}</td><td>{formatCalendarDate(asString(item.applicationDeadline), 'en-UG', 'medium') || 'Not listed'}</td><td>{String(item.slots ?? 0)}</td><td><Tag tone={item.status === 'published' ? 'success' : 'warning'}>{displayStatus(item.status)}</Tag></td><td><div className="cluster"><Button size="small" onClick={() => void beginEditListing(item)}>Edit</Button>{item.status !== 'archived' && <Button size="small" variant="secondary" onClick={() => void runCallable('saveInternship', { id: item.id, data: { ...item, status: 'archived' } }, 'Listing archived.')}>Archive</Button>}<Button size="small" variant="danger" onClick={() => { if (window.confirm(`Permanently delete “${asString(item.title, asString(item.role))}”? This cannot be undone. Listings with applications cannot be deleted.`)) void runCallable('deleteInternship', { id: item.id }, 'Listing deleted.'); }}>Delete</Button></div></td></tr>)}</tbody></table></div>{filteredListings.length === 0 && <EmptyState title="No listings found">Create a draft listing or adjust your search.</EmptyState>}</Card>
     </section>;
   }
 
