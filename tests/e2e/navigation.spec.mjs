@@ -146,8 +146,11 @@ test('anonymous homepage renders a published image assignment with its saved alt
 test('anonymous homepage provides a labeled visual fallback when no assignment exists', async ({ page, context }) => {
   await mockBackend(context);
   await page.goto('/');
-  await expect(page.getByRole('img', { name: 'Internship learning in progress' })).toBeVisible();
-  await expect(page.locator('.editorial-hero .website-image--fallback')).toHaveCount(1);
+  const fallback = page.locator('.editorial-hero img.home-managed-image--hero');
+  await expect(fallback).toHaveAttribute('alt', 'Students collaborating on a laptop in a shared study space');
+  await expect(fallback).toBeVisible();
+  await expect.poll(() => fallback.evaluate((element) => element.complete && element.naturalWidth > 0)).toBe(true);
+  await expect(page.locator('.editorial-hero picture source[type="image/webp"]')).toHaveAttribute('srcset', /480w.*960w.*1440w/);
 });
 
 test('Dashboard sign-in opens the retained popup and closing it preserves the background route', async ({ page, context }) => {
@@ -289,4 +292,62 @@ test('unknown direct paths recover to the home route', async ({ page, context })
   await page.goto('/not-a-real-route');
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole('heading', { name: /Attachment that builds careers across Uganda/i })).toBeVisible();
+});
+
+
+test('homepage photos and quick navigation stay usable across phone, tablet, desktop, and ultrawide widths', async ({ page, context }) => {
+  await mockBackend(context);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  await expect(page.locator('.editorial-hero img.home-managed-image--hero')).toHaveAttribute('loading', 'eager');
+  await expect(page.locator('.editorial-hero img.home-managed-image--hero')).toHaveAttribute('fetchpriority', 'high');
+  await expect(page.locator('.lifecycle-feature__image img')).toHaveAttribute('loading', 'lazy');
+  await page.locator('.site-main img.home-managed-image').evaluateAll((images) => images.forEach((image) => { image.loading = 'eager'; }));
+  await expect.poll(() => page.locator('.site-main img.home-managed-image').evaluateAll((images) => images.every((image) => image.complete && image.naturalWidth > 0))).toBe(true);
+  const sizes = [375, 768, 1024, 1366, 1440, 1920, 2560];
+  const dock = page.getByRole('navigation', { name: 'Quick navigation' });
+  for (const width of sizes) {
+    await page.setViewportSize({ width, height: 950 });
+    const geometry = await page.evaluate(() => {
+      const hero = document.querySelector('.editorial-hero');
+      const search = document.querySelector('.hero-search');
+      const dock = document.querySelector('.reference-dock');
+      const heroImage = document.querySelector('.home-managed-image--hero');
+      const heroRect = hero?.getBoundingClientRect();
+      const searchRect = search?.getBoundingClientRect();
+      const dockRect = dock?.getBoundingClientRect();
+      const imageRect = heroImage?.getBoundingClientRect();
+      return {
+        scrollWidth: document.documentElement.scrollWidth,
+        viewportWidth: window.innerWidth,
+        dockPosition: dock ? getComputedStyle(dock).position : '',
+        searchBottom: searchRect?.bottom ?? 0,
+        dockTop: dockRect?.top ?? 0,
+        heroWidth: heroRect?.width ?? 0,
+        imageWidth: imageRect?.width ?? 0,
+        imageHeight: imageRect?.height ?? 0,
+      };
+    });
+    expect(geometry.scrollWidth, `horizontal overflow at ${width}px`).toBeLessThanOrEqual(geometry.viewportWidth);
+    expect(geometry.dockPosition).toBe('static');
+    expect(geometry.dockTop, `quick navigation overlaps hero search at ${width}px`).toBeGreaterThan(geometry.searchBottom);
+    expect(geometry.heroWidth, `homepage container should use available width at ${width}px`).toBeGreaterThan(width > 1800 ? 1450 : width * 0.78);
+    expect(geometry.imageWidth).toBeGreaterThan(0);
+    expect(geometry.imageHeight).toBeGreaterThan(0);
+    if (width >= 1024) expect(geometry.imageWidth / geometry.imageHeight, `hero aspect ratio at ${width}px`).toBeGreaterThan(1.3);
+    await page.screenshot({ path: `/tmp/internshipnodes-homepage-${width}.png`, fullPage: true, animations: 'disabled' });
+  }
+
+  const studentCard = page.locator('.door[href="/students"]');
+  await expect(studentCard).toBeVisible();
+  await expect(studentCard.locator('.door-image-caption')).toHaveText('Find your next opportunity');
+  await expect(page.locator('.door[href="/students"] img')).toHaveAttribute('alt', 'Students collaborating while exploring opportunities');
+  await expect(page.locator('.lifecycle-feature__image[href="/logbook"]')).toBeVisible();
+  await expect(page.locator('.lifecycle-feature__image img')).toHaveAttribute('alt', 'Colleagues learning together during a workplace project');
+  await page.setViewportSize({ width: 1440, height: 950 });
+  await studentCard.hover();
+  await expect.poll(() => studentCard.locator('.home-managed-image--tile').evaluate((image) => getComputedStyle(image).transform)).not.toBe('none');
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect(studentCard.locator('.door-image-caption')).toBeVisible();
+  await expect(dock.getByRole('link', { name: 'Internships' })).toBeVisible();
 });

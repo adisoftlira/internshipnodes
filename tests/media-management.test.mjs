@@ -10,6 +10,7 @@ const migration = await readFile(new URL('supabase/migrations/20261214150000_med
 const lifecycleMigration = await readFile(new URL('supabase/migrations/20261214170000_media_storage_lifecycle.sql', root), 'utf8');
 const safeCleanupMigration = await readFile(new URL('supabase/migrations/20261214200000_media_library_safe_cleanup.sql', root), 'utf8');
 const assignmentMigration = await readFile(new URL('supabase/migrations/20261214160000_public_website_image_assignments.sql', root), 'utf8');
+const homepageImageMigration = await readFile(new URL('supabase/migrations/20261215090000_homepage_internship_experience_image_slot.sql', root), 'utf8');
 const ui = await readFile(new URL('src/pages/AdminMediaLibrary.tsx', root), 'utf8');
 const uploader = await readFile(new URL('src/lib/fileUpload.ts', root), 'utf8');
 const apiClient = await readFile(new URL('src/lib/api.ts', root), 'utf8');
@@ -70,6 +71,8 @@ test('publication, alternative text, replacement-safe metadata, and deletion are
 test('public website image assignments use a dedicated RLS-protected table without exposing private assets', () => {
   contains(assignmentMigration, /CREATE TABLE IF NOT EXISTS public\.website_image_assignments/, 'website slot assignments must use a dedicated table');
   contains(assignmentMigration, /home\.hero[\s\S]*home\.student-opportunities[\s\S]*home\.institution-partnerships[\s\S]*home\.employer-partnerships/, 'all four homepage image slots must be explicit');
+  contains(homepageImageMigration, /home\.internship-experience/, 'the learning-experience image slot must be additive');
+  contains(api, /home\.internship-experience[\s\S]*16:9/, 'the admin Media Library must expose the experience image slot');
   contains(assignmentMigration, /REFERENCES public\.media_assets\(id\)/, 'assignments must reference existing library assets');
   contains(assignmentMigration, /ALTER TABLE public\.website_image_assignments ENABLE ROW LEVEL SECURITY/, 'assignment rows must have RLS enabled');
   contains(assignmentMigration, /website_image_assignments_admin_select[\s\S]*public\.is_platform_admin\(\)/, 'assignment metadata reads must be admin-only');
@@ -77,8 +80,16 @@ test('public website image assignments use a dedicated RLS-protected table witho
   assert.doesNotMatch(assignmentMigration, /CREATE POLICY[^;]+FOR SELECT TO anon/i, 'anonymous users must not select assignment or media metadata directly');
   contains(migrationWorkflow, /20261214160000_public_website_image_assignments\.sql/, 'the production workflow must apply the additive assignment migration');
   contains(migrationWorkflow, /20261214200000_media_library_safe_cleanup\.sql/, 'the production workflow must apply the safe cleanup migration');
+  contains(migrationWorkflow, /20261215090000_homepage_internship_experience_image_slot\.sql/, 'the guarded deployment workflow must include the new slot migration');
   contains(schemaVerifier, /website_image_assignments/, 'the deployment schema verifier must require the assignment table and policies');
   contains(schemaVerifier, /20261214200000/, 'the production schema verifier must require the safe cleanup migration');
+  contains(schemaVerifier, /20261215090000/, 'the production schema verifier must require the new image-slot migration');
+});
+
+test('homepage fallbacks remain optimized, accessible, and replaceable by published Media Library assets', () => {
+  contains(websiteImage, /fallbackSrcSet[\s\S]*type=\"image\/webp\"[\s\S]*fetchPriority/, 'local image fallbacks must use responsive WebP sources and explicit priority');
+  contains(home, /homePhotoDefaults[\s\S]*home\.hero[\s\S]*home\.internship-experience/, 'homepage image defaults and the experience slot must be registered');
+  contains(home, /loading=\"eager\"[\s\S]*fetchPriority=\"high\"/, 'the hero image must be loaded eagerly at high priority');
 });
 
 test('website image assignment writes require administrators, published assets, safe categories, and explicit audit events', () => {
