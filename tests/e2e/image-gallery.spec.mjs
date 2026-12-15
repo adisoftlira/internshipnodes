@@ -1,0 +1,93 @@
+import { test, expect } from '@playwright/test';
+
+async function mockHomepage(context) {
+  await context.route('**/functions/v1/app-api', async (route) => {
+    const { action } = route.request().postDataJSON() || {};
+    let data = { records: [], applications: [], placements: [], entries: [], visits: [], assessments: [] };
+    if (action === 'getPublicSiteSettings') data = { settings: null };
+    if (action === 'getPublicInstitutions') data = { records: [] };
+    if (action === 'getPublicInternshipListings' || action === 'getPublicContent') data = { records: [] };
+    if (action === 'getPublicInsights') data = { totals: { activeUsers: 0, activeStudents: 0, placedStudents: 0, completedPlacements: 0, verifiedOrganizations: 0, verifiedInstitutions: 0 } };
+    if (action === 'getPublicSiteImages') data = { images: {} };
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data }) });
+  });
+}
+
+async function openHome(page, context, reducedMotion = true) {
+  await mockHomepage(context);
+  if (reducedMotion) await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+}
+
+const heroGallery = (page) => page.getByRole('region', { name: 'Students and mentors learning together' });
+
+test('gallery controls navigate compositions and preserve labelled managed-image fallbacks', async ({ page, context }) => {
+  await openHome(page, context);
+  const gallery = heroGallery(page);
+  await expect(gallery).toBeVisible();
+  await expect(gallery.locator('.editorial-gallery__frame')).toHaveCount(3);
+  await expect(gallery.locator('img.home-managed-image--hero')).toHaveAttribute('alt', 'Students collaborating on a laptop in a shared study space');
+  await expect(gallery.locator('img.home-managed-image--hero')).toHaveAttribute('loading', 'eager');
+  await expect(gallery.locator('img.home-managed-image--hero')).toHaveAttribute('fetchpriority', 'high');
+  await expect(gallery.locator('.editorial-gallery__indicator')).toHaveCount(5);
+  await gallery.getByRole('button', { name: 'Next image composition' }).click();
+  await expect(gallery).toHaveAttribute('data-current-index', '1');
+  await gallery.getByRole('button', { name: 'Show image composition 5 of 5' }).click();
+  await expect(gallery).toHaveAttribute('data-current-index', '4');
+  await gallery.getByRole('button', { name: 'Previous image composition' }).click();
+  await expect(gallery).toHaveAttribute('data-current-index', '3');
+  await expect(gallery.getByRole('button', { name: 'Automatic rotation disabled by reduced motion preference' })).toBeDisabled();
+});
+
+test('automatic rotation advances every 4.5 seconds and pauses on hover, focus, and hidden document', async ({ page, context }) => {
+  await openHome(page, context, false);
+  const gallery = heroGallery(page);
+  await expect(gallery).toHaveAttribute('data-visible', 'true');
+  await page.waitForTimeout(4700);
+  await expect(gallery).toHaveAttribute('data-current-index', '1');
+
+  await gallery.hover();
+  await page.waitForTimeout(4700);
+  await expect(gallery).toHaveAttribute('data-current-index', '1');
+  await page.locator('#home-title').hover();
+  await page.waitForTimeout(4700);
+  await expect(gallery).toHaveAttribute('data-current-index', '2');
+
+  await gallery.getByRole('button', { name: 'Next image composition' }).focus();
+  await page.waitForTimeout(4700);
+  await expect(gallery).toHaveAttribute('data-current-index', '2');
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.waitForTimeout(4700);
+  await expect(gallery).toHaveAttribute('data-current-index', '2');
+});
+
+test('reduced-motion disables autoplay but leaves manual and touch navigation available', async ({ page, context }) => {
+  await openHome(page, context, true);
+  const gallery = heroGallery(page);
+  await page.waitForTimeout(4700);
+  await expect(gallery).toHaveAttribute('data-current-index', '0');
+  const canvas = gallery.locator('.editorial-gallery__canvas');
+  await canvas.evaluate((element) => {
+    element.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', clientX: 290, clientY: 120 }));
+    element.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch', clientX: 170, clientY: 124 }));
+  });
+  await expect(gallery).toHaveAttribute('data-current-index', '1');
+  await gallery.getByRole('button', { name: 'Next image composition' }).click();
+  await expect(gallery).toHaveAttribute('data-current-index', '2');
+});
+
+test('editorial collage layouts fit phone, tablet, and desktop widths', async ({ page, context }) => {
+  await openHome(page, context);
+  for (const width of [375, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const gallery of await page.locator('.editorial-gallery').all()) {
+      const bounds = await gallery.boundingBox();
+      expect(bounds, `gallery has a box at ${width}px`).not.toBeNull();
+      expect(bounds.x).toBeGreaterThanOrEqual(0);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(width + 1);
+    }
+  }
+});

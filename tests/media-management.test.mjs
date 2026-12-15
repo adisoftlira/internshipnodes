@@ -15,6 +15,7 @@ const ui = await readFile(new URL('src/pages/AdminMediaLibrary.tsx', root), 'utf
 const uploader = await readFile(new URL('src/lib/fileUpload.ts', root), 'utf8');
 const apiClient = await readFile(new URL('src/lib/api.ts', root), 'utf8');
 const websiteImage = await readFile(new URL('src/components/WebsiteImage.tsx', root), 'utf8');
+const carousel = await readFile(new URL('src/components/EditorialImageCarousel.tsx', root), 'utf8');
 const home = await readFile(new URL('src/pages/HomePage.tsx', root), 'utf8');
 const internships = await readFile(new URL('src/pages/InternshipsPage.tsx', root), 'utf8');
 const resources = await readFile(new URL('src/pages/ResourcesPage.tsx', root), 'utf8');
@@ -87,9 +88,9 @@ test('public website image assignments use a dedicated RLS-protected table witho
 });
 
 test('homepage fallbacks remain optimized, accessible, and replaceable by published Media Library assets', () => {
-  contains(websiteImage, /fallbackSrcSet[\s\S]*type=\"image\/webp\"[\s\S]*fetchPriority/, 'local image fallbacks must use responsive WebP sources and explicit priority');
+  contains(websiteImage, /fallbackSrcSet[\s\S]*type="image\/webp"[\s\S]*fetchPriority/, 'local image fallbacks must use responsive WebP sources and explicit priority');
   contains(home, /homePhotoDefaults[\s\S]*home\.hero[\s\S]*home\.internship-experience/, 'homepage image defaults and the experience slot must be registered');
-  contains(home, /loading=\"eager\"[\s\S]*fetchPriority=\"high\"/, 'the hero image must be loaded eagerly at high priority');
+  contains(carousel, /loading=\{layout === 'hero' && slot === 0 \? 'eager' : 'lazy'\}[\s\S]*fetchPriority=\{layout === 'hero' && slot === 0 && activeIndex === 0 \? 'high' : 'auto'\}/, 'the active hero image must be loaded eagerly at high priority while supporting images stay lazy');
 });
 
 test('website image assignment writes require administrators, published assets, safe categories, and explicit audit events', () => {
