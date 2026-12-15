@@ -322,15 +322,20 @@ test('homepage photos and quick navigation stay usable across phone, tablet, des
         viewportWidth: window.innerWidth,
         dockPosition: dock ? getComputedStyle(dock).position : '',
         searchBottom: searchRect?.bottom ?? 0,
+        dockLeft: dockRect?.left ?? 0,
         dockTop: dockRect?.top ?? 0,
+        dockWidth: dockRect?.width ?? 0,
+        dockBottom: dockRect?.bottom ?? 0,
         heroWidth: heroRect?.width ?? 0,
         imageWidth: imageRect?.width ?? 0,
         imageHeight: imageRect?.height ?? 0,
       };
     });
     expect(geometry.scrollWidth, `horizontal overflow at ${width}px`).toBeLessThanOrEqual(geometry.viewportWidth);
-    expect(geometry.dockPosition).toBe('static');
+    expect(geometry.dockPosition).toBe('fixed');
     expect(geometry.dockTop, `quick navigation overlaps hero search at ${width}px`).toBeGreaterThan(geometry.searchBottom);
+    expect(Math.abs(geometry.dockLeft + geometry.dockWidth / 2 - geometry.viewportWidth / 2)).toBeLessThanOrEqual(2);
+    expect(950 - geometry.dockBottom).toBeGreaterThanOrEqual(13);
     expect(geometry.heroWidth, `homepage container should use available width at ${width}px`).toBeGreaterThan(width > 1800 ? 1450 : width * 0.78);
     expect(geometry.imageWidth).toBeGreaterThan(0);
     expect(geometry.imageHeight).toBeGreaterThan(0);

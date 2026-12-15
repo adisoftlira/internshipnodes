@@ -1070,8 +1070,8 @@ td { padding:14px 12px; border-bottom:1px solid var(--line); }
 .lifecycle-feature__image:hover .home-managed-image--experience,.lifecycle-feature__image:focus-visible .home-managed-image--experience { transform:scale(1.04); }
 .institution-photo-frame { overflow:hidden; border-radius:22px; background:var(--surface-alt); }
 .institution-photo-frame .home-managed-image--institutions { display:block; width:100%; height:auto; min-height:0; max-height:480px; aspect-ratio:16 / 7; object-fit:cover; }
-.site-footer { padding-bottom:34px; }
-.reference-dock { position:static; left:auto; bottom:auto; z-index:auto; display:flex; flex-wrap:wrap; justify-content:center; gap:5px; width:fit-content; max-width:min(100%,1080px); margin:34px auto 30px; padding:8px; overflow:visible; transform:none; border:1px solid rgb(255 255 255 / 12%); border-radius:22px; box-shadow:0 12px 32px -16px #0008; }
+.site-footer { padding-bottom:120px; }
+.reference-dock { position:fixed; left:50%; bottom:calc(14px + env(safe-area-inset-bottom)); z-index:30; display:flex; flex-wrap:nowrap; justify-content:center; gap:5px; width:fit-content; max-width:calc(100vw - 20px); margin:0; padding:8px; overflow-x:auto; overflow-y:hidden; transform:translateX(-50%); border:1px solid rgb(255 255 255 / 12%); border-radius:22px; box-shadow:0 12px 32px -16px #0008; }
 .site-footer .reference-dock a { display:inline-flex; align-items:center; justify-content:center; min-height:40px; padding:8px 14px; border-radius:99px; color:#cfe3d6; font-size:.8rem; line-height:1.2; text-align:center; white-space:nowrap; }
 .site-footer .reference-dock a:hover,.site-footer .reference-dock a:focus-visible { background:var(--sun); color:var(--ink); }
 .site-footer .reference-dock a:focus-visible { outline:2px solid #fff; outline-offset:2px; }
@@ -1105,7 +1105,7 @@ td { padding:14px 12px; border-bottom:1px solid var(--line); }
   .door-copy h3 { font-size:1.75rem; }
   .door-image-card,.door:last-child .door-image-card { aspect-ratio:16 / 9; }
   .door-image-frame .home-managed-image--tile { aspect-ratio:16 / 9; }
-  .site-footer .reference-dock { width:100%; max-width:520px; margin:28px auto 24px; }
+  .site-footer .reference-dock { width:calc(100vw - 12px); max-width:520px; margin:0; }
   .site-footer .reference-dock a { flex:1 0 auto; }
 }
 @media (max-width:560px) {
