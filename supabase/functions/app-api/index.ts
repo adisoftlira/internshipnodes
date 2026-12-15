@@ -434,6 +434,14 @@ function settingText(value: unknown, name: string, max: number, required = false
   if (result && [...result].some((character) => { const code = character.charCodeAt(0); return code < 32 && code !== 9 && code !== 10 && code !== 13; })) fail(400, 'INVALID_INPUT', `${name} contains unsupported characters.`);
   return result;
 }
+function normalizeWhatsAppNumber(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const input = value.trim();
+  if (!input) return '';
+  const withoutFormatting = input.replace(/[\s().-]/g, '');
+  const digits = withoutFormatting.startsWith('+') ? withoutFormatting.slice(1) : withoutFormatting.startsWith('00') ? withoutFormatting.slice(2) : withoutFormatting;
+  return /^\d{8,15}$/.test(digits) && !digits.startsWith('0') ? digits : '';
+}
 function settingHref(value: unknown, name: string): string {
   const href = settingText(value, name, 500, true);
   if (href.startsWith('/') && !href.startsWith('//')) return href;
@@ -447,10 +455,11 @@ function validateSiteSettings(value: unknown): { settings: Dict; status: string 
     brandName: settingText(input.brandName, 'Brand name', 120, true),
     brandSubtitle: settingText(input.brandSubtitle, 'Brand subtitle', 180),
     footerCopyright: settingText(input.footerCopyright, 'Footer copyright', 240),
-    whatsappNumber: settingText(input.whatsappNumber ?? '', 'WhatsApp number', 15),
+    whatsappNumber: settingText(input.whatsappNumber ?? '', 'WhatsApp number', 40),
     whatsappMessage: settingText(input.whatsappMessage, 'WhatsApp message', 500),
   };
-  if (settings.whatsappNumber && !/^\d{7,15}$/.test(String(settings.whatsappNumber))) fail(400, 'INVALID_INPUT', 'WhatsApp number must contain 7 to 15 digits.');
+  if (settings.whatsappNumber && !normalizeWhatsAppNumber(settings.whatsappNumber)) fail(400, 'INVALID_INPUT', 'WhatsApp number must be an international number with 8 to 15 digits.');
+  settings.whatsappNumber = normalizeWhatsAppNumber(settings.whatsappNumber);
   const navKeys = ['label', 'href'];
   if (!Array.isArray(input.navigation) || input.navigation.length > 30) fail(400, 'INVALID_INPUT', 'Navigation must be a list of at most 30 links.');
   const navigationItems = input.navigation as unknown[];

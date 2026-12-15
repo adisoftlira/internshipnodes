@@ -26,6 +26,28 @@ export function isValidSocialUrl(value: unknown): value is string {
   }
 }
 
+/** Return an international WhatsApp phone number, or an empty string when it is invalid. */
+export function normalizeWhatsAppNumber(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const input = value.trim();
+  if (!input) return '';
+  const withoutFormatting = input.replace(/[\s().-]/g, '');
+  const digits = withoutFormatting.startsWith('+')
+    ? withoutFormatting.slice(1)
+    : withoutFormatting.startsWith('00')
+      ? withoutFormatting.slice(2)
+      : withoutFormatting;
+  if (!/^\d{8,15}$/.test(digits) || digits.startsWith('0')) return '';
+  return digits;
+}
+
+export function whatsappChatUrl(number: unknown, message: unknown): string | null {
+  const normalized = normalizeWhatsAppNumber(number);
+  if (!normalized) return null;
+  const text = typeof message === 'string' ? message.trim() : '';
+  return `https://wa.me/${normalized}${text ? `?text=${encodeURIComponent(text)}` : ''}`;
+}
+
 export function validateSocialLinks(value: unknown): string | null {
   if (!Array.isArray(value)) return 'Social links must be a list.';
   if (value.length > 8) return 'Add no more than eight social links.';
@@ -208,7 +230,7 @@ export function mergeSiteSettings(value: unknown): SiteSettings {
     legal: { terms: mergeLegalPage(legal.terms, defaultSiteSettings.legal.terms), privacy: mergeLegalPage(legal.privacy, defaultSiteSettings.legal.privacy) },
     footerCopyright: typeof value.footerCopyright === 'string' ? value.footerCopyright : defaultSiteSettings.footerCopyright,
     socialLinks,
-    whatsappNumber: typeof value.whatsappNumber === 'string' ? value.whatsappNumber : defaultSiteSettings.whatsappNumber,
+    whatsappNumber: normalizeWhatsAppNumber(value.whatsappNumber) || defaultSiteSettings.whatsappNumber,
     whatsappMessage: typeof value.whatsappMessage === 'string' ? value.whatsappMessage : defaultSiteSettings.whatsappMessage,
   };
 }
