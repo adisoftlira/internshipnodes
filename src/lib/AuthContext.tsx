@@ -40,6 +40,14 @@ export type UserProfile = {
   skillsAndInterests?: string;
   preferredInternshipField?: string;
   preferredInternshipLocation?: string;
+  biography?: string;
+  education?: string;
+  experience?: string;
+  linkedinUrl?: string;
+  portfolioUrl?: string;
+  githubUrl?: string;
+  directoryVisible?: boolean;
+  directoryVisibility?: Record<string, boolean>;
   requestedRole?: AccountRole;
   termsAccepted?: boolean;
   privacyAccepted?: boolean;

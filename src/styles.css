@@ -1288,3 +1288,6 @@ td { padding:14px 12px; border-bottom:1px solid var(--line); }
 }
 
 .editorial-gallery .home-photo-caption { display:block; }
+.profile-picture-editor,.privacy-controls{padding:20px;border:1px solid var(--line);border-radius:18px;background:var(--surface-alt)}
+.profile-picture-editor__body,.student-directory-card__top,.public-student-profile__header{display:flex;gap:18px;align-items:center}.profile-picture-preview,.student-directory-card__top img,.student-directory-card__top>span,.public-student-profile__header img,.public-student-profile__header>span{width:88px;height:88px;flex:0 0 88px;border-radius:50%;object-fit:cover;background:var(--g);color:#fff;display:grid;place-items:center;font-size:2rem;font-weight:800;overflow:hidden}.profile-picture-preview img{width:100%;height:100%;object-fit:cover}.visibility-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.checkbox-row{display:flex;gap:10px;align-items:flex-start}.checkbox-row small{display:block;color:var(--muted);margin-top:3px}.public-student-profile{max-width:850px;margin:24px auto}.public-student-profile section{padding-top:18px;border-top:1px solid var(--line)}
+@media(max-width:600px){.profile-picture-editor__body,.student-directory-card__top,.public-student-profile__header{align-items:flex-start;flex-direction:column}.visibility-grid{grid-template-columns:1fr}}

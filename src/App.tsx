@@ -35,6 +35,7 @@ const InsightsPage = lazy(() => import('./pages/PlacementExtensions').then((modu
 const InstitutionsPage = lazy(() => import('./pages/PlacementExtensions').then((module) => ({ default: module.InstitutionsPage })));
 const PlacementDetailPage = lazy(() => import('./pages/PlacementExtensions').then((module) => ({ default: module.PlacementDetailPage })));
 const StudentDirectoryPage = lazy(() => import('./pages/PlacementExtensions').then((module) => ({ default: module.StudentDirectoryPage })));
+const StudentProfilePage = lazy(() => import('./pages/PlacementExtensions').then((module) => ({ default: module.StudentProfilePage })));
 
 type RouteState = { backgroundLocation?: Location; from?: string; modalHistoryEntry?: boolean } | null;
 const fallbackBackgroundLocation: Location = { pathname: '/', search: '', hash: '', state: null, key: 'default' };
@@ -90,6 +91,7 @@ function AppRoutes() {
               <Route path="/deadlines" element={<DeadlineCalendarPage />} />
               <Route path="/institutions" element={<InstitutionsPage />} />
               <Route path="/students" element={<StudentDirectoryPage />} />
+              <Route path="/students/:id" element={<StudentProfilePage />} />
               <Route path="/insights" element={<InsightsPage />} />
               <Route path="/login" element={<Navigate to={authModalPath} replace state={routeState} />} />
               <Route path="/signup" element={<Navigate to={authModalPath} replace state={routeState} />} />

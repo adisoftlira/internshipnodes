@@ -17,7 +17,7 @@ export type R2Config = {
   endpoint: string;
 };
 
-export type FileKind = 'cv' | 'verificationDocument' | 'logbookAttachment' | 'mediaImage';
+export type FileKind = 'cv' | 'verificationDocument' | 'profilePicture' | 'logbookAttachment' | 'mediaImage';
 
 export type FileRule = {
   maxBytes: number;
@@ -31,6 +31,12 @@ export const FILE_RULES: Record<FileKind, FileRule> = {
       '.pdf': 'application/pdf',
       '.doc': 'application/msword',
       '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    },
+  },
+  profilePicture: {
+    maxBytes: 8 * 1024 * 1024,
+    contentTypes: {
+      '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp',
     },
   },
   verificationDocument: {
