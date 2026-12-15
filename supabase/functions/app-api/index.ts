@@ -490,7 +490,16 @@ function validateSiteSettings(value: unknown): { settings: Dict; status: string 
   const platforms = ['facebook','instagram','linkedin','x','youtube','tiktok','whatsapp','whatsappChannel','telegramChannel','telegramContact','website'];
   if (!Array.isArray(input.socialLinks) || input.socialLinks.length > 8) fail(400, 'INVALID_INPUT', 'Provide at most eight social links.');
   const socialLinks = input.socialLinks as unknown[];
-  settings.socialLinks = socialLinks.map((item: unknown, index: number) => { const link = settingObject(item, `Social link ${index + 1}`, ['platform','label','url']); return { platform: enumValue(link.platform, 'Social platform', platforms), label: settingText(link.label, 'Social link label', 60, true), url: (() => { const url = settingText(link.url, 'Social URL', 500, true); try { if (new URL(url).protocol === 'https:') return url; } catch { /* rejected below */ } return fail(400, 'INVALID_INPUT', 'Social links must use HTTPS.'); })() }; });
+  const seenPlatforms = new Set<string>();
+  settings.socialLinks = socialLinks.map((item: unknown, index: number) => {
+    const link = settingObject(item, `Social link ${index + 1}`, ['platform','label','url']);
+    const platform = enumValue(link.platform, 'Social platform', platforms);
+    if (seenPlatforms.has(platform)) fail(400, 'INVALID_INPUT', `Social platform ${platform} may only be configured once.`);
+    seenPlatforms.add(platform);
+    const url = settingText(link.url, 'Social URL', 500, true);
+    try { if (new URL(url).protocol !== 'https:') return fail(400, 'INVALID_INPUT', 'Social links must use HTTPS.'); } catch { return fail(400, 'INVALID_INPUT', 'Social links must use HTTPS.'); }
+    return { platform, url };
+  });
   if (JSON.stringify(settings).length > 30000) fail(400, 'INVALID_INPUT', 'Site settings are too large.');
   return { settings, status };
 }

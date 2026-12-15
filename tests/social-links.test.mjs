@@ -17,6 +17,9 @@ test('social settings share supported-platform and HTTPS URL validation', () => 
   assert.match(settings, /url\.protocol === 'https:'/);
   assert.match(settings, /export function validateSocialLinks/);
   assert.match(api, /Social links must use HTTPS/);
+  assert.doesNotMatch(settings, /typeof link\.label !== 'string'/);
+  assert.match(settings, /may only be configured once|duplicated/);
+  assert.match(api, /seenPlatforms/);
 });
 
 test('admin workflow supports add, edit, save, and remove with actionable validation', () => {
@@ -26,12 +29,15 @@ test('admin workflow supports add, edit, save, and remove with actionable valida
   assert.match(admin, /variant="danger" onClick=\{\(\) => updateSocialLinks\(socialLinks\.filter/);
   assert.match(admin, /validateSocialLinks/);
   assert.match(admin, /url: ''/);
+  assert.match(admin, /Destination URL/);
+  assert.doesNotMatch(admin, /<label>Label<input/);
 });
 
 test('public social display is icon-only, filtered, accessible, and opens safely', () => {
   assert.match(shell, /settings\.socialLinks\.filter\(\(item\) => isSupportedSocialPlatform\(item\.platform\) && isValidSocialUrl\(item\.url\)\)/);
   assert.match(shell, /target="_blank" rel="noopener noreferrer"/);
-  assert.match(shell, /aria-label=\{item\.label \|\| socialPlatformLabels\[item\.platform\]\}/);
+  assert.match(shell, /aria-label=\{socialPlatformLabels\[item\.platform\]\}/);
+  assert.doesNotMatch(shell, /title=\{item\.label/);
   assert.doesNotMatch(shell, /<SocialMark platform=\{item\.platform\} \/><span>\{item\.label\}<\/span>/);
   assert.match(styles, /\.site-footer__social a:focus-visible/);
   assert.match(styles, /width: 40px; height: 40px/);
