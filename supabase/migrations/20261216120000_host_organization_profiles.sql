@@ -15,7 +15,7 @@ create table if not exists public.organization_media (
   content_type text not null check (content_type in ('image/jpeg', 'image/png', 'image/webp')),
   size_bytes bigint not null check (size_bytes > 0 and size_bytes <= 8388608),
   active boolean not null default true,
-  created_at timestamptz not null default now(),
+  created_at timestamptz not null default now()
 );
 
 create unique index if not exists organization_media_one_active_idx on public.organization_media (organization_id, kind) where active = true;
