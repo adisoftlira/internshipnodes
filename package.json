@@ -8,13 +8,14 @@
     "dev": "vite --host 0.0.0.0",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "lint": "biome lint --only=correctness/noUnusedVariables --only=correctness/noUnreachable --only=correctness/noUnusedImports --only=suspicious/noDebugger --only=complexity/noUselessSwitchCase src tests/e2e/navigation.spec.mjs playwright.config.mjs",
+    "lint": "biome lint --only=correctness/noUnusedVariables --only=correctness/noUnreachable --only=correctness/noUnusedImports --only=suspicious/noDebugger --only=complexity/noUselessSwitchCase src tests/e2e/navigation.spec.mjs tests/e2e/skills-workflow.spec.mjs tests/skills-workflow.test.mjs playwright.config.mjs",
     "typecheck": "tsc --noEmit",
     "test:database-schema": "node --test tests/database-schema.test.mjs tests/phase2-6-reconciliation.test.mjs tests/phase2-7-preparation.test.mjs",
     "test:phase1-admin-integrity": "node --test tests/phase1-admin-data-integrity.test.mjs",
     "test:phase2-1-oversight": "node --test tests/phase2-1-logbook-oversight.test.mjs",
     "test:phase2-supervision": "node --test tests/phase2-university-supervision.test.mjs",
     "test:phase2-admin-operations": "node --test tests/phase2-admin-operational.test.mjs",
+    "test:skills-workflow": "node --test tests/skills-workflow.test.mjs",
     "test:phase3-institution": "node --test tests/phase3-institution-configuration.test.mjs tests/phase3-reporting-exports.test.mjs",
     "test:phase3-admin-bulk": "node --test tests/phase3-admin-bulk.test.mjs",
     "test:phase3-health": "node --test tests/phase3-operational-health.test.mjs",
@@ -24,7 +25,7 @@
     "test:e2e": "playwright test",
     "test:phase4": "node --test tests/phase4-production-readiness.test.mjs",
     "test:backup-workflow": "python3 tests/test_supabase_target_validation.py && node --test tests/backup-workflow.test.mjs",
-    "test:all": "pnpm typecheck && pnpm build && pnpm lint && pnpm test:database-schema && pnpm test:phase1-admin-integrity && pnpm test:phase2-1-oversight && pnpm test:phase2-supervision && pnpm test:phase2-admin-operations && pnpm test:phase3-institution && pnpm test:phase3-admin-bulk && pnpm test:phase3-health && pnpm test:media && pnpm test:phase4 && pnpm test:backup-workflow && pnpm test:api-efficiency && pnpm test:security-bundle"
+    "test:all": "pnpm typecheck && pnpm build && pnpm lint && pnpm test:database-schema && pnpm test:phase1-admin-integrity && pnpm test:phase2-1-oversight && pnpm test:phase2-supervision && pnpm test:phase2-admin-operations && pnpm test:skills-workflow && pnpm test:phase3-institution && pnpm test:phase3-admin-bulk && pnpm test:phase3-health && pnpm test:media && pnpm test:phase4 && pnpm test:backup-workflow && pnpm test:api-efficiency && pnpm test:security-bundle"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",

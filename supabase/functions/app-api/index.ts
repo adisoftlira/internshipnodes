@@ -1105,25 +1105,50 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       active('student');
       const { data, error } = await db!.from('student_skills').select('*').eq('student_id', actor!.id).order('updated_at', { ascending: false }).limit(200);
       if (error) throw error;
-      return { records: (data ?? []).map((row) => ({ ...asDict(camel(row)), skillId: (row as Dict).id })) };
+      const skillIds = (data ?? []).map((row) => String((row as Dict).id));
+      const { data: endorsements, error: endorsementError } = skillIds.length ? await service().from('skill_endorsements').select('id,skill_id,note,created_at,supervisor_id').eq('student_id', actor!.id).in('skill_id', skillIds).limit(500) : { data: [], error: null };
+      if (endorsementError) throw endorsementError;
+      const { data: placements, error: placementError } = await db!.from('placements').select('id,internship_id,status').eq('student_id', actor!.id).eq('status', 'active').order('created_at', { ascending: false }).limit(20);
+      if (placementError) throw placementError;
+      const listingIds = [...new Set((placements ?? []).map((row) => String((row as Dict).internship_id)))];
+      const { data: listings, error: listingError } = listingIds.length ? await service().from('internship_listings').select('id,title,role').in('id', listingIds).limit(20) : { data: [], error: null };
+      if (listingError) throw listingError;
+      const listingMap = new Map((listings ?? []).map((row) => [String((row as Dict).id), (row as Dict).title || (row as Dict).role || 'Internship placement']));
+      return { records: (data ?? []).map((row) => ({ ...asDict(camel(row)), skillId: (row as Dict).id, endorsements: (endorsements ?? []).filter((endorsement) => String((endorsement as Dict).skill_id) === String((row as Dict).id)).map((endorsement) => camel(endorsement)) })), placements: (placements ?? []).map((row) => ({ id: (row as Dict).id, title: listingMap.get(String((row as Dict).internship_id)) ?? 'Internship placement' })) };
     }
     case 'saveMySkill': {
       active('student');
-      const skillId = text(payload.skillId, 'Skill ID', 120);
       const name = text(payload.name, 'Skill name', 160);
       const practicePercent = integer(payload.practicePercent, 'Practice score', 0, 100);
-      const { data, error } = await db!.from('student_skills').upsert({ student_id: actor!.id, skill_key: skillId.toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 120), name, practice_percent: practicePercent }, { onConflict: 'student_id,skill_key' }).select('*').single();
+      const category = text(payload.category ?? 'Professional skills', 'Category', 80);
+      const description = text(payload.description ?? '', 'How you applied this skill', 4000, false);
+      const evidenceUrl = text(payload.evidenceUrl ?? '', 'Evidence link', 1000, false);
+      if (evidenceUrl && !/^https:\/\/[^\s]+$/i.test(evidenceUrl)) fail(400, 'INVALID_INPUT', 'Evidence links must use HTTPS.');
+      const patch = { name, category, description, evidence_url: evidenceUrl || null, practice_percent: practicePercent };
+      const result = payload.skillUid
+        ? await db!.from('student_skills').update(patch).eq('id', uuid(payload.skillUid, 'Skill ID')).eq('student_id', actor!.id).select('*').maybeSingle()
+        : await db!.from('student_skills').insert({ ...patch, student_id: actor!.id, skill_key: crypto.randomUUID(), status: 'selfReported' }).select('*').single();
+      const { data, error } = result;
       if (error) throw error;
+      if (!data) fail(404, 'NOT_FOUND', 'This skill is not available in your portfolio.');
       return { skill: camel(data) };
     }
-    case 'addStarterSkills': {
+    case 'submitMySkill': {
       active('student');
-      if (!Array.isArray(payload.skills) || payload.skills.length > 30) fail(400, 'INVALID_INPUT', 'Provide up to 30 starter skills.');
-      const skills = payload.skills as unknown[];
-      const rows = skills.map((item: unknown) => { const skill = object(item, 'Skill'); const name = text(skill.name, 'Skill name', 160); const key = text(skill.id ?? name, 'Skill ID', 120).toLowerCase().replace(/[^a-z0-9_-]/g, '-'); return { student_id: actor!.id, skill_key: key, name, practice_percent: 0 }; });
-      const { data, error } = await db!.from('student_skills').upsert(rows, { onConflict: 'student_id,skill_key', ignoreDuplicates: true }).select('*');
+      const skillId = uuid(payload.skillUid, 'Skill ID');
+      const placementId = uuid(payload.placementId, 'Placement ID');
+      const { data, error } = await db!.from('student_skills').update({ status: 'submittedForAssessment', submitted_placement_id: placementId }).eq('id', skillId).eq('student_id', actor!.id).in('status', ['selfReported', 'changesRequested']).select('id,status').maybeSingle();
       if (error) throw error;
-      return { records: (data ?? []).map(camel) };
+      if (!data) fail(409, 'INVALID_STATE', 'This skill cannot be submitted in its current state or placement.');
+      return { skill: camel(data) };
+    }
+    case 'deleteMySkill': {
+      active('student');
+      const skillId = uuid(payload.skillUid, 'Skill ID');
+      const { data, error } = await db!.from('student_skills').delete().eq('id', skillId).eq('student_id', actor!.id).eq('status', 'selfReported').select('id').maybeSingle();
+      if (error) throw error;
+      if (!data) fail(409, 'INVALID_STATE', 'Only self-reported skills can be removed. Submitted or assessed skills are retained for review history.');
+      return { id: data.id, removed: true };
     }
     case 'getMyAssessments': {
       active('student', 'hostSupervisor', 'universityCoordinator', 'platformAdmin');
@@ -1258,32 +1283,45 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       if (hostOrg.error) throw hostOrg.error; if (hostOrg.data?.status !== 'verified') fail(403, 'AFFILIATION_REQUIRED', 'Host access requires a verified organisation.');
       const placementId = uuid(payload.placementId, 'Placement ID'); const studentUid = uuid(payload.studentUid, 'Student ID'); const skillId = uuid(payload.skillId, 'Skill ID');
       const placement = await getById(service(), 'placements', placementId);
-      if (placement.supervisor_id !== actor!.id || placement.student_id !== studentUid || placement.status !== 'active' || placement.organization_id !== actor!.profile.organization_id) fail(403, 'FORBIDDEN', 'You may endorse skills only for students in your active assigned placements.');
+      if (placement.supervisor_id !== actor!.id || placement.student_id !== studentUid || !['active', 'completed'].includes(String(placement.status)) || placement.organization_id !== actor!.profile.organization_id) fail(403, 'FORBIDDEN', 'You may endorse skills only for students in your assigned placements.');
       const skill = await getById(service(), 'student_skills', skillId);
-      if (skill.student_id !== studentUid) fail(403, 'FORBIDDEN', 'This skill does not belong to the assigned student.');
-      const { data, error } = await service().from('skill_endorsements').insert({ skill_id: skillId, placement_id: placementId, student_id: studentUid, supervisor_id: actor!.id, note: text(payload.note, 'Endorsement note', 2000) }).select('id').single();
+      if (skill.student_id !== studentUid || skill.submitted_placement_id !== placementId) fail(403, 'FORBIDDEN', 'This skill was not submitted for the assigned placement.');
+      const note = text(payload.note, 'Endorsement note', 2000);
+      const { data, error } = await service().rpc('host_review_student_skill', { p_actor: actor!.id, p_skill_id: skillId, p_placement_id: placementId, p_status: 'endorsed', p_note: note || null });
       if (error) throw error;
-      return { id: data.id };
+      return { id: skillId, status: 'endorsed', endorsementId: asDict(data).endorsementId };
+    }
+    case 'reviewStudentSkill': {
+      active('hostSupervisor');
+      const placementId = uuid(payload.placementId, 'Placement ID');
+      const skillId = uuid(payload.skillId, 'Skill ID');
+      const status = enumValue(payload.status, 'Assessment decision', ['assessed', 'changesRequested']);
+      const note = text(payload.note ?? '', 'Feedback', 2000, status === 'changesRequested');
+      const { data, error } = await service().rpc('host_review_student_skill', { p_actor: actor!.id, p_skill_id: skillId, p_placement_id: placementId, p_status: status, p_note: note || null });
+      if (error) throw error;
+      return { id: skillId, status };
     }
     case 'getMySkillWorkspace': {
       active('hostSupervisor');
       const hostOrg = await service().from('organizations').select('status').eq('id', actor!.profile.organization_id).maybeSingle();
       if (hostOrg.error) throw hostOrg.error; if (hostOrg.data?.status !== 'verified') fail(403, 'AFFILIATION_REQUIRED', 'Host access requires a verified organisation.');
-      const { data: placements, error: placementError } = await service().from('placements').select('id,student_id,internship_id').eq('supervisor_id', actor!.id).eq('status', 'active').limit(500);
+      const { data: placements, error: placementError } = await service().from('placements').select('id,student_id,internship_id,organization_id').eq('supervisor_id', actor!.id).eq('organization_id', actor!.profile.organization_id).in('status', ['active', 'completed']).limit(500);
       if (placementError) throw placementError;
       const placementIds = (placements ?? []).map((row) => String((row as Dict).id));
       if (!placementIds.length) return { records: [] };
       const studentIds = [...new Set((placements ?? []).map((row) => String((row as Dict).student_id)))];
-      const [{ data: skills, error }, { data: endorsements, error: endorsementError }, { data: students, error: studentError }] = await Promise.all([
-        service().from('student_skills').select('*').in('student_id', studentIds).limit(500),
+      const [{ data: skills, error }, { data: endorsements, error: endorsementError }, { data: students, error: studentError }, { data: listings, error: listingError }] = await Promise.all([
+        service().from('student_skills').select('*').in('student_id', studentIds).in('submitted_placement_id', placementIds).eq('status', 'submittedForAssessment').limit(500),
         service().from('skill_endorsements').select('skill_id,placement_id').in('placement_id', placementIds).eq('supervisor_id', actor!.id).limit(1000),
         service().from('profiles').select('id,display_name').in('id', studentIds),
+        service().from('internship_listings').select('id,title,role').in('id', [...new Set((placements ?? []).map((row) => String((row as Dict).internship_id)))]).limit(500),
       ]);
-      if (error) throw error; if (endorsementError) throw endorsementError; if (studentError) throw studentError;
+      if (error) throw error; if (endorsementError) throw endorsementError; if (studentError) throw studentError; if (listingError) throw listingError;
       const studentMap = new Map((students ?? []).map((row) => [String((row as Dict).id), (row as Dict).display_name]));
+      const listingMap = new Map((listings ?? []).map((row) => [String((row as Dict).id), (row as Dict).title ?? (row as Dict).role ?? 'Internship placement']));
       return { records: (skills ?? []).flatMap((row) => {
         const skill = row as Dict; const studentId = String(skill.student_id);
-        return (placements ?? []).filter((placement) => String((placement as Dict).student_id) === studentId).map((placement) => ({ studentUid: studentId, studentName: studentMap.get(studentId), placementId: (placement as Dict).id, placementTitle: '', skillId: skill.id, name: skill.name, practicePercent: skill.practice_percent, endorsedForPlacement: (endorsements ?? []).some((e) => String((e as Dict).skill_id) === String(skill.id) && String((e as Dict).placement_id) === String((placement as Dict).id)) }));
+        return (placements ?? []).filter((placement) => String((placement as Dict).student_id) === studentId && String((placement as Dict).id) === String(skill.submitted_placement_id)).map((placement) => ({ studentUid: studentId, studentName: studentMap.get(studentId), placementId: (placement as Dict).id, placementTitle: listingMap.get(String((placement as Dict).internship_id)) ?? 'Internship placement', skillId: skill.id, name: skill.name, category: skill.category, description: skill.description, evidenceUrl: skill.evidence_url, status: skill.status, practicePercent: skill.practice_percent, reviewFeedback: skill.review_feedback, endorsedForPlacement: (endorsements ?? []).some((e) => String((e as Dict).skill_id) === String(skill.id) && String((e as Dict).placement_id) === String((placement as Dict).id)) }));
       }) };
     }
     case 'getMyCoordinatorWorkspace': {
@@ -1315,7 +1353,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
         studentIds.length ? service().from('profiles').select('id,display_name,course,study_year,region').in('id', studentIds) : Promise.resolve({ data: [], error: null }),
         listingIds.length ? service().from('internship_listings').select('id,title,role,organization_id,institution_id').in('id', listingIds) : Promise.resolve({ data: [], error: null }),
         Promise.all(placementRows.map((placement) => service().from('logbook_entries').select('id,placement_id,status,week,hours,topic,submitted_at,created_at').eq('placement_id', placement.id).order('week').limit(105))),
-        Promise.all(studentIds.map((studentId) => service().from('student_skills').select('id,student_id,name,practice_percent,updated_at').eq('student_id', studentId).order('updated_at', { ascending: false }).limit(11))),
+        Promise.all(studentIds.map((studentId) => service().from('student_skills').select('id,student_id,name,category,description,status,practice_percent,updated_at').eq('student_id', studentId).order('updated_at', { ascending: false }).limit(11))),
       ]);
       if (studentError) throw studentError; if (listingError) throw listingError;
       for (const result of logPages) if (result.error) throw result.error;
@@ -1362,7 +1400,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
         const allSkills = skillsByStudent.get(String(placement.student_id)) ?? [];
         const skills = allSkills.slice(0, 10).map((skill) => {
           const rows = endorsementMap.get(`${placement.id}:${skill.id}`) ?? [];
-          return { id: skill.id, name: skill.name, practicePercent: skill.practice_percent, endorsementCount: rows.length, endorsements: rows.slice(0, 10).map((item) => ({ id: item.id, supervisorUid: item.supervisor_id, note: item.note, createdAt: item.created_at })), mayBeTruncated: false, endorsementsMayBeTruncated: rows.length >= 10 };
+          return { id: skill.id, name: skill.name, category: skill.category, description: skill.description, status: skill.status, practicePercent: skill.practice_percent, endorsementCount: rows.length, endorsements: rows.slice(0, 10).map((item) => ({ id: item.id, supervisorUid: item.supervisor_id, note: item.note, createdAt: item.created_at })), mayBeTruncated: false, endorsementsMayBeTruncated: rows.length >= 10 };
         });
         return { id: placement.id, studentUid: placement.student_id, studentName: student.display_name ?? '', course: student.course ?? '', studyYear: student.study_year ?? '', studentRegion: student.region ?? '', supervisorUid: placement.supervisor_id, status: placement.status, internshipTitle: listing.title ?? listing.role ?? '', organizationId: listing.organization_id, organizationName: '', startDate: placement.start_date, endDate: placement.end_date, logbookEntries: logs.length, logbookStatusCounts: statusCounts, uniqueWeeksByStatus: Object.fromEntries(Object.entries(weeksByStatus).map(([key, values]) => [key, values.size])), totalHours: logs.reduce((sum, entry) => sum + Number(entry.hours ?? 0), 0), latestEntry: latest ? { id: latest.id, topic: latest.topic, week: latest.week, status: latest.status, submittedAt: latest.submitted_at ?? latest.created_at } : null, lastLogbookAt: latest?.submitted_at ?? latest?.created_at ?? null, overdue: overdueState === 'overdue', overdueState, overdueDays, logbookSummaryComplete: summaryComplete, logbookSummaryLimit: 104, skills, skillsMayBeTruncated: allSkills.length > 10, skillsSummaryLimit: 10 };
       }).filter((item): item is NonNullable<typeof item> => item !== null);
@@ -2029,7 +2067,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const logOffset = offsetFrom(payload.logbookCursor); const skillOffset = offsetFrom(payload.skillCursor);
       const [logs, skills] = await Promise.all([
         payload.includeLogbooks === false ? Promise.resolve({ data: [], error: null }) : service().from('logbook_entries').select('id,placement_id,student_id,week,hours,topic,status,submitted_at,created_at').eq('placement_id', placementId).order('week').range(logOffset, logOffset + 24),
-        payload.includeSkills === false ? Promise.resolve({ data: [], error: null }) : service().from('student_skills').select('id,student_id,name,practice_percent,updated_at').eq('student_id', p.student_id).order('updated_at', { ascending: false }).range(skillOffset, skillOffset + 9),
+        payload.includeSkills === false ? Promise.resolve({ data: [], error: null }) : service().from('student_skills').select('id,student_id,name,category,description,status,practice_percent,updated_at').eq('student_id', p.student_id).order('updated_at', { ascending: false }).range(skillOffset, skillOffset + 9),
       ]);
       if (logs.error) throw logs.error; if (skills.error) throw skills.error;
       const skillsData = (skills.data ?? []) as Dict[]; const skillIds = skillsData.map((row) => String(row.id));
