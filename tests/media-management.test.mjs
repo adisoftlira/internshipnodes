@@ -11,6 +11,7 @@ const lifecycleMigration = await readFile(new URL('supabase/migrations/202612141
 const safeCleanupMigration = await readFile(new URL('supabase/migrations/20261214200000_media_library_safe_cleanup.sql', root), 'utf8');
 const assignmentMigration = await readFile(new URL('supabase/migrations/20261214160000_public_website_image_assignments.sql', root), 'utf8');
 const homepageImageMigration = await readFile(new URL('supabase/migrations/20261215090000_homepage_internship_experience_image_slot.sql', root), 'utf8');
+const mediaFormatMigration = await readFile(new URL('supabase/migrations/20261215120000_media_format_support.sql', root), 'utf8');
 const ui = await readFile(new URL('src/pages/AdminMediaLibrary.tsx', root), 'utf8');
 const uploader = await readFile(new URL('src/lib/fileUpload.ts', root), 'utf8');
 const apiClient = await readFile(new URL('src/lib/api.ts', root), 'utf8');
@@ -85,6 +86,27 @@ test('public website image assignments use a dedicated RLS-protected table witho
   contains(schemaVerifier, /website_image_assignments/, 'the deployment schema verifier must require the assignment table and policies');
   contains(schemaVerifier, /20261214200000/, 'the production schema verifier must require the safe cleanup migration');
   contains(schemaVerifier, /20261215090000/, 'the production schema verifier must require the new image-slot migration');
+});
+
+test('media-format migration is included in the controlled production release and live schema verification', () => {
+  contains(mediaFormatMigration, /ADD COLUMN IF NOT EXISTS media_kind text NOT NULL DEFAULT 'image' CHECK \(media_kind IN \('image', 'video'\)\)/, 'media kind must be added with an explicit image/video constraint');
+  contains(mediaFormatMigration, /ADD COLUMN IF NOT EXISTS duration_seconds numeric\(6,2\)/, 'validated video duration metadata must be added');
+  contains(mediaFormatMigration, /poster_asset_id uuid REFERENCES public\.media_assets\(id\) ON DELETE SET NULL/, 'poster references must remain deletion-safe');
+  contains(mediaFormatMigration, /media_assets_content_type_check CHECK \(content_type IN \('image\/jpeg','image\/png','image\/webp','image\/gif','image\/avif','video\/mp4','video\/webm'\)\)/, 'all supported image types and approved video types must be allowed');
+  contains(mediaFormatMigration, /media_assets_size_bytes_check CHECK \(size_bytes > 0 AND size_bytes <= 52428800\)/, 'the database size ceiling must remain 50 MiB');
+  contains(mediaFormatMigration, /media_assets_duration_seconds_check CHECK \(duration_seconds IS NULL OR \(duration_seconds > 0 AND duration_seconds <= 10\)\)/, 'video duration must remain nullable or capped at 10 seconds');
+  contains(mediaFormatMigration, /UPDATE public\.media_assets SET media_kind = CASE/, 'existing media rows must be classified before the API deploys');
+  contains(mediaFormatMigration, /CREATE INDEX IF NOT EXISTS media_assets_kind_idx/, 'the media-kind query index must be created');
+  contains(migrationWorkflow, /test -f supabase\/migrations\/20261215120000_media_format_support\.sql/, 'the production apply gate must require the migration file');
+  contains(migrationWorkflow, /cp supabase\/migrations\/20261215120000_media_format_support\.sql \/tmp\/release-migrations\//, 'the approved migration set must actually include the migration');
+  contains(schemaVerifier, /\('20261215120000'\)/, 'the live schema gate must require the migration version');
+  contains(schemaVerifier, /\('media_kind'\)[\s\S]*?\('duration_seconds'\)[\s\S]*?\('poster_asset_id'\)/, 'the live schema gate must require all new media columns');
+  contains(schemaVerifier, /c\.column_name = 'media_kind'[\s\S]*c\.data_type = 'text'[\s\S]*c\.is_nullable = 'NO'/, 'media_kind must remain non-null text');
+  contains(schemaVerifier, /c\.column_name = 'duration_seconds'[\s\S]*c\.data_type = 'numeric'[\s\S]*c\.numeric_precision = 6 and c\.numeric_scale = 2/, 'duration_seconds must remain numeric(6,2)');
+  contains(schemaVerifier, /c\.column_name = 'poster_asset_id'[\s\S]*c\.data_type = 'uuid' and c\.is_nullable = 'YES'/, 'poster_asset_id must remain a nullable UUID');
+  contains(schemaVerifier, /c\.conname = 'media_assets_content_type_check'[\s\S]*'%image\/jpeg%'[\s\S]*'%image\/avif%'[\s\S]*'%video\/mp4%'[\s\S]*'%video\/webm%'/, 'the live content-type check must preserve supported images and approved videos');
+  contains(schemaVerifier, /media_assets_kind_idx/, 'the live schema gate must require the query index');
+  contains(schemaVerifier, /media_assets_media_kind_check[\s\S]*media_assets_content_type_check[\s\S]*media_assets_size_bytes_check[\s\S]*media_assets_duration_seconds_check[\s\S]*media_assets_poster_asset_id_fkey/, 'the live schema gate must verify new constraints and the safe poster foreign key');
 });
 
 test('homepage fallbacks remain optimized, accessible, and replaceable by published Media Library assets', () => {

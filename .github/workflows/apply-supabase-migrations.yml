@@ -90,6 +90,7 @@ jobs:
           test -f supabase/migrations/20261214170000_media_storage_lifecycle.sql
           test -f supabase/migrations/20261214200000_media_library_safe_cleanup.sql
           test -f supabase/migrations/20261215090000_homepage_internship_experience_image_slot.sql
+          test -f supabase/migrations/20261215120000_media_format_support.sql
 
           # The target already records these three earlier migrations. Keep local
           # placeholders so db push can reconcile history without replaying them.
@@ -113,6 +114,7 @@ jobs:
           cp supabase/migrations/20261214170000_media_storage_lifecycle.sql /tmp/release-migrations/
           cp supabase/migrations/20261214200000_media_library_safe_cleanup.sql /tmp/release-migrations/
           cp supabase/migrations/20261215090000_homepage_internship_experience_image_slot.sql /tmp/release-migrations/
+          cp supabase/migrations/20261215120000_media_format_support.sql /tmp/release-migrations/
 
           mv supabase/migrations /tmp/repository-migrations
           mv /tmp/release-migrations supabase/migrations
