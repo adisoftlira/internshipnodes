@@ -664,6 +664,27 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       }
       return { images };
     }
+    case 'getPublicOrganizations': {
+      let query = client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY')).from('public_organizations').select('*').order('name').limit(300);
+      const q = payload.q ? text(payload.q, 'Search', 100).replace(/[^\p{L}\p{N}\s-]/gu, ' ').trim() : '';
+      if (q) query = query.or(`name.ilike.%${q}%,town.ilike.%${q}%,region.ilike.%${q}%,industry.ilike.%${q}%`);
+      if (payload.region) query = query.eq('region', enumValue(payload.region, 'Region', [...REGIONS]));
+      const { data, error } = await query; if (error) throw error;
+      const rows = (data ?? []) as Dict[]; const ids = rows.map((row) => String(row.id));
+      const listings = ids.length ? await client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY')).from('public_internship_listings').select('organization_id').in('organization_id', ids) : { data: [], error: null };
+      if (listings.error) throw listings.error; const counts = new Map<string, number>(); for (const row of (listings.data ?? []) as Dict[]) counts.set(String(row.organization_id), (counts.get(String(row.organization_id)) ?? 0) + 1);
+      const media = ids.length ? await service().from('organization_media').select('organization_id,kind,object_key,content_type').in('organization_id', ids).eq('active', true) : { data: [], error: null }; if (media.error) throw media.error;
+      const images = new Map<string, Dict>(); for (const row of (media.data ?? []) as Dict[]) { const key = `${row.organization_id}:${row.kind}Url`; images.set(key, await signedDownloadUrl(r2Config(), String(row.object_key), String(row.content_type), 300)); }
+      return { records: rows.map((row) => ({ ...asDict(camel(row)), placementCount: counts.get(String(row.id)) ?? 0, logoUrl: images.get(`${row.id}:logoUrl`) })) };
+    }
+    case 'getPublicOrganizationDetail': {
+      const id = uuid(payload.id, 'Organisation ID'); const pub = client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY'));
+      const { data, error } = await pub.from('public_organizations').select('*').eq('id', id).maybeSingle(); if (error) throw error; if (!data) fail(404, 'NOT_FOUND', 'This organisation profile is not available.');
+      const listings = await pub.from('public_internship_listings').select('*').eq('organization_id', id).order('published_at', { ascending: false }).limit(100); if (listings.error) throw listings.error;
+      const media = await service().from('organization_media').select('kind,object_key,content_type').eq('organization_id', id).eq('active', true); if (media.error) throw media.error;
+      const images: Dict = {}; for (const row of (media.data ?? []) as Dict[]) images[String(row.kind) + 'Url'] = await signedDownloadUrl(r2Config(), String(row.object_key), String(row.content_type), 300);
+      return { organization: { ...asDict(camel(data)), ...images }, listings: (listings.data ?? []).map((row) => listingDto(row as Dict)) };
+    }
     case 'getPublicInstitutions': {
       const pub = client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY'));
       const [{ data, error }, { data: listings, error: listingsError }] = await Promise.all([
@@ -797,6 +818,34 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const { error } = await db!.rpc('withdraw_application', { p_application_id: applicationId });
       if (error) throw error;
       return { id: applicationId, status: 'withdrawn' };
+    }
+    case 'getMyOrganizationProfile': {
+      active('hostSupervisor'); const organizationId = actor!.profile.organization_id; if (!organizationId) fail(403, 'AFFILIATION_REQUIRED', 'Your account must be linked to an organisation.');
+      const org = await service().from('organizations').select('id,name,type,industry,town,region,address,website,description,official_phone,contact_email,status,registration_number').eq('id', organizationId).maybeSingle(); if (org.error) throw org.error; if (!org.data) fail(404, 'NOT_FOUND', 'Your organisation profile is unavailable.');
+      const media = await service().from('organization_media').select('kind,object_key,content_type').eq('organization_id', organizationId).eq('active', true); if (media.error) throw media.error;
+      const images: Dict = {}; for (const row of (media.data ?? []) as Dict[]) images[String(row.kind) + 'Url'] = await signedDownloadUrl(r2Config(), String(row.object_key), String(row.content_type), 300);
+      return { organization: { ...asDict(camel(org.data)), ...images } };
+    }
+    case 'updateMyOrganizationProfile': {
+      active('hostSupervisor'); const organizationId = actor!.profile.organization_id; if (!organizationId) fail(403, 'AFFILIATION_REQUIRED', 'Your account must be linked to an organisation.');
+      const values = object(payload.data, 'Organisation profile'); const allowed: Record<string, string> = { name: 'name', type: 'type', industry: 'industry', town: 'town', region: 'region', address: 'address', website: 'website', description: 'description', officialPhone: 'official_phone', contactEmail: 'contact_email' }; const patch: Dict = {};
+      for (const [key, value] of Object.entries(values)) { if (!Object.hasOwn(allowed, key)) fail(400, 'INVALID_INPUT', `Organisation field ${key} is not editable.`); patch[allowed[key]] = value; }
+      const lengths: Record<string, number> = { name: 180, type: 80, industry: 120, town: 100, region: 20, address: 300, website: 400, description: 3000, official_phone: 40, contact_email: 320 };
+      for (const [column, max] of Object.entries(lengths)) if (Object.hasOwn(patch, column)) patch[column] = text(patch[column], column.replaceAll('_', ' '), max, column === 'name') || null;
+      if (patch.region && !REGIONS.has(String(patch.region))) fail(400, 'INVALID_INPUT', 'Region is invalid.');
+      if (patch.website && !/^https:\/\//i.test(String(patch.website))) fail(400, 'INVALID_INPUT', 'Organisation website must use HTTPS.');
+      if (patch.contact_email) patch.contact_email = email(patch.contact_email, 'Contact email');
+      const { data, error } = await service().from('organizations').update(patch).eq('id', organizationId).select('id,name,type,industry,town,region,address,website,description,official_phone,contact_email,status,registration_number').single(); if (error) throw error;
+      await audit(ctx, 'organization_profile_updated', 'organization', organizationId, null, { fields: Object.keys(patch) }); return { organization: camel(data) };
+    }
+    case 'createOrganizationImageUpload': {
+      active('hostSupervisor'); const organizationId = actor!.profile.organization_id; if (!organizationId) fail(403, 'AFFILIATION_REQUIRED', 'Your account must be linked to an organisation.'); const kind = enumValue(payload.kind, 'Image kind', ['logo', 'cover']); const file = fileValidation('profilePicture', payload.fileName, payload.contentType, payload.size); const key = `media/organizations/${organizationId}/${kind}/${crypto.randomUUID()}${file.extension}`; const uploadUrl = await signedUploadUrl(r2Config(), key, file.contentType); return { uploadUrl, path: key, kind, contentType: file.contentType, size: file.size, expiresIn: 300 };
+    }
+    case 'completeOrganizationImageUpload': {
+      active('hostSupervisor'); const organizationId = actor!.profile.organization_id; if (!organizationId) fail(403, 'AFFILIATION_REQUIRED', 'Your account must be linked to an organisation.'); const kind = enumValue(payload.kind, 'Image kind', ['logo', 'cover']); const file = fileValidation('profilePicture', payload.fileName, payload.contentType, payload.size); const key = assertR2Key(payload.path, `media/organizations/${organizationId}/${kind}`, file.extension); await verifyUploadedObject(r2Config(), key, file, true); const current = await service().from('organization_media').select('id,object_key').eq('organization_id', organizationId).eq('kind', kind).eq('active', true).maybeSingle(); if (current.error) throw current.error; if (current.data) { await deleteObject(r2Config(), String((current.data as Dict).object_key)); await service().from('organization_media').update({ active: false }).eq('id', String((current.data as Dict).id)); } const { data, error } = await service().from('organization_media').insert({ organization_id: organizationId, kind, object_key: key, content_type: file.contentType, size_bytes: file.size, active: true }).select('id,kind').single(); if (error) throw error; await audit(ctx, 'organization_image_uploaded', 'organization', organizationId, null, { kind }); return { id: data.id, kind };
+    }
+    case 'removeOrganizationImage': {
+      active('hostSupervisor'); const organizationId = actor!.profile.organization_id; if (!organizationId) fail(403, 'AFFILIATION_REQUIRED', 'Your account must be linked to an organisation.'); const kind = enumValue(payload.kind, 'Image kind', ['logo', 'cover']); const current = await service().from('organization_media').select('id,object_key').eq('organization_id', organizationId).eq('kind', kind).eq('active', true).maybeSingle(); if (current.error) throw current.error; if (!current.data) return { removed: false, kind }; await deleteObject(r2Config(), String((current.data as Dict).object_key)); const { error } = await service().from('organization_media').update({ active: false }).eq('id', String((current.data as Dict).id)); if (error) throw error; await audit(ctx, 'organization_image_removed', 'organization', organizationId, null, { kind }); return { removed: true, kind };
     }
     case 'getMyLogbookWorkspace': {
       active();

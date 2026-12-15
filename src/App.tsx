@@ -32,6 +32,8 @@ const ContactPage = lazy(() => import('./pages/AboutContactPages').then((module)
 const AssessmentsPage = lazy(() => import('./pages/PlacementExtensions').then((module) => ({ default: module.AssessmentsPage })));
 const DeadlineCalendarPage = lazy(() => import('./pages/PlacementExtensions').then((module) => ({ default: module.DeadlineCalendarPage })));
 const InsightsPage = lazy(() => import('./pages/PlacementExtensions').then((module) => ({ default: module.InsightsPage })));
+const OrganizationsPage = lazy(() => import('./pages/PlacementExtensions').then((module) => ({ default: module.OrganizationsPage })));
+const OrganizationProfilePage = lazy(() => import('./pages/PlacementExtensions').then((module) => ({ default: module.OrganizationProfilePage })));
 const InstitutionsPage = lazy(() => import('./pages/PlacementExtensions').then((module) => ({ default: module.InstitutionsPage })));
 const PlacementDetailPage = lazy(() => import('./pages/PlacementExtensions').then((module) => ({ default: module.PlacementDetailPage })));
 const StudentDirectoryPage = lazy(() => import('./pages/PlacementExtensions').then((module) => ({ default: module.StudentDirectoryPage })));
@@ -90,6 +92,8 @@ function AppRoutes() {
               <Route path="/internships/:id" element={<PlacementDetailPage />} />
               <Route path="/deadlines" element={<DeadlineCalendarPage />} />
               <Route path="/institutions" element={<InstitutionsPage />} />
+              <Route path="/organizations" element={<OrganizationsPage />} />
+              <Route path="/organizations/:id" element={<OrganizationProfilePage />} />
               <Route path="/students" element={<StudentDirectoryPage />} />
               <Route path="/students/:id" element={<StudentProfilePage />} />
               <Route path="/insights" element={<InsightsPage />} />

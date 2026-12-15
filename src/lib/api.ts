@@ -18,9 +18,9 @@ const RETRY_BASE_DELAY_MS = 250;
 const READ_ACTIONS = new Set([
   'whoAmI',
   'getPublicInternshipListings', 'getPublicInternshipDetail', 'getPublicContent', 'getPublicSitePage',
-  'getPublicSiteSettings', 'getPublicInstitutions', 'getPublicInsights', 'getPublicStudentDirectory', 'getPublicStudentProfile',
+  'getPublicSiteSettings', 'getPublicInstitutions', 'getPublicOrganizations', 'getPublicOrganizationDetail', 'getPublicInsights', 'getPublicStudentDirectory', 'getPublicStudentProfile',
   'getPublicSiteImages',
-  'getMyDashboard', 'getMyLogbookWorkspace', 'getMyCoordinatorWorkspace', 'getMyCoordinatorVisits',
+  'getMyDashboard', 'getMyOrganizationProfile', 'getMyLogbookWorkspace', 'getMyCoordinatorWorkspace', 'getMyCoordinatorVisits',
   'getMyCoordinatorPlacementDetails', 'getMyCoordinatorSkillEndorsements', 'getMyNotifications',
   'getMyNotificationPreferences', 'getMySkillWorkspace', 'getMyPublishedListings', 'getMySupportConversations',
   'getMyPlacementChangeRequests', 'getMyAssessments', 'getMySupervisionWorkspace', 'getInstitutionConfiguration',
@@ -30,7 +30,7 @@ const READ_ACTIONS = new Set([
 ]);
 const PUBLIC_CACHE_ACTIONS = new Set([
   'getPublicInternshipListings', 'getPublicInternshipDetail', 'getPublicContent', 'getPublicSitePage',
-  'getPublicSiteSettings', 'getPublicInstitutions', 'getPublicInsights', 'getPublicStudentDirectory', 'getPublicStudentProfile',
+  'getPublicSiteSettings', 'getPublicInstitutions', 'getPublicOrganizations', 'getPublicOrganizationDetail', 'getPublicInsights', 'getPublicStudentDirectory', 'getPublicStudentProfile',
   'getPublicSiteImages',
 ]);
 const inFlight = new Map<string, Promise<unknown>>();
