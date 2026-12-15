@@ -1,32 +1,40 @@
-import { useCallback, useEffect, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, type Location } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
 import { ProtectedAdminRoute } from './components/ProtectedAdminRoute';
 import { ToastProvider } from './components/ui';
 import { AuthProvider } from './lib/AuthContext';
-import { HomePage } from './pages/HomePage';
-import { InternshipsPage } from './pages/InternshipsPage';
-import { LoginPage } from './pages/LoginPage';
-import { SignupPage } from './pages/SignupPage';
-import { EmailConfirmationPage } from './pages/EmailConfirmationPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { OrganizationDashboardPage } from './pages/OrganizationDashboardPage';
-import { LogbookPage } from './pages/LogbookPage';
-import { SkillsPage } from './pages/SkillsPage';
-import { CvPage } from './pages/CvPage';
-import { ReportPage } from './pages/ReportPage';
-import { EventsPage } from './pages/EventsPage';
-import { ResourcesPage } from './pages/ResourcesPage';
-import { AdminPage } from './pages/AdminPage';
-import { UnauthorizedPage } from './pages/UnauthorizedPage';
-import { PrivacyPage, TermsPage } from './pages/PolicyPages';
-import { ProfilePage } from './pages/ProfilePage';
-import { NotificationsPage } from './pages/NotificationsPage';
-import { CoordinatorDashboardPage } from './pages/CoordinatorDashboardPage';
-import { UniversitySupervisionPage } from './pages/UniversitySupervisionPage';
-import { InstitutionConfigurationPage } from './pages/InstitutionConfigurationPage';
-import { AboutPage, ContactPage } from './pages/AboutContactPages';
-import { AssessmentsPage, DeadlineCalendarPage, InsightsPage, InstitutionsPage, PlacementDetailPage, StudentDirectoryPage } from './pages/PlacementExtensions';
+
+const HomePage = lazy(() => import('./pages/HomePage').then((module) => ({ default: module.HomePage })));
+const InternshipsPage = lazy(() => import('./pages/InternshipsPage').then((module) => ({ default: module.InternshipsPage })));
+const LoginPage = lazy(() => import('./pages/LoginPage').then((module) => ({ default: module.LoginPage })));
+const SignupPage = lazy(() => import('./pages/SignupPage').then((module) => ({ default: module.SignupPage })));
+const EmailConfirmationPage = lazy(() => import('./pages/EmailConfirmationPage').then((module) => ({ default: module.EmailConfirmationPage })));
+const DashboardPage = lazy(() => import('./pages/DashboardPage').then((module) => ({ default: module.DashboardPage })));
+const OrganizationDashboardPage = lazy(() => import('./pages/OrganizationDashboardPage').then((module) => ({ default: module.OrganizationDashboardPage })));
+const LogbookPage = lazy(() => import('./pages/LogbookPage').then((module) => ({ default: module.LogbookPage })));
+const SkillsPage = lazy(() => import('./pages/SkillsPage').then((module) => ({ default: module.SkillsPage })));
+const CvPage = lazy(() => import('./pages/CvPage').then((module) => ({ default: module.CvPage })));
+const ReportPage = lazy(() => import('./pages/ReportPage').then((module) => ({ default: module.ReportPage })));
+const EventsPage = lazy(() => import('./pages/EventsPage').then((module) => ({ default: module.EventsPage })));
+const ResourcesPage = lazy(() => import('./pages/ResourcesPage').then((module) => ({ default: module.ResourcesPage })));
+const AdminPage = lazy(() => import('./pages/AdminPage').then((module) => ({ default: module.AdminPage })));
+const UnauthorizedPage = lazy(() => import('./pages/UnauthorizedPage').then((module) => ({ default: module.UnauthorizedPage })));
+const PrivacyPage = lazy(() => import('./pages/PolicyPages').then((module) => ({ default: module.PrivacyPage })));
+const TermsPage = lazy(() => import('./pages/PolicyPages').then((module) => ({ default: module.TermsPage })));
+const ProfilePage = lazy(() => import('./pages/ProfilePage').then((module) => ({ default: module.ProfilePage })));
+const NotificationsPage = lazy(() => import('./pages/NotificationsPage').then((module) => ({ default: module.NotificationsPage })));
+const CoordinatorDashboardPage = lazy(() => import('./pages/CoordinatorDashboardPage').then((module) => ({ default: module.CoordinatorDashboardPage })));
+const UniversitySupervisionPage = lazy(() => import('./pages/UniversitySupervisionPage').then((module) => ({ default: module.UniversitySupervisionPage })));
+const InstitutionConfigurationPage = lazy(() => import('./pages/InstitutionConfigurationPage').then((module) => ({ default: module.InstitutionConfigurationPage })));
+const AboutPage = lazy(() => import('./pages/AboutContactPages').then((module) => ({ default: module.AboutPage })));
+const ContactPage = lazy(() => import('./pages/AboutContactPages').then((module) => ({ default: module.ContactPage })));
+const AssessmentsPage = lazy(() => import('./pages/PlacementExtensions').then((module) => ({ default: module.AssessmentsPage })));
+const DeadlineCalendarPage = lazy(() => import('./pages/PlacementExtensions').then((module) => ({ default: module.DeadlineCalendarPage })));
+const InsightsPage = lazy(() => import('./pages/PlacementExtensions').then((module) => ({ default: module.InsightsPage })));
+const InstitutionsPage = lazy(() => import('./pages/PlacementExtensions').then((module) => ({ default: module.InstitutionsPage })));
+const PlacementDetailPage = lazy(() => import('./pages/PlacementExtensions').then((module) => ({ default: module.PlacementDetailPage })));
+const StudentDirectoryPage = lazy(() => import('./pages/PlacementExtensions').then((module) => ({ default: module.StudentDirectoryPage })));
 
 type RouteState = { backgroundLocation?: Location; from?: string; modalHistoryEntry?: boolean } | null;
 const fallbackBackgroundLocation: Location = { pathname: '/', search: '', hash: '', state: null, key: 'default' };
@@ -72,6 +80,7 @@ function AppRoutes() {
   return (
     <>
       <AppShell>
+        <Suspense fallback={<div className="route-chunk-loading" role="status">Loading page…</div>}>
         <Routes location={routeLocation} key={`${routeLocation.pathname}${routeLocation.search}`}>
               <Route path="/" element={<HomePage />} />
               <Route path="/about" element={<AboutPage />} />
@@ -106,10 +115,11 @@ function AppRoutes() {
               <Route path="/admin/*" element={<ProtectedAdminRoute><AdminPage /></ProtectedAdminRoute>} />
               <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </Suspense>
       </AppShell>
       {isAuthRoute && !modalRequested && <Navigate to={authModalPath} replace state={routeState} />}
-      {modalRequested && location.pathname === '/login' && <AuthModal key={`${location.pathname}${location.search}`} backgroundLocation={backgroundLocation}><LoginPage /></AuthModal>}
-      {modalRequested && location.pathname === '/signup' && <AuthModal key={`${location.pathname}${location.search}`} backgroundLocation={backgroundLocation}><SignupPage /></AuthModal>}
+      {modalRequested && location.pathname === '/login' && <AuthModal key={`${location.pathname}${location.search}`} backgroundLocation={backgroundLocation}><Suspense fallback={<div className="route-chunk-loading" role="status">Loading sign-in…</div>}><LoginPage /></Suspense></AuthModal>}
+      {modalRequested && location.pathname === '/signup' && <AuthModal key={`${location.pathname}${location.search}`} backgroundLocation={backgroundLocation}><Suspense fallback={<div className="route-chunk-loading" role="status">Loading sign-up…</div>}><SignupPage /></Suspense></AuthModal>}
     </>
   );
 }

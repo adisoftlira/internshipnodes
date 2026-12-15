@@ -188,7 +188,7 @@ test('direct auth and legacy admin URLs resolve to the login popup without trapp
   await expect(page).toHaveURL(/\/login\?modal=1/);
   await expect(page.getByRole('dialog', { name: 'Sign in' })).toBeVisible();
   await page.waitForTimeout(300);
-  expect(counts.get('getPublicContent')).toBeLessThan(4);
+  expect(counts.get('getPublicContent') ?? 0).toBeLessThan(4);
   expect(pageErrors).toEqual([]);
   await page.getByRole('button', { name: 'Close' }).click();
   await expect(page).toHaveURL(/\/$/);

@@ -1128,3 +1128,6 @@ td { padding:14px 12px; border-bottom:1px solid var(--line); }
   .door,.door-image-frame .home-managed-image--tile,.lifecycle-feature__picture .home-managed-image--experience { transition:none !important; }
   .door:hover,.door--yellow:hover,.door--terracotta:hover { transform:none; }
 }
+
+.route-chunk-loading { display:grid; min-height:34vh; place-items:center; padding:32px 16px; color:var(--mut); font-weight:700; text-align:center; }
+.auth-modal__panel .route-chunk-loading { min-height:220px; }
