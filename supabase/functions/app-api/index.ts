@@ -24,6 +24,7 @@ const PROFILE_FIELDS: Record<string, string> = {
   displayName: 'display_name', phone: 'phone', town: 'town', region: 'region', position: 'position', contactEmail: 'contact_email',
   course: 'course', studyYear: 'study_year', graduationYear: 'graduation_year', skillsAndInterests: 'skills_and_interests',
   preferredInternshipField: 'preferred_internship_field', preferredInternshipLocation: 'preferred_internship_location', directoryVisible: 'directory_visible',
+  biography: 'biography', education: 'education', experience: 'experience', linkedinUrl: 'linkedin_url', portfolioUrl: 'portfolio_url', githubUrl: 'github_url', directoryVisibility: 'directory_visibility',
   organizationType: 'organization_type', organizationAddress: 'organization_address', organizationDescription: 'organization_description',
   organizationWebsite: 'organization_website', organizationOfficialPhone: 'organization_official_phone', organizationRegistrationNumber: 'organization_registration_number',
   institutionType: 'institution_type', institutionAddress: 'institution_address', department: 'department', institutionWebsite: 'institution_website',
@@ -185,8 +186,18 @@ function mediaImageMaxBytes(): number {
   catch { return fail(503, 'SERVICE_NOT_CONFIGURED', 'The configured image upload limit is invalid.'); }
 }
 function fileKind(value: unknown, allowed: FileKind[]): FileKind { return enumValue(value, 'File kind', allowed) as FileKind; }
-function profileFileKind(value: unknown): 'cv' | 'verificationDocument' {
-  return enumValue(value, 'File kind', ['cv', 'verificationDocument']) as 'cv' | 'verificationDocument';
+function profileFileKind(value: unknown): 'cv' | 'verificationDocument' | 'profilePicture' {
+  return enumValue(value, 'File kind', ['cv', 'verificationDocument', 'profilePicture']) as 'cv' | 'verificationDocument' | 'profilePicture';
+}
+function directoryVisibility(value: unknown): Dict {
+  const input = object(value, 'Directory field visibility');
+  const allowed = new Set(['displayName', 'biography', 'institution', 'course', 'education', 'skillsAndInterests', 'experience', 'interests', 'links', 'location', 'profilePicture']);
+  const result: Dict = {};
+  for (const [key, visible] of Object.entries(input)) {
+    if (!allowed.has(key) || typeof visible !== 'boolean') fail(400, 'INVALID_INPUT', 'Directory field visibility contains an unsupported value.');
+    result[key] = visible;
+  }
+  return result;
 }
 function fileValidation(kind: FileKind, fileName: unknown, contentType: unknown, size: unknown): { fileName: string; contentType: string; size: number; extension: string } {
   try { return validateFileMetadata(kind, fileName, contentType, size); }
@@ -244,7 +255,7 @@ async function verifiedHostAccess(ctx: Context, targetStudentId: string, placeme
 async function profileFileTarget(ctx: Context, uid: string, kind: 'cv' | 'verificationDocument'): Promise<Dict> {
   const actor = ctx.actor!;
   if (uid === actor.id) {
-    if (kind === 'cv') activeRole(actor, 'student');
+    if (kind === 'cv' || kind === 'profilePicture') activeRole(actor, 'student');
     else activeRole(actor, 'hostSupervisor', 'universityCoordinator');
     return getProfile(ctx.service(), uid);
   }
@@ -253,6 +264,12 @@ async function profileFileTarget(ctx: Context, uid: string, kind: 'cv' | 'verifi
   else fail(403, 'FORBIDDEN', 'This private document is not available to your account.');
   return getProfile(ctx.service(), uid);
 }
+async function profilePictureFileTarget(ctx: Context, uid: string): Promise<Dict> {
+  if (uid !== ctx.actor!.id) { if (ctx.actor!.profile.role !== 'platformAdmin') fail(403, 'FORBIDDEN', 'This profile picture is not available to your account.'); admin(ctx.actor!); }
+  activeRole(ctx.actor!, 'student');
+  return getProfile(ctx.service(), uid);
+}
+
 function client(url: string, key: string, token?: string): SupabaseClient {
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
@@ -304,7 +321,9 @@ function profileDto(row: Dict): Dict {
     accreditationDetails: p.accreditationDetails, facultiesParticipating: p.facultiesParticipating,
     studentsExpectedOnPlacement: p.studentsExpectedOnPlacement, course: p.course, studyYear: p.studyYear, graduationYear: p.graduationYear,
     skillsAndInterests: p.skillsAndInterests, preferredInternshipField: p.preferredInternshipField,
-    preferredInternshipLocation: p.preferredInternshipLocation, role: p.role, status: p.status,
+    preferredInternshipLocation: p.preferredInternshipLocation, biography: p.biography, education: p.education, experience: p.experience,
+    linkedinUrl: p.linkedinUrl, portfolioUrl: p.portfolioUrl, githubUrl: p.githubUrl, directoryVisible: Boolean(p.directoryVisible),
+    directoryVisibility: p.directoryVisibility ?? {}, role: p.role, status: p.status,
     protectedAdmin: p.protectedAdmin, createdAt: p.createdAt ?? null,
     termsAccepted: Boolean(p.termsAcceptedAt), privacyAccepted: Boolean(p.privacyAcceptedAt),
   };
@@ -540,7 +559,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const values = object(payload.values ?? payload.data ?? payload, 'Profile values');
       const role = String(actor!.profile.role);
       const common = new Set(['displayName', 'phone', 'town', 'region', 'contactEmail']);
-      const studentFields = new Set(['course', 'studyYear', 'graduationYear', 'skillsAndInterests', 'preferredInternshipField', 'preferredInternshipLocation', 'directoryVisible']);
+      const studentFields = new Set(['course', 'studyYear', 'graduationYear', 'skillsAndInterests', 'preferredInternshipField', 'preferredInternshipLocation', 'directoryVisible', 'biography', 'education', 'experience', 'linkedinUrl', 'portfolioUrl', 'githubUrl', 'directoryVisibility']);
       const hostFields = new Set(['position', 'organizationType', 'organizationAddress', 'organizationDescription', 'organizationWebsite', 'organizationOfficialPhone', 'organizationRegistrationNumber']);
       const coordinatorFields = new Set(['position', 'institutionType', 'institutionAddress', 'department', 'institutionWebsite', 'officialInstitutionalEmail', 'accreditationDetails']);
       const allowed = role === 'student' ? new Set([...common, ...studentFields]) : role === 'hostSupervisor' ? new Set([...common, ...hostFields]) : role === 'universityCoordinator' ? new Set([...common, ...coordinatorFields]) : common;
@@ -549,10 +568,12 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
         if (!allowed.has(key)) fail(400, 'INVALID_INPUT', `Profile field ${key} is not editable for this account.`);
         const column = PROFILE_FIELDS[key]; if (column) patch[column] = value;
       }
-      const lengths: Record<string, number> = { display_name: 120, phone: 40, town: 100, contact_email: 320, course: 180, study_year: 40, graduation_year: 10, skills_and_interests: 2000, preferred_internship_field: 180, preferred_internship_location: 180, position: 120, organization_type: 80, organization_address: 300, organization_description: 2000, organization_website: 400, organization_official_phone: 40, organization_registration_number: 120, institution_type: 80, institution_address: 300, department: 180, institution_website: 400, official_institutional_email: 320, accreditation_details: 2000 };
+      const lengths: Record<string, number> = { display_name: 120, phone: 40, town: 100, contact_email: 320, course: 180, study_year: 40, graduation_year: 10, skills_and_interests: 2000, preferred_internship_field: 180, preferred_internship_location: 180, biography: 3000, education: 3000, experience: 5000, linkedin_url: 400, portfolio_url: 400, github_url: 400, position: 120, organization_type: 80, organization_address: 300, organization_description: 2000, organization_website: 400, organization_official_phone: 40, organization_registration_number: 120, institution_type: 80, institution_address: 300, department: 180, institution_website: 400, official_institutional_email: 320, accreditation_details: 2000 };
       for (const [column, max] of Object.entries(lengths)) if (Object.hasOwn(patch, column)) patch[column] = text(patch[column], column.replaceAll('_', ' '), max, column === 'display_name') || null;
       if (Object.hasOwn(patch, 'region') && patch.region && !REGIONS.has(String(patch.region))) fail(400, 'INVALID_INPUT', 'Region is invalid.');
       for (const column of ['contact_email', 'official_institutional_email']) if (patch[column]) patch[column] = email(patch[column], column.replaceAll('_', ' '));
+      if (Object.hasOwn(patch, 'directory_visibility')) patch.directory_visibility = directoryVisibility(patch.directory_visibility);
+      for (const column of ['linkedin_url', 'portfolio_url', 'github_url']) if (patch[column] && !/^https:\/\//i.test(String(patch[column]))) fail(400, 'INVALID_INPUT', 'Profile links must use HTTPS.');
       for (const column of ['organization_website', 'institution_website']) if (patch[column] && !/^https:\/\//i.test(String(patch[column]))) fail(400, 'INVALID_INPUT', 'Organisation and institution websites must use HTTPS.');
       if (Object.hasOwn(patch, 'directory_visible') && (role !== 'student' || typeof patch.directory_visible !== 'boolean')) fail(400, 'INVALID_INPUT', 'Directory visibility must be a student boolean preference.');
       if (!Object.keys(patch).length) fail(400, 'INVALID_INPUT', 'No editable profile values were provided.');
@@ -676,19 +697,38 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       return await publicInsightsInFlight;
     }
     case 'getPublicStudentDirectory': {
-      const elevated = service();
-      let query = elevated.from('profiles').select('id,display_name,course,town,region,skills_and_interests').eq('role', 'student').eq('status', 'active').eq('directory_visible', true).order('display_name').limit(200);
+      let query = client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY')).from('public_student_profiles').select('*').order('display_name').limit(200);
       if (payload.region) query = query.eq('region', enumValue(payload.region, 'Region', [...REGIONS]));
       const q = payload.q ? text(payload.q, 'Search', 100).replace(/[^\p{L}\p{N}\s-]/gu, ' ').trim() : '';
-      if (q) query = query.or(`display_name.ilike.%${q}%,course.ilike.%${q}%,town.ilike.%${q}%,skills_and_interests.ilike.%${q}%`);
+      if (q) query = query.or(`display_name.ilike.%${q}%,course.ilike.%${q}%,institution_name.ilike.%${q}%,town.ilike.%${q}%,skills_and_interests.ilike.%${q}%`);
       const { data, error } = await query;
       if (error) throw error;
-      const records = (data ?? []).map((row) => {
-        const p = row as Dict;
-        const skills = String(p.skills_and_interests ?? '').split(/[;,\n]/).map((part) => part.trim()).filter(Boolean).slice(0, 20);
-        return { id: p.id, name: p.display_name, course: p.course, town: p.town, region: p.region, skills };
-      });
+      const rows = (data ?? []) as Dict[];
+      const ids = rows.map((row) => String(row.id));
+      const pictures = ids.length ? await service().from('profile_files').select('profile_id,object_key,content_type').eq('kind', 'profilePicture').eq('active', true).in('profile_id', ids) : { data: [], error: null };
+      if (pictures.error) throw pictures.error;
+      const visibilityRows = ids.length ? await service().from('profiles').select('id,directory_visibility').in('id', ids) : { data: [], error: null };
+      if (visibilityRows.error) throw visibilityRows.error;
+      const visibilityMap = new Map((visibilityRows.data ?? []).map((row) => [String((row as Dict).id), asDict((row as Dict).directory_visibility)]));
+      const pictureMap = new Map((pictures.data ?? []).map((row) => [String((row as Dict).profile_id), row as Dict]));
+      const records = await Promise.all(rows.map(async (row) => {
+        const skills = String(row.skills_and_interests ?? '').split(/[;,\n]/).map((part) => part.trim()).filter(Boolean).slice(0, 20);
+        const picture = visibilityMap.get(String(row.id))?.profilePicture !== false ? pictureMap.get(String(row.id)) : undefined;
+        return { ...asDict(camel(row)), name: row.display_name, skills, profilePictureUrl: picture ? await signedDownloadUrl(r2Config(), String(picture.object_key), String(picture.content_type), 300) : null };
+      }));
       return { records };
+    }
+    case 'getPublicStudentProfile': {
+      const id = uuid(payload.id, 'Student ID');
+      const { data, error } = await client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY')).from('public_student_profiles').select('*').eq('id', id).maybeSingle();
+      if (error) throw error;
+      if (!data) fail(404, 'NOT_FOUND', 'This student profile is not publicly available.');
+      const visibility = await service().from('profiles').select('directory_visibility').eq('id', id).maybeSingle();
+      if (visibility.error) throw visibility.error;
+      const picture = asDict(visibility.data?.directory_visibility).profilePicture === false ? { data: null, error: null } : await service().from('profile_files').select('object_key,content_type').eq('profile_id', id).eq('kind', 'profilePicture').eq('active', true).maybeSingle();
+      if (picture.error) throw picture.error;
+      const p = picture.data as Dict | null;
+      return { profile: { ...asDict(camel(data)), name: (data as Dict).display_name, profilePictureUrl: p ? await signedDownloadUrl(r2Config(), String(p.object_key), String(p.content_type), 300) : null } };
     }
     case 'subscribeWeeklyPlacementEmail': {
       const address = email(payload.email);
@@ -2821,7 +2861,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
     case 'createProfileUpload': {
       active();
       const kind = profileFileKind(payload.kind);
-      if (kind === 'cv') activeRole(actor!, 'student');
+      if (kind === 'cv' || kind === 'profilePicture') activeRole(actor!, 'student');
       else activeRole(actor!, 'hostSupervisor', 'universityCoordinator');
       const file = fileValidation(kind, payload.fileName, payload.contentType, payload.size);
       const key = objectKey('profiles', actor!.id, crypto.randomUUID(), file.extension);
@@ -2831,12 +2871,12 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
     case 'completeProfileUpload': {
       active();
       const kind = profileFileKind(payload.kind);
-      if (kind === 'cv') activeRole(actor!, 'student');
+      if (kind === 'cv' || kind === 'profilePicture') activeRole(actor!, 'student');
       else activeRole(actor!, 'hostSupervisor', 'universityCoordinator');
       const file = fileValidation(kind, payload.fileName, payload.contentType, payload.size);
       const key = assertR2Key(payload.path, `profiles/${actor!.id}`, file.extension);
       const config = r2Config();
-      await verifyUploadedObject(config, key, file);
+      await verifyUploadedObject(config, key, file, kind === 'profilePicture');
       const profileId = actor!.id;
       const { error: deactivateError } = await service().from('profile_files').update({ active: false }).eq('profile_id', profileId).eq('kind', kind).eq('active', true);
       if (deactivateError) throw deactivateError;
@@ -2845,11 +2885,21 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       await audit(ctx, 'profile_file_uploaded', 'profile_file', String(data.id), null, { kind, size: file.size });
       return { id: data.id, kind, fileName: file.fileName };
     }
+    case 'removeProfilePicture': {
+      active('student');
+      const current = await service().from('profile_files').select('id,object_key').eq('profile_id', actor!.id).eq('kind', 'profilePicture').eq('active', true).maybeSingle();
+      if (current.error) throw current.error;
+      if (!current.data) return { removed: false };
+      await service().from('profile_files').update({ active: false }).eq('id', current.data.id);
+      await deleteObject(r2Config(), String(current.data.object_key));
+      await audit(ctx, 'profile_picture_removed', 'profile', actor!.id, null, null);
+      return { removed: true };
+    }
     case 'createProfileDownload': {
       active();
       const uid = uuid(payload.uid ?? actor!.id, 'User ID');
       const kind = profileFileKind(payload.kind);
-      await profileFileTarget(ctx, uid, kind);
+      await (kind === 'profilePicture' ? profilePictureFileTarget(ctx, uid) : profileFileTarget(ctx, uid, kind));
       const { data, error } = await service().from('profile_files').select('object_key,content_type,original_name,size_bytes').eq('profile_id', uid).eq('kind', kind).eq('active', true).maybeSingle();
       if (error) throw error;
       if (!data) return fail(404, 'NOT_FOUND', 'The requested private document is not available.');
