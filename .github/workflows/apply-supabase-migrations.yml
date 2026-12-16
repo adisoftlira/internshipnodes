@@ -91,6 +91,7 @@ jobs:
           test -f supabase/migrations/20261214200000_media_library_safe_cleanup.sql
           test -f supabase/migrations/20261215090000_homepage_internship_experience_image_slot.sql
           test -f supabase/migrations/20261215120000_media_format_support.sql
+          test -f supabase/migrations/20261216090000_student_profile_directory_consent.sql
           test -f supabase/migrations/20261216120000_host_organization_profiles.sql
           test -f supabase/migrations/20261216150000_institution_profiles.sql
           test -f supabase/migrations/20261216170000_verified_account_badges.sql
@@ -119,6 +120,7 @@ jobs:
           cp supabase/migrations/20261214200000_media_library_safe_cleanup.sql /tmp/release-migrations/
           cp supabase/migrations/20261215090000_homepage_internship_experience_image_slot.sql /tmp/release-migrations/
           cp supabase/migrations/20261215120000_media_format_support.sql /tmp/release-migrations/
+          cp supabase/migrations/20261216090000_student_profile_directory_consent.sql /tmp/release-migrations/
           cp supabase/migrations/20261216120000_host_organization_profiles.sql /tmp/release-migrations/
           cp supabase/migrations/20261216150000_institution_profiles.sql /tmp/release-migrations/
           cp supabase/migrations/20261216170000_verified_account_badges.sql /tmp/release-migrations/
