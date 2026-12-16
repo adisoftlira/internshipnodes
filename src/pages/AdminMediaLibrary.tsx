@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, Card, EmptyState, Tag } from "../components/ui";
 import { callApi } from "../lib/api";
 import { putSignedFile } from "../lib/fileUpload";
@@ -100,6 +100,10 @@ export function AdminMediaLibrary() {
 	const [slotSaving, setSlotSaving] = useState("");
 	const [search, setSearch] = useState("");
 	const [category, setCategory] = useState("");
+	const [mediaCursor, setMediaCursor] = useState<string | null>(null);
+	const [mediaHistory, setMediaHistory] = useState<string[]>([]);
+	const [mediaTotal, setMediaTotal] = useState(0);
+	const [mediaFilteredTotal, setMediaFilteredTotal] = useState(0);
 	const [loading, setLoading] = useState(true);
 	const [busy, setBusy] = useState(false);
 	const [uploadProgress, setUploadProgress] = useState<number | null>(null);
@@ -126,29 +130,44 @@ export function AdminMediaLibrary() {
 	const [replaceAssetId, setReplaceAssetId] = useState("");
 	const [draft, setDraft] = useState(emptyDraft);
 	const [previewUrls, setPreviewUrls] = useState<Record<string, string>>({});
+	const mediaRequest = useRef(0);
 
-	async function load() {
+	async function load(cursor?: string | null) {
+		const requestId = ++mediaRequest.current;
 		setLoading(true);
 		setError("");
 		try {
-			const result = await callApi<{ assets: Asset[] }>("listMediaAssets", {
+			const result = await callApi<{ assets: Asset[]; nextCursor: string | null; total: number; filteredTotal: number }>("listMediaAssets", {
 				search,
 				category: category || undefined,
+				pageSize: 24,
+				...(cursor ? { cursor } : {}),
 			});
+			if (requestId !== mediaRequest.current) return;
 			setAssets(result.assets);
+			setMediaCursor(result.nextCursor);
+			setMediaTotal(result.total);
+			setMediaFilteredTotal(result.filteredTotal);
 		} catch (cause) {
-			setError(messageFor(cause));
+			if (requestId === mediaRequest.current) setError(messageFor(cause));
 		} finally {
-			setLoading(false);
+			if (requestId === mediaRequest.current) setLoading(false);
 		}
+	}
+	async function loadAllMediaAssets() {
+		const all: Asset[] = [];
+		let cursor: string | null = null;
+		do {
+			const page: { assets: Asset[]; nextCursor: string | null } = await callApi<{ assets: Asset[]; nextCursor: string | null }>("listMediaAssets", { pageSize: 100, ...(cursor ? { cursor } : {}) });
+			all.push(...page.assets);
+			cursor = page.nextCursor;
+		} while (cursor);
+		return all;
 	}
 	async function loadSlots() {
 		try {
-			const [result, media] = await Promise.all([
-				callApi<{ slots: WebsiteImageSlot[] }>("getAdminWebsiteImageSlots"),
-				callApi<{ assets: Asset[] }>("listMediaAssets"),
-			]);
-			setSelectableAssets(media.assets);
+			const [result, media] = await Promise.all([callApi<{ slots: WebsiteImageSlot[] }>("getAdminWebsiteImageSlots"), loadAllMediaAssets()]);
+			setSelectableAssets(media);
 			setSlots(result.slots);
 			setSlotSelections(
 				Object.fromEntries(
@@ -251,7 +270,10 @@ export function AdminMediaLibrary() {
 		}
 	}
 	useEffect(() => {
+		setMediaHistory([]);
 		void load();
+	}, [category, search]);
+	useEffect(() => {
 		void loadSlots();
 		void loadIncompleteUploads();
 	}, [category]);
@@ -261,20 +283,8 @@ export function AdminMediaLibrary() {
 		[previewUrls],
 	);
 
-	const visible = useMemo(() => {
-		const term = search.trim().toLocaleLowerCase();
-		return assets.filter(
-			(asset) =>
-				!term ||
-				`${asset.originalName} ${asset.altText} ${asset.caption ?? ""} ${asset.folder} ${asset.category}`
-					.toLocaleLowerCase()
-					.includes(term),
-		);
-	}, [assets, search]);
-	const publicAssets = useMemo(
-		() => selectableAssets.filter(publicAsset),
-		[selectableAssets],
-	);
+	const visible = assets;
+	const publicAssets = selectableAssets.filter(publicAsset);
 	function chooseFile(next: File | null) {
 		setFile(next);
 		setMessage("");
@@ -976,10 +986,10 @@ export function AdminMediaLibrary() {
 				)}
 			</section>
 
-			<Card className="stack">
-				<div className="form-row">
-					<label>
-						Search library
+				<Card className="stack">
+					<div className="form-row">
+						<label>
+							Search library
 						<input
 							type="search"
 							value={search}
@@ -997,9 +1007,13 @@ export function AdminMediaLibrary() {
 							{categories.map((item) => (
 								<option key={item}>{item}</option>
 							))}
-						</select>
-					</label>
-				</div>
+							</select>
+						</label>
+					</div>
+					<div className="cluster" aria-live="polite">
+						<Tag tone={mediaFilteredTotal ? "warning" : "neutral"}>{mediaFilteredTotal} matching assets</Tag>
+						<span className="muted small">{mediaTotal} eligible in the library · showing {visible.length} on this page</span>
+					</div>
 				{error && (
 					<p className="form-alert" role="alert">
 						{error}
@@ -1128,12 +1142,18 @@ export function AdminMediaLibrary() {
 							);
 						})}
 					</div>
-				) : (
-					<EmptyState title="No media assets">
-						Upload media or adjust the search and category filter.
-					</EmptyState>
-				)}
-			</Card>
+					) : (
+						<EmptyState title="No media assets">
+							Upload media or adjust the search and category filter.
+						</EmptyState>
+					)}
+					{(visible.length > 0 || mediaCursor || mediaHistory.length > 0) && (
+						<div className="cluster mt-12">
+							<Button size="small" variant="secondary" disabled={!mediaHistory.length || loading} onClick={() => { const previous = mediaHistory.at(-1); setMediaHistory((items) => items.slice(0, -1)); void load(previous || undefined); }}>Previous page</Button>
+							<Button size="small" variant="secondary" disabled={!mediaCursor || loading} onClick={() => { if (mediaCursor) { setMediaHistory((items) => [...items, mediaHistory.at(-1) ?? ""]); void load(mediaCursor); } }}>Next page</Button>
+						</div>
+					)}
+				</Card>
 		</section>
 	);
 }

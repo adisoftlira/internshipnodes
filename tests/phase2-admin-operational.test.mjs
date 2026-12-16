@@ -127,7 +127,7 @@ test('notification and integration views never select secrets, raw payloads or p
   assert.match(phase4, /integration_delivery_dedupe_idx/);
 });
 
-test('audit query is immutable, filterable, exact-counted, bounded, and honestly reports unsupported severity', () => {
+test('audit query is immutable, filterable, exact-counted, continuation-bounded, and honestly reports unsupported severity', () => {
   const implementation = section(api, 'async function adminAuditQuery(', 'async function adminLogbookOversight(');
   assert.match(implementation, /admin\(ctx\.actor\)/);
   assert.match(implementation, /UNSUPPORTED_FILTER/);
@@ -135,13 +135,16 @@ test('audit query is immutable, filterable, exact-counted, bounded, and honestly
   assert.match(implementation, /count: total, error: totalError/);
   assert.match(implementation, /count: filteredTotal, error: countError/);
   assert.match(implementation, /total: total \?\? 0, filteredTotal: filteredTotal \?\? 0/);
-  assert.match(implementation, /exportLimit: 5000/);
+  assert.match(implementation, /exportHighWaterMark/);
+  assert.match(implementation, /exportPageLimit: 100/);
+  assert.match(implementation, /truncated: false/);
   assert.match(implementation, /actor_id/);
   assert.match(implementation, /target_id/);
   assert.match(implementation, /institution_id/);
   assert.match(auditUi, /server-side/);
-  assert.match(auditUi, /Export filtered results/);
-  assert.match(auditUi, /up to 5,000/);
+  assert.match(auditUi, /Export all filtered results/);
+  assert.match(auditUi, /Export all filtered results/);
+  assert.match(auditUi, /exportHighWaterMark/);
   assert.doesNotMatch(auditUi, /<Button[^>]*>\s*(?:Edit|Delete|Update audit)/i);
   assert.match(auditUi, /Severity filtering is unavailable/);
   assert.match(verifier, /20261214110000/);

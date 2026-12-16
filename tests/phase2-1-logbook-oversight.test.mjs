@@ -30,9 +30,11 @@ test('oversight uses bounded allowlisted filters and truthful pagination metadat
   contains(oversight, /offsetFrom\(payload\.cursor\)/);
   contains(api, /Attention filter.*\['all', 'pending', 'overdue', 'missing'\]/);
   contains(api, /filteredTotal: filtered\.length/);
+  contains(oversight, /filteredTotalComplete: !capReached/);
+  contains(oversight, /nextScanOffset/);
   contains(api, /scanCapReached: capReached/);
-  contains(page, /Previous page/);
-  contains(page, /Next page/);
+  contains(page, /Previous window/);
+  contains(page, /Next window/);
 });
 
 test('oversight identifies pending review, overdue submissions, attendance gaps, and missing records', () => {
