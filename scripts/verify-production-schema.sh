@@ -22,7 +22,8 @@ insert into expected_migrations(version) values
   ('20261214200000'),
   ('20261215090000'),
   ('20261215120000'),
-  ('20261216180000');
+  ('20261216180000'),
+  ('20261216190000');
 
 do $$
 declare missing text;
@@ -355,6 +356,11 @@ insert into expected_objects values
   ('policy','website_image_assignments_admin_insert'),
   ('policy','website_image_assignments_admin_update'),
   ('policy','website_image_assignments_admin_delete'),
+  ('policy','organization_media_owner_update'),
+  ('policy','institution_media_manager_update'),
+  ('policy','files_owner_select'),
+  ('policy','files_owner_insert'),
+  ('policy','attachments_student_insert'),
   ('trigger','student_skills_field_guard'),
   ('index','student_skills_submission_idx'),
   ('constraint','student_skills_category_length_check'),
@@ -391,6 +397,27 @@ begin
   if missing is not null then
     raise exception 'Required schema objects are missing: %', missing;
   end if;
+end $$;
+
+do $$
+declare
+  table_name text;
+begin
+  foreach table_name in array array[
+    'public.organization_media', 'public.institution_media', 'public.profile_files',
+    'public.logbook_attachments', 'public.media_assets'
+  ] loop
+    if has_table_privilege('anon', table_name, 'INSERT')
+      or has_table_privilege('anon', table_name, 'UPDATE')
+      or has_table_privilege('anon', table_name, 'DELETE')
+      or has_table_privilege('anon', table_name, 'TRUNCATE')
+      or has_table_privilege('authenticated', table_name, 'INSERT')
+      or has_table_privilege('authenticated', table_name, 'UPDATE')
+      or has_table_privilege('authenticated', table_name, 'DELETE')
+      or has_table_privilege('authenticated', table_name, 'TRUNCATE') then
+      raise exception 'Direct client write privilege remains on audited media table: %', table_name;
+    end if;
+  end loop;
 end $$;
 
 select 'production schema verification passed' as status;

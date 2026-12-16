@@ -1,7 +1,7 @@
 export const MEDIA_ORPHAN_GRACE_MS = 24 * 60 * 60 * 1000;
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
-const MANAGED_MEDIA_OBJECT_KEY = new RegExp(`^media/${UUID}/${UUID}/${UUID}\\.(?:jpg|jpeg|png|webp|gif|avif)$`, 'i');
+const MANAGED_MEDIA_OBJECT_KEY = new RegExp(`^media/${UUID}/${UUID}/${UUID}\\.(?:jpg|jpeg|png|webp|gif|avif|mp4|webm)$`, 'i');
 
 export type MediaObjectClassification =
   | 'unmanaged'
