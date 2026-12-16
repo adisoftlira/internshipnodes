@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import test from 'node:test';
 
@@ -22,6 +23,13 @@ test('the global Tawk.to widget embed is included exactly once', () => {
   assert.equal((indexHtml.match(/https:\/\/embed\.tawk\.to\/6b22978e0181e9440f6cd94f\/1k9vi01ul/g) ?? []).length, 1);
   assert.match(indexHtml, /<!--Start of Tawk\.to Script-->/);
   assert.match(indexHtml, /<!--End of Tawk\.to Script-->/);
+});
+
+test('the CSP permits only the exact Tawk inline bootstrap', () => {
+  const inlineScript = indexHtml.match(/<script type="text\/javascript">([\s\S]*?)<\/script>/)?.[1];
+  assert.ok(inlineScript);
+  const hash = `sha256-${createHash('sha256').update(inlineScript).digest('base64')}`;
+  assert.match(header('Content-Security-Policy') ?? '', new RegExp(`'${hash}'`));
 });
 
 test('Firebase Hosting enforces the reviewed production security headers', () => {
