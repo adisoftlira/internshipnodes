@@ -445,6 +445,7 @@ export function AdminPage() {
     const activePlacements = data.metrics.placements?.byStatus?.active ?? 0;
     const pendingRegistrations = data.users.filter((item) => item.status === 'pending' && ['hostSupervisor', 'universityCoordinator'].includes(asString(item.role))).sort((a, b) => dateTimestamp(b.createdAt) - dateTimestamp(a.createdAt));
     return <>
+      <p className="form-hint">Overview totals and status breakdowns come from the administrator database aggregate. Operational lists are intentionally bounded recent summaries; use Reports &amp; search for complete cursor-paginated collections.</p>
       <div className="admin-metrics">
         <MetricCard label="Students" value={studentMetric?.students ?? studentMetric?.byRole?.student ?? 0} note="All profiles whose current role is student" />
         <MetricCard label="Students placed / seeking" value={`${studentMetric?.placedStudents ?? 0} / ${studentMetric?.seekingStudents ?? 0}`} note="Distinct learners with active/completed placement records vs remaining student profiles" />

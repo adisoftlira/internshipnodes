@@ -2361,15 +2361,42 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
     }
     case 'listMediaAssets': {
       mustAdmin();
-      const search = text(payload.search, 'Search', 120, false).toLocaleLowerCase();
+      const search = text(payload.search, 'Search', 120, false).toLocaleLowerCase().replace(/[%_,()]/g, ' ').trim();
       const category = payload.category ? enumValue(payload.category, 'Category', ['hero', 'banner', 'logo', 'cover', 'gallery', 'thumbnail', 'profile', 'evidence', 'content', 'other']) : null;
-      let query = service().from('media_assets').select('id,original_name,content_type,size_bytes,width_px,height_px,duration_seconds,category,folder,caption,alt_text,status,storage_state,created_at').or('deleted_at.is.null,storage_state.eq.delete_pending').neq('storage_state', 'deleted').order('created_at', { ascending: false }).limit(200);
-      if (category) query = query.eq('category', category);
-      if (payload.status) query = query.eq('status', enumValue(payload.status, 'Status', ['draft', 'published', 'archived']));
-      const { data, error } = await query;
-      if (error) throw error;
-      const rows = (data ?? []).map((row) => camel(row) as Dict).filter((row) => !search || `${row.originalName} ${row.altText} ${row.caption ?? ''} ${row.folder} ${row.category}`.toLocaleLowerCase().includes(search));
-      return { assets: rows };
+      const pageSize = Math.min(integer(payload.pageSize ?? 24, 'Page size', 1, 100), 100);
+      const cursor = payload.cursor ? text(payload.cursor, 'Pagination cursor', 500) : '';
+      let cursorCreatedAt = '';
+      let cursorId = '';
+      if (cursor) {
+        const separator = cursor.lastIndexOf('|');
+        if (separator <= 0) fail(400, 'INVALID_INPUT', 'Pagination cursor is invalid.');
+        cursorCreatedAt = parseDate(cursor.slice(0, separator), 'Pagination cursor', false)!;
+        cursorId = uuid(cursor.slice(separator + 1), 'Pagination cursor');
+      }
+      const applyMediaVisibility = (query: any) => query.or('deleted_at.is.null,storage_state.eq.delete_pending').neq('storage_state', 'deleted');
+      const applyMediaFilters = (query: any) => {
+        query = applyMediaVisibility(query);
+        if (category) query = query.eq('category', category);
+        if (payload.status) query = query.eq('status', enumValue(payload.status, 'Status', ['draft', 'published', 'archived']));
+        if (search) query = query.or(`original_name.ilike.%${search}%,alt_text.ilike.%${search}%,caption.ilike.%${search}%,folder.ilike.%${search}%,category.ilike.%${search}%`);
+        return query;
+      };
+      const db = service();
+      const [{ count: total, error: totalError }, { count: filteredTotal, error: countError }, pageResult] = await Promise.all([
+        applyMediaVisibility(db.from('media_assets').select('id', { count: 'exact', head: true })),
+        applyMediaFilters(db.from('media_assets').select('id', { count: 'exact', head: true })),
+        (async () => {
+          let query = applyMediaFilters(db.from('media_assets').select('id,original_name,content_type,size_bytes,width_px,height_px,duration_seconds,category,folder,caption,alt_text,status,storage_state,created_at'));
+          if (cursorCreatedAt) query = query.or(`created_at.lt.${cursorCreatedAt},and(created_at.eq.${cursorCreatedAt},id.lt.${cursorId})`);
+          return query.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(pageSize);
+        })(),
+      ]);
+      if (totalError) throw totalError;
+      if (countError) throw countError;
+      if (pageResult.error) throw pageResult.error;
+      const rows = (pageResult.data ?? []) as Dict[];
+      const last = rows.at(-1);
+      return { assets: rows.map(camel), nextCursor: last ? `${last.created_at}|${last.id}` : null, pageSize, total: total ?? 0, filteredTotal: filteredTotal ?? 0, scanned: rows.length, ordering: 'created_at.desc,id.desc' };
     }
     case 'listIncompleteMediaUploads': {
       mustAdmin();
@@ -3361,6 +3388,7 @@ async function adminAuditQuery(payload: Dict, ctx: Context): Promise<unknown> {
   const q = payload.q ? text(payload.q, 'Search', 120).replace(/[%_,()]/g, ' ').trim() : '';
   const from = payload.from ? parseDate(payload.from, 'From date', false)! : '';
   const to = payload.to ? parseDate(payload.to, 'To date', false)! : '';
+  const exportHighWaterMark = payload.exportHighWaterMark ? parseDate(payload.exportHighWaterMark, 'Export high-water mark', false)! : '';
   if (from && to && Date.parse(from) > Date.parse(to)) fail(400, 'INVALID_INPUT', 'The start date must not be after the end date.');
   const apply = (query: any) => {
     if (actorId) query = query.eq('actor_id', actorId);
@@ -3370,6 +3398,7 @@ async function adminAuditQuery(payload: Dict, ctx: Context): Promise<unknown> {
     if (entityType) query = query.eq('target_type', entityType);
     if (from) query = query.gte('created_at', from);
     if (to) query = query.lte('created_at', to);
+    if (exportHighWaterMark) query = query.lte('created_at', exportHighWaterMark);
     if (q) query = query.or(`action.ilike.%${q}%,target_type.ilike.%${q}%`);
     return query;
   };
@@ -3380,24 +3409,13 @@ async function adminAuditQuery(payload: Dict, ctx: Context): Promise<unknown> {
   ]);
   if (totalError) throw totalError;
   if (countError) throw countError;
-  const exporting = payload.export === true;
-  const pageSize = exporting ? 5000 : Math.min(integer(payload.pageSize ?? 25, 'Page size', 1, 100), 100);
-  const offset = exporting ? 0 : offsetFrom(payload.cursor);
+  const pageSize = Math.min(integer(payload.pageSize ?? 25, 'Page size', 1, 100), 100);
+  const offset = offsetFrom(payload.cursor);
   const columns = 'id,actor_id,action,target_type,target_id,institution_id,created_at';
   let sourceRows: Dict[] = [];
-  if (exporting) {
-    const maxRows = 5000;
-    for (let start = 0; start < Math.min(filteredTotal ?? 0, maxRows); start += 500) {
-      const result = await apply(db.from('audit_logs').select(columns).order('created_at', { ascending: false }).order('id', { ascending: false }).range(start, Math.min(start + 499, maxRows - 1)));
-      if (result.error) throw result.error;
-      sourceRows.push(...((result.data ?? []) as Dict[]));
-      if ((result.data ?? []).length < 500) break;
-    }
-  } else {
-    const result = await apply(db.from('audit_logs').select(columns).order('created_at', { ascending: false }).order('id', { ascending: false }).range(offset, offset + pageSize - 1));
-    if (result.error) throw result.error;
-    sourceRows = (result.data ?? []) as Dict[];
-  }
+  const result = await apply(db.from('audit_logs').select(columns).order('created_at', { ascending: false }).order('id', { ascending: false }).range(offset, offset + pageSize - 1));
+  if (result.error) throw result.error;
+  sourceRows = (result.data ?? []) as Dict[];
   const actorIds = [...new Set(sourceRows.map((row) => String(row.actor_id ?? '')).filter(Boolean))];
   const actorResult = actorIds.length ? await db.from('profiles').select('id,display_name,email').in('id', actorIds) : { data: [], error: null };
   if (actorResult.error) throw actorResult.error;
@@ -3406,7 +3424,7 @@ async function adminAuditQuery(payload: Dict, ctx: Context): Promise<unknown> {
     const actorRow = actorMap.get(String(row.actor_id ?? ''));
     return { id: row.id, actorId: row.actor_id, actorName: actorRow?.display_name ?? actorRow?.email ?? (row.actor_id ? 'Former account' : 'System'), action: row.action, entityType: row.target_type, entityId: row.target_id, institutionId: row.institution_id, createdAt: row.created_at };
   });
-  return { records, nextCursor: !exporting && sourceRows.length === pageSize ? String(offset + pageSize) : null, pageSize, total: total ?? 0, filteredTotal: filteredTotal ?? 0, scanned: records.length, exportLimit: 5000, truncated: exporting && (filteredTotal ?? 0) > records.length, supportsSeverity: false };
+  return { records, nextCursor: sourceRows.length === pageSize ? String(offset + pageSize) : null, pageSize, total: total ?? 0, filteredTotal: filteredTotal ?? 0, scanned: records.length, exportPageLimit: 100, exportHighWaterMark: exportHighWaterMark || null, truncated: false, supportsSeverity: false };
 }
 
 async function adminLogbookOversight(payload: Dict, ctx: Context): Promise<unknown> {
@@ -3436,7 +3454,8 @@ async function adminLogbookOversight(payload: Dict, ctx: Context): Promise<unkno
   if (from) placementQuery = placementQuery.gte('start_date', from.slice(0, 10));
   if (to) placementQuery = placementQuery.lte('start_date', to.slice(0, 10));
   if (/^[0-9a-f-]{36}$/i.test(q)) placementQuery = placementQuery.eq('id', q);
-  const allPlacementResult = await placementQuery.order(sortBy, { ascending, nullsFirst: false }).order('id', { ascending }).limit(10001);
+  const scanStart = offset;
+  const allPlacementResult = await placementQuery.order(sortBy, { ascending, nullsFirst: false }).order('id', { ascending }).range(scanStart, scanStart + 10000);
   if (allPlacementResult.error) throw allPlacementResult.error;
   const rawPlacements = (allPlacementResult.data ?? []) as Dict[];
   const allPlacements = rawPlacements.slice(0, 10000);
@@ -3486,13 +3505,14 @@ async function adminLogbookOversight(payload: Dict, ctx: Context): Promise<unkno
     const summary = summarize(placement); const matchesAttention = attention === 'all' || (attention === 'pending' && summary.pending) || (attention === 'overdue' && summary.overdue) || (attention === 'missing' && summary.missing);
     return matchesSearch && matchesAttention;
   });
-  const page = filtered.slice(offset, offset + pageSize);
+  const page = filtered.slice(0, pageSize);
   const records = page.map((placement) => {
     const summary = summarize(placement); const student = studentById.get(String(placement.student_id)); const supervisor = supervisorById.get(String(placement.supervisor_id));
     const details = { dailyRecords: summary.dailyFor.slice(0, 20), attendance: summary.attendanceFor.slice(0, 20), weeklyReports: summary.weeklyFor.slice(0, 20) };
     return { id: placement.id, placementId: placement.id, student: student ? camel(student) : null, supervisor: supervisor ? camel(supervisor) : null, institution: institutionById.get(String(placement.institution_id)) ? camel(institutionById.get(String(placement.institution_id))!) : null, organization: organizationById.get(String(placement.organization_id)) ? camel(organizationById.get(String(placement.organization_id))!) : null, internship: listingById.get(String(placement.internship_id)) ? camel(listingById.get(String(placement.internship_id))!) : null, placement: camel(placement), summary: { dailyRecords: summary.dailyFor.length, pendingDailyRecords: summary.dailyFor.filter((row) => row.status === 'pending').length, returnedDailyRecords: summary.dailyFor.filter((row) => row.status === 'returned').length, approvedDailyRecords: summary.dailyFor.filter((row) => row.status === 'approved').length, attendanceDays: summary.attendanceFor.length, attendanceHours: Math.round(summary.attendanceFor.reduce((sum, row) => sum + Number(row.hours_worked ?? 0), 0) * 100) / 100, unverifiedAttendance: summary.attendanceFor.filter((row) => !row.verified_at).length, weeklyReports: summary.weeklyFor.length, pendingWeeklyReports: summary.weeklyFor.filter((row) => row.status === 'pending').length, returnedWeeklyReports: summary.weeklyFor.filter((row) => row.status === 'returned').length, approvedWeeklyReports: summary.weeklyFor.filter((row) => row.status === 'approved').length, attentionFlags: summary.attentionFlags }, details };
   });
-  return { records, nextCursor: offset + page.length < filtered.length ? String(offset + page.length) : null, pageSize, total: allPlacementResult.count ?? allPlacements.length, filteredTotal: filtered.length, scanned: allPlacements.length, scanCapReached: capReached, filters: { status, attention, institutionId: institutionId || null, organizationId: organizationId || null, studentId: studentId || null, from: from || null, to: to || null, q: q || null }, generatedAt: new Date().toISOString() };
+  const nextScanOffset = capReached ? scanStart + 10000 : null;
+  return { records, nextCursor: nextScanOffset !== null ? String(nextScanOffset) : null, pageSize, total: allPlacementResult.count ?? allPlacements.length, filteredTotal: filtered.length, filteredTotalComplete: !capReached, scanned: allPlacements.length, scanCapReached: capReached, scanStart, scanEndExclusive: scanStart + allPlacements.length, filters: { status, attention, institutionId: institutionId || null, organizationId: organizationId || null, studentId: studentId || null, from: from || null, to: to || null, q: q || null }, generatedAt: new Date().toISOString() };
 }
 
 async function readLimitedBody(request: Request): Promise<string> {
