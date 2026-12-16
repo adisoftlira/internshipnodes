@@ -14,7 +14,7 @@
         "headers": [
           {
             "key": "Content-Security-Policy",
-          "value": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://embed.tawk.to; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://*.r2.cloudflarestorage.com https://*.tawk.to; connect-src 'self' https://stgxmbocnxpchndpdutr.supabase.co https://*.r2.cloudflarestorage.com https://*.tawk.to; frame-src https://*.tawk.to; media-src 'self'; worker-src 'self' blob:; manifest-src 'self'; upgrade-insecure-requests"
+          "value": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://embed.tawk.to; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://*.r2.cloudflarestorage.com https://*.tawk.to; connect-src 'self' https://stgxmbocnxpchndpdutr.supabase.co https://*.r2.cloudflarestorage.com https://*.tawk.to https://va.tawk.to; frame-src https://*.tawk.to; media-src 'self'; worker-src 'self' blob:; manifest-src 'self'; upgrade-insecure-requests"
           },
           {
             "key": "X-Frame-Options",
