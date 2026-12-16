@@ -18,12 +18,20 @@ test('the browser tab uses the existing site monogram as its icon', () => {
   assert.deepEqual([...siteLogo.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 });
 
+test('the global Tawk.to widget embed is included exactly once', () => {
+  assert.equal((indexHtml.match(/https:\/\/embed\.tawk\.to\/6b22978e0181e9440f6cd94f\/1k9vi01ul/g) ?? []).length, 1);
+  assert.match(indexHtml, /<!--Start of Tawk\.to Script-->/);
+  assert.match(indexHtml, /<!--End of Tawk\.to Script-->/);
+});
+
 test('Firebase Hosting enforces the reviewed production security headers', () => {
   const csp = header('Content-Security-Policy') ?? '';
   assert.equal(csp.includes("default-src 'self'"), true);
   assert.equal(csp.includes('https://fonts.googleapis.com'), true);
   assert.equal(csp.includes('https://fonts.gstatic.com'), true);
   assert.equal(csp.includes('https://stgxmbocnxpchndpdutr.supabase.co'), true);
+  assert.equal(csp.includes('https://embed.tawk.to'), true);
+  assert.equal(csp.includes('https://*.tawk.to'), true);
   assert.match(csp, /connect-src[^;]*https:\/\/\*\.r2\.cloudflarestorage\.com/);
   assert.match(csp, /img-src[^;]*https:\/\/\*\.r2\.cloudflarestorage\.com/);
   assert.doesNotMatch(csp, /'unsafe-inline'|'unsafe-eval'/);
