@@ -31,9 +31,7 @@ jobs:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
           VITE_SUPABASE_APP_API_URL: ${{ vars.VITE_SUPABASE_APP_API_URL }}
-      - uses: FirebaseExtended/action-hosting-deploy@v0
-        with:
-          repoToken: ${{ secrets.GITHUB_TOKEN }}
-          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ADITERMSHIP }}
-          projectId: aditermship
-          target: web
+      # Preview channels are intentionally not created here. Firebase has a
+      # finite preview-channel quota, and stale channels caused every PR check
+      # to fail after the build had already passed. Production deployment is
+      # performed only by the protected main-branch workflow after migrations.

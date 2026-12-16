@@ -30,7 +30,18 @@ test('admin workflow supports add, edit, save, and remove with actionable valida
   assert.match(admin, /validateSocialLinks/);
   assert.match(admin, /url: ''/);
   assert.match(admin, /Destination URL/);
+  assert.match(admin, /Site settings publication status/);
+  assert.match(admin, /Published \(public\)/);
   assert.doesNotMatch(admin, /<label>Label<input/);
+});
+
+test('administrator publication choice reaches the save RPC and public retrieval reads published data', () => {
+  assert.match(admin, /updateWhatsAppSetting\('status', event\.target\.value\)/);
+  assert.match(api, /case 'saveSiteSettings'/);
+  assert.match(api, /p_status: status/);
+  assert.match(api, /case 'getPublicSiteSettings'/);
+  assert.match(api, /\.eq\('status', 'published'\)/);
+  assert.match(api, /settings: data\?\.data \?\? null/);
 });
 
 test('public social display is icon-only, filtered, accessible, and opens safely', () => {
