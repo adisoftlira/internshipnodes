@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import test from 'node:test';
 
@@ -8,7 +7,8 @@ const firebase = JSON.parse(await readFile(new URL('firebase.json', root), 'utf8
 const securityTxt = await readFile(new URL('public/.well-known/security.txt', root), 'utf8');
 const api = await readFile(new URL('supabase/functions/app-api/index.ts', root), 'utf8');
 const frontend = await Promise.all((await readdir(new URL('../src/pages/', import.meta.url))).filter((file) => file.endsWith('.tsx')).map((file) => readFile(new URL(`../src/pages/${file}`, import.meta.url), 'utf8')));
-const indexHtml = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+const indexHtml = await readFile(new URL('index.html', root), 'utf8');
+const tawkBootstrap = await readFile(new URL('public/tawk-widget.js', root), 'utf8');
 const siteLogo = await readFile(new URL('../public/PolishedInternshipNodeMonogramLogo.png', import.meta.url));
 
 const headers = firebase.hosting.headers.flatMap((entry) => entry.headers);
@@ -20,16 +20,10 @@ test('the browser tab uses the existing site monogram as its icon', () => {
 });
 
 test('the global Tawk.to widget embed is included exactly once', () => {
-  assert.equal((indexHtml.match(/https:\/\/embed\.tawk\.to\/6b22978e0181e9440f6cd94f\/1k9vi01ul/g) ?? []).length, 1);
+  assert.equal(tawkBootstrap.split('https://embed.tawk.to/6b22978e0181e9440f6cd94f/1k9vi01ul').length - 1, 1);
+  assert.match(indexHtml, /<script type="text\/javascript" src="\/tawk-widget\.js"><\/script>/);
   assert.match(indexHtml, /<!--Start of Tawk\.to Script-->/);
   assert.match(indexHtml, /<!--End of Tawk\.to Script-->/);
-});
-
-test('the CSP permits only the exact Tawk inline bootstrap', () => {
-  const inlineScript = indexHtml.match(/<script type="text\/javascript">([\s\S]*?)<\/script>/)?.[1];
-  assert.ok(inlineScript);
-  const hash = `sha256-${createHash('sha256').update(inlineScript).digest('base64')}`;
-  assert.match(header('Content-Security-Policy') ?? '', new RegExp(`'${hash}'`));
 });
 
 test('Firebase Hosting enforces the reviewed production security headers', () => {
