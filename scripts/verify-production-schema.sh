@@ -21,7 +21,8 @@ insert into expected_migrations(version) values
   ('20261214170000'),
   ('20261214200000'),
   ('20261215090000'),
-  ('20261215120000');
+  ('20261215120000'),
+  ('20261216180000');
 
 do $$
 declare missing text;
@@ -44,7 +45,8 @@ insert into expected_tables(name) values
   ('assessment_criteria'), ('placement_assessments'), ('placement_assessment_scores'),
   ('notification_preferences'), ('notification_deliveries'), ('integration_endpoints'),
   ('integration_deliveries'), ('data_exchange_jobs'), ('api_rate_limit_events'),
-  ('support_internal_notes'), ('media_assets'), ('website_image_assignments'), ('media_upload_intents');
+  ('support_internal_notes'), ('media_assets'), ('website_image_assignments'), ('media_upload_intents'),
+  ('student_skills'), ('skill_endorsements');
 
 do $$
 declare missing text;
@@ -70,6 +72,26 @@ begin
   );
   if missing is not null then
     raise exception 'RLS is not enabled on required public tables: %', missing;
+  end if;
+end $$;
+
+create temporary table expected_skill_columns(column_name text primary key, data_type text not null);
+insert into expected_skill_columns values
+  ('category', 'text'), ('description', 'text'), ('evidence_url', 'text'), ('status', 'text'),
+  ('submitted_placement_id', 'uuid'), ('submitted_at', 'timestamp with time zone'),
+  ('review_feedback', 'text'), ('reviewed_by', 'uuid'), ('reviewed_at', 'timestamp with time zone');
+do $$
+declare missing text;
+begin
+  select string_agg(e.column_name, ', ' order by e.column_name) into missing
+  from expected_skill_columns e
+  where not exists (
+    select 1 from information_schema.columns c
+    where c.table_schema = 'public' and c.table_name = 'student_skills'
+      and c.column_name = e.column_name and c.data_type = e.data_type
+  );
+  if missing is not null then
+    raise exception 'Required student skill columns are missing or have incorrect types: %', missing;
   end if;
 end $$;
 
@@ -201,7 +223,7 @@ insert into expected_functions(name) values
   ('admin_update_support_ticket'), ('admin_add_support_internal_note'),
   ('admin_set_integration_endpoint_status'), ('finalize_media_asset_upload'),
   ('mark_media_asset_delete_pending'), ('purge_media_asset_after_storage_cleanup'),
-  ('enforce_active_media_assignment');
+  ('enforce_active_media_assignment'), ('guard_student_skill_mutation'), ('host_review_student_skill');
 do $$
 declare missing text;
 begin
@@ -226,13 +248,14 @@ declare
     'public.admin_dashboard_metrics(uuid)',
     'public.finalize_media_asset_upload(uuid,text,text,text,text,text,integer,integer)',
     'public.mark_media_asset_delete_pending(uuid)',
-    'public.purge_media_asset_after_storage_cleanup(uuid)'
+    'public.purge_media_asset_after_storage_cleanup(uuid)',
+    'public.host_review_student_skill(uuid,uuid,uuid,text,text)'
   ];
 begin
   foreach signature in array signatures loop
     function_oid := to_regprocedure(signature)::oid;
     if function_oid is null then
-      raise exception 'Required administrative RPC is missing: %', signature;
+      raise exception 'Required protected RPC is missing: %', signature;
     end if;
     if has_function_privilege('anon', function_oid, 'EXECUTE')
       or has_function_privilege('authenticated', function_oid, 'EXECUTE') then
@@ -331,7 +354,19 @@ insert into expected_objects values
   ('policy','website_image_assignments_admin_select'),
   ('policy','website_image_assignments_admin_insert'),
   ('policy','website_image_assignments_admin_update'),
-  ('policy','website_image_assignments_admin_delete');
+  ('policy','website_image_assignments_admin_delete'),
+  ('trigger','student_skills_field_guard'),
+  ('index','student_skills_submission_idx'),
+  ('constraint','student_skills_category_length_check'),
+  ('constraint','student_skills_description_length_check'),
+  ('constraint','student_skills_status_check'),
+  ('constraint','student_skills_evidence_url_check'),
+  ('policy','skills_student_insert'),
+  ('policy','skills_student_update'),
+  ('policy','skills_student_select'),
+  ('policy','skills_student_delete'),
+  ('policy','endorsements_supervisor_insert'),
+  ('policy','endorsements_related_select');
 
 do $$
 declare missing text;
@@ -346,8 +381,9 @@ begin
     where e.object_type = 'index' and i.schemaname = 'public' and i.indexname = e.object_name
     union all
     select 1 from pg_constraint c
-    where e.object_type = 'constraint' and c.conrelid = 'public.media_assets'::regclass
-      and c.conname = e.object_name and c.convalidated
+    where e.object_type = 'constraint' and c.conname = e.object_name and c.convalidated
+      and ((e.object_name like 'media_assets_%' and c.conrelid = 'public.media_assets'::regclass)
+        or (e.object_name like 'student_skills_%' and c.conrelid = 'public.student_skills'::regclass))
     union all
     select 1 from pg_policies p
     where e.object_type = 'policy' and p.schemaname = 'public' and p.policyname = e.object_name
