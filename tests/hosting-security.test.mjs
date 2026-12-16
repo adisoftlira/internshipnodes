@@ -34,6 +34,7 @@ test('Firebase Hosting enforces the reviewed production security headers', () =>
   assert.equal(csp.includes('https://stgxmbocnxpchndpdutr.supabase.co'), true);
   assert.equal(csp.includes('https://embed.tawk.to'), true);
   assert.equal(csp.includes('https://*.tawk.to'), true);
+  assert.match(csp, /connect-src[^;]*https:\/\/va\.tawk\.to/);
   assert.match(csp, /connect-src[^;]*https:\/\/\*\.r2\.cloudflarestorage\.com/);
   assert.match(csp, /img-src[^;]*https:\/\/\*\.r2\.cloudflarestorage\.com/);
   assert.doesNotMatch(csp, /'unsafe-inline'|'unsafe-eval'/);
