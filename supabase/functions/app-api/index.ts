@@ -547,7 +547,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
   const mustAdmin = () => { if (!actor) return fail(401, 'UNAUTHENTICATED', 'Sign in to continue.'); admin(actor); };
   const mustInstitutionManager = () => {
     if (!actor) return fail(401, 'UNAUTHENTICATED', 'Sign in to continue.');
-    if (actor.profile.role === 'platformAdmin') return;
+    if (actor.profile.role === 'platformAdmin') { admin(actor); return; }
     activeRole(actor, 'institutionAdmin', 'universityCoordinator');
     if (!actor.profile.institution_id) fail(403, 'AFFILIATION_REQUIRED', 'An active institution affiliation is required.');
   };
