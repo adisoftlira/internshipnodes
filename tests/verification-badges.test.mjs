@@ -54,6 +54,11 @@ test('the controlled production migration workflow includes the badge projection
   has(workflow, /cp supabase\/migrations\/20261216170000_verified_account_badges\.sql \/tmp\/release-migrations\//);
 });
 
+test('the controlled production migration workflow includes the student consent migration', () => {
+  has(workflow, /test -f supabase\/migrations\/20261216090000_student_profile_directory_consent\.sql/);
+  has(workflow, /cp supabase\/migrations\/20261216090000_student_profile_directory_consent\.sql \/tmp\/release-migrations\//);
+});
+
 test('the host profile migration has no trailing comma before the media table close', () => {
   assert.doesNotMatch(hostMigration, /created_at timestamptz not null default now\(\),\n\);/);
 });
