@@ -5,6 +5,7 @@ import test from 'node:test';
 
 const root = new URL('../', import.meta.url);
 const migration = await readFile(new URL('../supabase/migrations/20261217100000_sec_002_least_privilege_grants.sql', import.meta.url), 'utf8');
+const authRepairMigration = await readFile(new URL('../supabase/migrations/20261217120000_sec004_restore_authenticated_profile_read.sql', import.meta.url), 'utf8');
 const fixture = JSON.parse(await readFile(new URL('./fixtures/sec-002-permission-fixture.json', import.meta.url), 'utf8'));
 
 function normalize(sql) {
@@ -40,6 +41,14 @@ test('SEC-002 never restores blanket authenticated DML or anonymous sensitive wr
   assert.match(normalized, /revoke insert, update, delete on public\.audit_logs/);
   assert.match(normalized, /revoke insert, update, delete on public\.audit_logs[\s\S]*public\.media_assets/);
   assert.match(normalized, /revoke insert, update, delete on public\.applications from authenticated/);
+});
+
+test('SEC-004 restores authenticated profile reads required by whoAmI without restoring anonymous base-table reads', () => {
+  const normalizedRepair = normalize(authRepairMigration);
+  assert.match(normalizedRepair, /^begin;/);
+  assert.match(normalizedRepair, /grant select on public\.profiles to authenticated/);
+  assert.doesNotMatch(normalizedRepair, /to anon/);
+  assert.match(normalizedRepair, /commit;\s*$/);
 });
 
 test('permission fixture covers allowed, denied, cross-role, and direct Data API cases', () => {
