@@ -98,6 +98,7 @@ jobs:
           test -f supabase/migrations/20261216180000_skills_workflows.sql
           test -f supabase/migrations/20261216190000_phase1_db_media_security_hardening.sql
           test -f supabase/migrations/20261217090000_sec001_organization_update_hardening.sql
+          test -f supabase/migrations/20261217100000_sec_002_least_privilege_grants.sql
 
           # The target already records these three earlier migrations. Keep local
           # placeholders so db push can reconcile history without replaying them.
@@ -129,6 +130,7 @@ jobs:
           cp supabase/migrations/20261216180000_skills_workflows.sql /tmp/release-migrations/
           cp supabase/migrations/20261216190000_phase1_db_media_security_hardening.sql /tmp/release-migrations/
           cp supabase/migrations/20261217090000_sec001_organization_update_hardening.sql /tmp/release-migrations/
+          cp supabase/migrations/20261217100000_sec_002_least_privilege_grants.sql /tmp/release-migrations/
 
           mv supabase/migrations /tmp/repository-migrations
           mv /tmp/release-migrations supabase/migrations

@@ -10,7 +10,7 @@
     "preview": "vite preview --host 0.0.0.0",
     "lint": "biome lint --only=correctness/noUnusedVariables --only=correctness/noUnreachable --only=correctness/noUnusedImports --only=suspicious/noDebugger --only=complexity/noUselessSwitchCase src tests/e2e/navigation.spec.mjs tests/e2e/skills-workflow.spec.mjs tests/skills-workflow.test.mjs playwright.config.mjs",
     "typecheck": "tsc --noEmit",
-    "test:database-schema": "node --test tests/database-schema.test.mjs tests/phase2-6-reconciliation.test.mjs tests/phase2-7-preparation.test.mjs",
+    "test:database-schema": "node --test tests/database-schema.test.mjs tests/phase2-6-reconciliation.test.mjs tests/phase2-7-preparation.test.mjs tests/security-grants.test.mjs",
     "test:phase1-admin-integrity": "node --test tests/phase1-admin-data-integrity.test.mjs",
     "test:phase1-db-media-security": "node --test tests/phase1-db-media-security.test.mjs",
     "test:sec001-organization-update": "node --test tests/sec001-organization-update-hardening.test.mjs",
