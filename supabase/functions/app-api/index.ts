@@ -3190,6 +3190,13 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const { data, error } = await service().from('profile_files').select('object_key,content_type,original_name,size_bytes').eq('profile_id', uid).eq('kind', kind).eq('active', true).maybeSingle();
       if (error) throw error;
       if (!data) return fail(404, 'NOT_FOUND', 'The requested private document is not available.');
+      try {
+        await headObject(r2Config(), String(data.object_key));
+      } catch (cause) {
+        if (isMissingR2ObjectError(cause)) return fail(404, 'FILE_UNAVAILABLE', 'The document record exists, but the stored file is unavailable. Ask the applicant to upload the document again.');
+        console.error(JSON.stringify({ event: 'profile_file_head_failed', profileId: uid, kind, requestId: ctx.requestId }));
+        return fail(503, 'FILE_STORAGE_UNAVAILABLE', 'The private document storage is temporarily unavailable. Try again shortly.');
+      }
       const url = await signedDownloadUrl(r2Config(), String(data.object_key), String(data.content_type));
       return { url, fileName: data.original_name, contentType: data.content_type, size: data.size_bytes, expiresIn: 300 };
     }

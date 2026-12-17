@@ -126,7 +126,7 @@ test('R2 file workflows keep credentials server-side and enforce signed, scoped 
 test('registration document review uses short-lived signed access and denies non-admin cross-user requests', () => {
   contains(adminPage, /Review document/, 'registration review must expose document review');
   contains(adminPage, /createProfileDownload[\s\S]*?kind: 'verificationDocument'/, 'the UI must request the existing verification-document API action');
-  contains(adminPage, /window\.open\('about:blank', '_blank'\)[\s\S]*?popup\.opener = null[\s\S]*?popup\.location\.replace\(result\.url\)/, 'private document URLs must open safely in a new tab');
+  contains(adminPage, /window\.open\('about:blank', '_blank'\)[\s\S]*?popup\.opener = null[\s\S]*?writeVerificationPreview\(popup, result\)/, 'private document previews must open safely in a new tab');
   contains(api, /case 'createProfileDownload':[\s\S]*?profileFileTarget\(ctx, uid, kind\)[\s\S]*?signedDownloadUrl\(r2Config\(\), String\(data\.object_key\), String\(data\.content_type\)\)/, 'downloads must pass the server-side profile-file authorization path');
   contains(api, /async function profileFileTarget\(ctx: Context, uid: string, kind: 'cv' \| 'verificationDocument'\): Promise<Dict> \{[\s\S]*?if \(actor\.profile\.role === 'platformAdmin'\) \{ admin\(actor\); return getProfile\(ctx\.service\(\), uid\); \}[\s\S]*?else fail\(403, 'FORBIDDEN'/, 'cross-user verification files must be restricted to active platform admins');
 });
