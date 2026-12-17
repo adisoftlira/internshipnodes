@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { deleteObject, headObject, isMissingR2ObjectError, listMediaR2Objects, objectKey, readObjectBytes, signedDownloadUrl, signedUploadUrl, validateFileMetadata, type FileKind, type R2Config } from './r2.ts';
 import { configuredMediaMaxBytes, configuredMediaVideoMaxBytes, inspectMedia, inspectMediaImage, MediaValidationError, validateMediaMetadata } from './media-validation.ts';
 import { classifyMediaObject, cleanupUploadIntent, deleteMediaAssetLifecycle, isManagedMediaObjectKey, MEDIA_ORPHAN_GRACE_MS, MediaLifecycleStepError } from './media-lifecycle.ts';
+import { sendBrevoEmail } from './brevo.ts';
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Dict = Record<string, unknown>;
@@ -384,7 +385,6 @@ async function notify(ctx: Context, recipientId: string, type: string, title: st
   const db = ctx.service();
   const { data: preference } = await db.from('notification_preferences').select('in_app_enabled,event_preferences').eq('profile_id', recipientId).maybeSingle();
   const eventPreferences = asDict(preference?.event_preferences);
-  if (preference?.in_app_enabled === false || eventPreferences[type] === false) return;
   let notification: Dict | null = null;
   if (dedupeKey) {
     const existing = await db.from('notifications').select('id').eq('recipient_id', recipientId).eq('dedupe_key', dedupeKey).maybeSingle();
@@ -396,9 +396,88 @@ async function notify(ctx: Context, recipientId: string, type: string, title: st
     if (inserted.error) throw inserted.error;
     notification = inserted.data as Dict;
   }
+  // Email is a mandatory transactional channel here. The optional in-app preference
+  // only controls the in-app row and must never suppress account email.
+  const emailDelivery = await db.from('notification_deliveries').upsert({ notification_id: notification.id, recipient_id: recipientId, channel: 'email', status: 'queued', attempt_count: 0, email_category_key: 'account_transactional' }, { onConflict: 'notification_id,channel', ignoreDuplicates: true });
+  if (emailDelivery.error) throw emailDelivery.error;
+  if (preference?.in_app_enabled === false || eventPreferences[type] === false) return;
   const delivery = await db.from('notification_deliveries').upsert({ notification_id: notification.id, recipient_id: recipientId, channel: 'in_app', status: 'delivered', attempt_count: 1, delivered_at: new Date().toISOString() }, { onConflict: 'notification_id,channel' });
   if (delivery.error) throw delivery.error;
 }
+function escapeEmailHtml(value: unknown): string {
+  return String(value ?? '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character] ?? character));
+}
+function safeRetryAt(attemptCount: number, retryAfterSeconds: number | null): string | null {
+  const seconds = retryAfterSeconds ?? Math.min(3600, 60 * (2 ** Math.max(0, attemptCount - 1)));
+  return new Date(Date.now() + seconds * 1000).toISOString();
+}
+async function updateEmailDelivery(db: SupabaseClient, id: string, patch: Dict): Promise<void> {
+  const { error } = await db.from('notification_deliveries').update(patch).eq('id', id).eq('channel', 'email');
+  if (error) throw error;
+}
+async function deliverEmailRow(ctx: Context, deliveryId: string): Promise<'sent' | 'failed' | 'suppressed' | 'skipped'> {
+  const db = ctx.service();
+  const claimedResult = await db.rpc('claim_notification_email_delivery', { p_delivery_id: deliveryId });
+  if (claimedResult.error) throw claimedResult.error;
+  const claimed = Array.isArray(claimedResult.data) ? claimedResult.data[0] as Dict | undefined : claimedResult.data as Dict | null;
+  if (!claimed) return 'skipped';
+  const notificationId = String(claimed.notification_id ?? '');
+  const recipientId = String(claimed.recipient_id ?? '');
+  const [{ data: notification, error: notificationError }, { data: profile, error: profileError }] = await Promise.all([
+    db.from('notifications').select('id,title,message,href').eq('id', notificationId).maybeSingle(),
+    db.from('profiles').select('id,email,display_name,status').eq('id', recipientId).maybeSingle(),
+  ]);
+  if (notificationError || profileError) throw notificationError ?? profileError;
+  const recipientEmail = String((profile as Dict | null)?.email ?? '').trim().toLowerCase();
+  if (!notification || !profile || String((profile as Dict).status ?? '') !== 'active' || !recipientEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipientEmail)) {
+    await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: 'invalid_recipient', last_error: 'Recipient validation failed.', next_attempt_at: null });
+    return 'failed';
+  }
+  const { data: suppression, error: suppressionError } = await db.from('email_suppressions').select('id').eq('email', recipientEmail).eq('active', true).limit(1).maybeSingle();
+  if (suppressionError) throw suppressionError;
+  if (suppression) {
+    await updateEmailDelivery(db, deliveryId, { status: 'suppressed', failure_code: 'active_suppression', last_error: 'Recipient is suppressed by provider or administrator.', next_attempt_at: null });
+    return 'suppressed';
+  }
+  const title = String(notification.title ?? '').trim();
+  const message = String(notification.message ?? '').trim();
+  const textContent = `${title}\n\n${message}`.trim();
+  const htmlContent = `<h1>${escapeEmailHtml(title)}</h1><p>${escapeEmailHtml(message).replace(/\n/g, '<br>')}</p>`;
+  try {
+    const result = await sendBrevoEmail({ to: [{ email: recipientEmail, name: String((profile as Dict).display_name ?? '').trim() || undefined }], subject: title, htmlContent, textContent, tags: ['internshipnodes', 'transactional'] });
+    if (result.accepted) {
+      await updateEmailDelivery(db, deliveryId, { status: 'sent', provider_message_id: result.providerMessageId, delivered_at: null, last_error: null, failure_code: null, next_attempt_at: null });
+      return 'sent';
+    }
+    const attemptCount = Number(claimed.attempt_count ?? 1);
+    const retryable = result.transient && attemptCount < 5;
+    await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: result.code, last_error: result.code, next_attempt_at: retryable ? safeRetryAt(attemptCount, result.retryAfterSeconds) : null });
+    return 'failed';
+  } catch (error) {
+    const attemptCount = Number(claimed.attempt_count ?? 1);
+    const retryable = attemptCount < 5;
+    console.warn(JSON.stringify({ event: 'brevo_send_failed', request_id: ctx.requestId, code: 'provider_network_error', retryable }));
+    await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: 'provider_network_error', last_error: 'Email provider request failed.', next_attempt_at: retryable ? safeRetryAt(attemptCount, null) : null });
+    return 'failed';
+  }
+}
+async function processEmailDeliveryBatch(ctx: Context, limit: number): Promise<Dict> {
+  const db = ctx.service();
+  const now = new Date().toISOString();
+  const [queued, retryable] = await Promise.all([
+    db.from('notification_deliveries').select('id').eq('channel', 'email').eq('status', 'queued').lte('queued_at', now).order('queued_at', { ascending: true }).limit(limit),
+    db.from('notification_deliveries').select('id').eq('channel', 'email').eq('status', 'failed').not('next_attempt_at', 'is', null).lte('next_attempt_at', now).order('next_attempt_at', { ascending: true }).limit(limit),
+  ]);
+  if (queued.error || retryable.error) throw queued.error ?? retryable.error;
+  const ids = [...new Set([...(queued.data ?? []), ...(retryable.data ?? [])].map((row) => String((row as Dict).id)))].slice(0, limit);
+  const counts = { selected: ids.length, sent: 0, failed: 0, suppressed: 0, skipped: 0 };
+  for (const id of ids) {
+    const result = await deliverEmailRow(ctx, id);
+    (counts as Record<string, number>)[result] += 1;
+  }
+  return counts;
+}
+
 async function getProfile(db: SupabaseClient, id: string): Promise<Dict> {
   const { data, error } = await db.from('profiles').select('*').eq('id', id).maybeSingle();
   if (error) throw error;
@@ -1354,6 +1433,17 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       if (error) throw error;
       await audit(ctx, 'email_preference_updated', 'profile', actor!.id, null, { category_key: categoryKey, subscribed: payload.subscribed });
       return { preference: camel(data) };
+    }
+    case 'queueEmailTest': {
+      mustAdmin();
+      const dedupeKey = `email-test:${actor!.id}:${new Date().toISOString().slice(0, 10)}`;
+      await notify(ctx, actor!.id, 'email_test', 'InternshipNodes email delivery test', 'This is a controlled transactional email delivery test requested by an administrator.', undefined, dedupeKey);
+      return { queued: true, recipient: 'authenticated administrator account', dedupeKey };
+    }
+    case 'processEmailDeliveries': {
+      mustAdmin();
+      const limit = integer(payload.limit ?? 10, 'Delivery batch size', 1, 20);
+      return await processEmailDeliveryBatch(ctx, limit);
     }
     case 'markNotificationRead': {
       active();
