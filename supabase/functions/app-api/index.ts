@@ -20,6 +20,7 @@ const DEFAULT_ORIGINS = new Set([
   'http://localhost:5173', 'http://127.0.0.1:5173',
 ]);
 const REGIONS = new Set(['Central', 'Eastern', 'Northern', 'Western']);
+const ACCOUNT_ROLES = new Set(['student', 'hostSupervisor', 'universityCoordinator', 'institutionAdmin', 'platformAdmin']);
 const PROFILE_FIELDS: Record<string, string> = {
   displayName: 'display_name', phone: 'phone', town: 'town', region: 'region', position: 'position', contactEmail: 'contact_email',
   course: 'course', studyYear: 'study_year', graduationYear: 'graduation_year', skillsAndInterests: 'skills_and_interests',
@@ -132,6 +133,31 @@ const email = (value: unknown, name = 'Email'): string => {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(result)) fail(400, 'INVALID_INPUT', `${name} is invalid.`);
   return result;
 };
+function emailRoleList(value: unknown, name: string, allowEmpty = true): string[] {
+  if (value === undefined && allowEmpty) return [];
+  if (!Array.isArray(value) || value.length > ACCOUNT_ROLES.size || (!allowEmpty && value.length === 0)) fail(400, 'INVALID_INPUT', `${name} must be a list of supported account roles.`);
+  const roles = [...new Set(value.map((role) => text(role, name, 32)))];
+  if (roles.some((role) => !ACCOUNT_ROLES.has(role))) fail(400, 'INVALID_INPUT', `${name} contains an unsupported account role.`);
+  return roles;
+}
+function emailMetadata(value: unknown, name: string): Dict {
+  const result = object(value ?? {}, name);
+  const inspect = (item: unknown): void => {
+    if (Array.isArray(item)) { for (const nested of item) inspect(nested); return; }
+    if (!item || typeof item !== 'object') return;
+    for (const [key, nested] of Object.entries(item as Dict)) {
+      if (/(?:secret|api.?key|token|password|credential|authorization)/i.test(key)) fail(400, 'INVALID_INPUT', `${name} must not contain credentials or secrets.`);
+      inspect(nested);
+    }
+  };
+  inspect(result);
+  if (JSON.stringify(result).length > 8000) fail(400, 'INVALID_INPUT', `${name} is too large.`);
+  return result;
+}
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
 const parseDate = (value: unknown, name: string, optional = true): string | null => {
   if (value === '' || value === null || value === undefined) {
     if (!optional) fail(400, 'INVALID_INPUT', `${name} is required.`);
@@ -820,9 +846,72 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
     }
     case 'subscribeWeeklyPlacementEmail': {
       const address = email(payload.email);
-      const { error } = await service().from('weekly_email_subscriptions').upsert({ email: address, status: 'active', confirmed_at: new Date().toISOString(), unsubscribed_at: null, source: 'website' }, { onConflict: 'email' });
-      if (error) throw error;
-      return { subscribed: true };
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const { data: suppression, error: suppressionError } = await service().from('email_suppressions').select('id').eq('email', address).eq('active', true).limit(1).maybeSingle();
+      if (suppressionError) throw suppressionError;
+      if (suppression) {
+        const suppressed = await service().from('weekly_email_subscriptions').update({ status: 'suppressed' }).eq('email', address).select('email').maybeSingle();
+        if (suppressed.error) throw suppressed.error;
+        if (suppressed.data) {
+          const event = await service().from('newsletter_subscription_events').insert({ email: address, event_type: 'suppressed', source: 'suppression_check' });
+          if (event.error) throw event.error;
+        }
+        return { confirmationRequired: true };
+      }
+      const { data: current, error: currentError } = await service().from('weekly_email_subscriptions').select('status,double_opt_in_status').eq('email', address).maybeSingle();
+      if (currentError) throw currentError;
+      if (!(current?.status === 'active' && current?.double_opt_in_status === 'confirmed')) {
+        const subscription = await service().from('weekly_email_subscriptions').upsert({
+          email: address, status: 'pending_confirmation', double_opt_in_status: 'pending_confirmation',
+          consent_at: nowIso, consent_version: 'weekly-placement-signup-v1', source: 'website',
+          confirmation_requested_at: nowIso, confirmation_expires_at: new Date(now.getTime() + 72 * 60 * 60 * 1000).toISOString(),
+          confirmation_token_hash: null, unsubscribe_token_hash: null, unsubscribed_at: null,
+        }, { onConflict: 'email' });
+        if (subscription.error) throw subscription.error;
+        const events = await service().from('newsletter_subscription_events').insert([
+          { email: address, event_type: 'consent_given', source: 'website', consent_version: 'weekly-placement-signup-v1' },
+          { email: address, event_type: 'confirmation_requested', source: 'website', consent_version: 'weekly-placement-signup-v1' },
+        ]);
+        if (events.error) throw events.error;
+      }
+      return { confirmationRequired: true };
+    }
+    case 'confirmWeeklyPlacementEmail': {
+      const address = email(payload.email);
+      const token = text(payload.token, 'Confirmation token', 256);
+      if (!/^[A-Za-z0-9_-]{32,256}$/.test(token)) fail(400, 'INVALID_CONFIRMATION', 'This confirmation link is invalid or expired.');
+      const tokenHash = await sha256Hex(token);
+      const now = new Date().toISOString();
+      const { data: suppression, error: suppressionError } = await service().from('email_suppressions').select('id').eq('email', address).eq('active', true).limit(1).maybeSingle();
+      if (suppressionError) throw suppressionError;
+      if (suppression) fail(400, 'INVALID_CONFIRMATION', 'This confirmation link is invalid or expired.');
+      const { data: pending, error: pendingError } = await service().from('weekly_email_subscriptions').select('email,consent_version').eq('email', address).eq('status', 'pending_confirmation').eq('double_opt_in_status', 'pending_confirmation').eq('confirmation_token_hash', tokenHash).gt('confirmation_expires_at', now).maybeSingle();
+      if (pendingError) throw pendingError;
+      if (!pending) fail(400, 'INVALID_CONFIRMATION', 'This confirmation link is invalid or expired.');
+      const confirmed = await service().from('weekly_email_subscriptions').update({ status: 'active', double_opt_in_status: 'confirmed', confirmed_at: now, confirmation_token_hash: null, confirmation_expires_at: null }).eq('email', address).eq('confirmation_token_hash', tokenHash).select('email').maybeSingle();
+      if (confirmed.error) throw confirmed.error;
+      if (!confirmed.data) fail(400, 'INVALID_CONFIRMATION', 'This confirmation link is invalid or expired.');
+      const event = await service().from('newsletter_subscription_events').insert({ email: address, event_type: 'confirmed', source: 'double_opt_in', consent_version: pending.consent_version ?? null });
+      if (event.error) throw event.error;
+      return { confirmed: true };
+    }
+    case 'unsubscribeWeeklyPlacementEmail': {
+      const address = email(payload.email);
+      const token = text(payload.token, 'Unsubscribe token', 256);
+      if (!/^[A-Za-z0-9_-]{32,256}$/.test(token)) return { unsubscribed: true };
+      const tokenHash = await sha256Hex(token);
+      const { data: current, error: currentError } = await service().from('weekly_email_subscriptions').select('double_opt_in_status,consent_version').eq('email', address).eq('unsubscribe_token_hash', tokenHash).maybeSingle();
+      if (currentError) throw currentError;
+      if (!current) return { unsubscribed: true };
+      const now = new Date().toISOString();
+      const nextOptInStatus = current.double_opt_in_status === 'pending_confirmation' ? 'expired' : current.double_opt_in_status;
+      const update = await service().from('weekly_email_subscriptions').update({ status: 'unsubscribed', double_opt_in_status: nextOptInStatus, unsubscribed_at: now, confirmation_token_hash: null, confirmation_expires_at: null, unsubscribe_token_hash: null }).eq('email', address).eq('unsubscribe_token_hash', tokenHash).select('email').maybeSingle();
+      if (update.error) throw update.error;
+      if (!update.data) return { unsubscribed: true };
+      const event = await service().from('newsletter_subscription_events').insert({ email: address, event_type: 'unsubscribed', source: 'public_unsubscribe', consent_version: current.consent_version ?? null });
+      if (event.error) throw event.error;
+      return { unsubscribed: true };
     }
     case 'submitEnquiry': {
       const kind = enumValue(payload.kind, 'Enquiry type', ['contact', 'partnership', 'support', 'other']);
@@ -1238,6 +1327,33 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       if (error) throw error;
       await audit(ctx, 'notification_preferences_updated', 'profile', actor!.id, null, { in_app_enabled: patch.in_app_enabled, email_enabled: patch.email_enabled, event_types: Object.keys(eventPreferences) });
       return { preferences: camel(data) };
+    }
+    case 'getMyEmailPreferences': {
+      active();
+      const [{ data: categories, error: categoriesError }, { data: preferences, error: preferencesError }] = await Promise.all([
+        db!.from('email_categories').select('category_key,display_name,description,category_type,eligible_roles,enabled').eq('enabled', true).eq('category_type', 'optional').order('category_key').limit(100),
+        db!.from('email_preferences').select('category_key,subscribed,consent_at,consent_source,consent_version,unsubscribed_at,updated_at').eq('profile_id', actor!.id).limit(100),
+      ]);
+      if (categoriesError) throw categoriesError;
+      if (preferencesError) throw preferencesError;
+      const byCategory = new Map(((preferences ?? []) as Dict[]).map((row) => [String(row.category_key), row]));
+      return { categories: ((categories ?? []) as Dict[]).map((row) => ({ ...asDict(camel(row)), preference: byCategory.has(String(row.category_key)) ? camel(byCategory.get(String(row.category_key))) : { subscribed: false } })) };
+    }
+    case 'updateMyEmailPreference': {
+      active();
+      const categoryKey = text(payload.categoryKey, 'Email category', 64);
+      if (!/^[a-z][a-z0-9_.-]{1,63}$/.test(categoryKey)) fail(400, 'INVALID_INPUT', 'Email category is invalid.');
+      if (typeof payload.subscribed !== 'boolean') fail(400, 'INVALID_INPUT', 'subscribed must be boolean.');
+      const { data, error } = await db!.rpc('set_my_email_preference', {
+        p_category_key: categoryKey,
+        p_subscribed: payload.subscribed,
+        p_consent_source: payload.subscribed ? 'account_settings' : null,
+        p_consent_version: payload.subscribed ? 'email-preferences-v1' : null,
+      });
+      if (error?.code === '42501') fail(403, 'FORBIDDEN', 'This email category is not available to your account.');
+      if (error) throw error;
+      await audit(ctx, 'email_preference_updated', 'profile', actor!.id, null, { category_key: categoryKey, subscribed: payload.subscribed });
+      return { preference: camel(data) };
     }
     case 'markNotificationRead': {
       active();
@@ -2370,6 +2486,118 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
     }
     case 'getInstitutionGovernance': {
       mustInstitutionManager(); const institutionId = institutionScope(); const limit = Math.min(integer(payload.limit ?? 100, 'Audit limit', 1, 200), 200); let query = service().from('audit_logs').select('*').order('created_at', { ascending: false }).limit(limit); query = query.eq('institution_id', institutionId); const { data, error } = await query; if (error) throw error; return { entries: (data ?? []).map(camel), scope: institutionId, generatedAt: new Date().toISOString() };
+    }
+    case 'getEmailSystemConfiguration': {
+      mustAdmin();
+      const [{ data: categories, error: categoriesError }, { data: templates, error: templatesError }, { data: campaigns, error: campaignsError }] = await Promise.all([
+        service().from('email_categories').select('category_key,display_name,description,category_type,eligible_roles,enabled,created_at,updated_at').order('category_key').limit(100),
+        service().from('email_templates').select('id,template_key,version,category_key,locale,display_name,subject,provider_key,provider_template_id,status,metadata,created_by,created_at,updated_at').order('template_key').order('version', { ascending: false }).limit(200),
+        service().from('email_campaigns').select('id,campaign_key,display_name,category_key,template_id,target_roles,include_newsletter_subscribers,status,scheduled_at,metadata,created_by,updated_by,created_at,updated_at').order('created_at', { ascending: false }).limit(200),
+      ]);
+      if (categoriesError) throw categoriesError;
+      if (templatesError) throw templatesError;
+      if (campaignsError) throw campaignsError;
+      return { categories: (categories ?? []).map(camel), templates: (templates ?? []).map(camel), campaigns: (campaigns ?? []).map(camel) };
+    }
+    case 'upsertEmailCategory': {
+      mustAdmin();
+      const categoryKey = text(payload.categoryKey, 'Category key', 64);
+      if (!/^[a-z][a-z0-9_.-]{1,63}$/.test(categoryKey)) fail(400, 'INVALID_INPUT', 'Category key is invalid.');
+      const displayName = text(payload.displayName, 'Category name', 120);
+      const description = text(payload.description ?? '', 'Category description', 1000, false);
+      if (payload.categoryType !== undefined && payload.categoryType !== 'optional') fail(400, 'INVALID_INPUT', 'Mandatory transactional and security categories cannot be changed through optional-category configuration.');
+      const eligibleRoles = emailRoleList(payload.eligibleRoles, 'Eligible roles', false);
+      const enabled = payload.enabled === undefined ? true : payload.enabled;
+      if (typeof enabled !== 'boolean') fail(400, 'INVALID_INPUT', 'enabled must be boolean.');
+      const existing = await service().from('email_categories').select('category_type').eq('category_key', categoryKey).maybeSingle();
+      if (existing.error) throw existing.error;
+      if (existing.data && existing.data.category_type !== 'optional') fail(400, 'INVALID_INPUT', 'Mandatory transactional and security categories are immutable through this action.');
+      const saved = await service().from('email_categories').upsert({
+        category_key: categoryKey, display_name: displayName, description, category_type: 'optional',
+        eligible_roles: eligibleRoles, enabled, updated_by: actor!.id,
+        ...(!existing.data ? { created_by: actor!.id } : {}),
+      }, { onConflict: 'category_key' }).select('category_key,display_name,description,category_type,eligible_roles,enabled,updated_at').single();
+      if (saved.error) throw saved.error;
+      await audit(ctx, 'email_category_updated', 'email_category', categoryKey, null, { eligible_roles: eligibleRoles, enabled });
+      return { category: camel(saved.data) };
+    }
+    case 'upsertEmailTemplate': {
+      mustAdmin();
+      const templateKey = text(payload.templateKey, 'Template key', 64);
+      if (!/^[a-z][a-z0-9_.-]{1,63}$/.test(templateKey)) fail(400, 'INVALID_INPUT', 'Template key is invalid.');
+      const version = integer(payload.version, 'Template version', 1, 10000);
+      const categoryKey = text(payload.categoryKey, 'Category key', 64);
+      const category = await service().from('email_categories').select('category_type').eq('category_key', categoryKey).maybeSingle();
+      if (category.error) throw category.error;
+      if (!category.data) fail(404, 'NOT_FOUND', 'Email category not found.');
+      const existing = await service().from('email_templates').select('created_by').eq('template_key', templateKey).eq('version', version).maybeSingle();
+      if (existing.error) throw existing.error;
+      const providerKey = text(payload.providerKey ?? '', 'Provider key', 40, false).toLowerCase() || null;
+      if (providerKey && !/^[a-z][a-z0-9_.-]{1,39}$/.test(providerKey)) fail(400, 'INVALID_INPUT', 'Provider key is invalid.');
+      const providerTemplateId = text(payload.providerTemplateId ?? '', 'Provider template ID', 160, false) || null;
+      const status = enumValue(payload.status ?? 'draft', 'Template status', ['draft', 'active', 'archived']);
+      const saved = await service().from('email_templates').upsert({
+        template_key: templateKey, version, category_key: categoryKey,
+        locale: text(payload.locale ?? 'en', 'Template locale', 12),
+        display_name: text(payload.displayName, 'Template name', 160),
+        subject: text(payload.subject, 'Email subject', 180), provider_key: providerKey,
+        provider_template_id: providerTemplateId, status, metadata: emailMetadata(payload.metadata, 'Template metadata'),
+        created_by: existing.data?.created_by ?? actor!.id,
+      }, { onConflict: 'template_key,version' }).select('id,template_key,version,category_key,locale,display_name,subject,provider_key,provider_template_id,status,metadata,created_by,created_at,updated_at').single();
+      if (saved.error) throw saved.error;
+      await audit(ctx, 'email_template_metadata_updated', 'email_template', String((saved.data as Dict).id), null, { template_key: templateKey, version, category_key: categoryKey });
+      return { template: camel(saved.data) };
+    }
+    case 'upsertEmailCampaign': {
+      mustAdmin();
+      const campaignKey = text(payload.campaignKey, 'Campaign key', 64);
+      if (!/^[a-z][a-z0-9_.-]{1,63}$/.test(campaignKey)) fail(400, 'INVALID_INPUT', 'Campaign key is invalid.');
+      const categoryKey = text(payload.categoryKey, 'Category key', 64);
+      const category = await service().from('email_categories').select('category_type,eligible_roles,enabled').eq('category_key', categoryKey).maybeSingle();
+      if (category.error) throw category.error;
+      if (!category.data || category.data.category_type !== 'optional') fail(400, 'INVALID_INPUT', 'Campaigns must use an optional email category.');
+      if (!category.data.enabled) fail(400, 'INVALID_INPUT', 'Campaigns cannot use a disabled email category.');
+      const targetRoles = emailRoleList(payload.targetRoles, 'Target roles');
+      const eligibleRoles = category.data.eligible_roles as string[];
+      if (targetRoles.some((role) => !eligibleRoles.includes(role))) fail(400, 'INVALID_INPUT', 'Campaign target roles must be eligible for the selected email category.');
+      const includeNewsletterSubscribers = payload.includeNewsletterSubscribers ?? false;
+      if (typeof includeNewsletterSubscribers !== 'boolean') fail(400, 'INVALID_INPUT', 'includeNewsletterSubscribers must be boolean.');
+      if (targetRoles.length === 0 && !includeNewsletterSubscribers) fail(400, 'INVALID_INPUT', 'Campaign metadata must identify at least one eligible audience.');
+      const status = enumValue(payload.status ?? 'draft', 'Campaign status', ['draft', 'scheduled', 'cancelled']);
+      let scheduledAt: string | null = null;
+      if (payload.scheduledAt !== undefined && payload.scheduledAt !== null && payload.scheduledAt !== '') {
+        const scheduledInput = text(payload.scheduledAt, 'Scheduled time', 40);
+        const instant = new Date(scheduledInput);
+        if (Number.isNaN(instant.getTime())) fail(400, 'INVALID_INPUT', 'Scheduled time must be a valid timestamp.');
+        scheduledAt = instant.toISOString();
+      }
+      if (status === 'scheduled' && !scheduledAt) fail(400, 'INVALID_INPUT', 'Scheduled campaigns require a scheduled time.');
+      const templateId = payload.templateId ? uuid(payload.templateId, 'Template ID') : null;
+      if (templateId) {
+        const template = await service().from('email_templates').select('category_key,status').eq('id', templateId).maybeSingle();
+        if (template.error) throw template.error;
+        if (!template.data || template.data.category_key !== categoryKey || template.data.status === 'archived') fail(400, 'INVALID_INPUT', 'The selected template is not available for this campaign category.');
+      }
+      const campaignId = payload.id ? uuid(payload.id, 'Campaign ID') : null;
+      let creatorId = actor!.id;
+      if (campaignId) {
+        const existing = await service().from('email_campaigns').select('created_by').eq('id', campaignId).maybeSingle();
+        if (existing.error) throw existing.error;
+        if (!existing.data) fail(404, 'NOT_FOUND', 'Campaign not found.');
+        creatorId = String(existing.data.created_by);
+      }
+      const values = {
+        campaign_key: campaignKey, display_name: text(payload.displayName, 'Campaign name', 160),
+        category_key: categoryKey, template_id: templateId, target_roles: targetRoles,
+        include_newsletter_subscribers: includeNewsletterSubscribers, status, scheduled_at: scheduledAt,
+        metadata: emailMetadata(payload.metadata, 'Campaign metadata'), created_by: creatorId, updated_by: actor!.id,
+      };
+      const saved = campaignId
+        ? await service().from('email_campaigns').update(values).eq('id', campaignId).select('id,campaign_key,display_name,category_key,template_id,target_roles,include_newsletter_subscribers,status,scheduled_at,metadata,created_by,updated_by,created_at,updated_at').single()
+        : await service().from('email_campaigns').insert(values).select('id,campaign_key,display_name,category_key,template_id,target_roles,include_newsletter_subscribers,status,scheduled_at,metadata,created_by,updated_by,created_at,updated_at').single();
+      if (saved.error) throw saved.error;
+      await audit(ctx, 'email_campaign_metadata_updated', 'email_campaign', String((saved.data as Dict).id), null, { campaign_key: campaignKey, category_key: categoryKey, status });
+      return { campaign: camel(saved.data) };
     }
     case 'getAdminOperationalHealth': {
       mustAdmin();

@@ -26,7 +26,8 @@ insert into expected_migrations(version) values
   ('20261216190000'),
   ('20261217090000'),
   ('20261217130000'),
-  ('20261218100000');
+  ('20261218100000'),
+  ('20261218130000');
 
 do $$
 declare missing text;
@@ -51,7 +52,9 @@ insert into expected_tables(name) values
   ('integration_deliveries'), ('data_exchange_jobs'), ('api_rate_limit_events'),
   ('support_internal_notes'), ('media_assets'), ('website_image_assignments'), ('media_upload_intents'),
   ('student_skills'), ('skill_endorsements'), ('media_collections'),
-  ('media_collection_assets'), ('website_image_collection_mappings');
+  ('media_collection_assets'), ('website_image_collection_mappings'),
+  ('email_categories'), ('email_preferences'), ('email_preference_events'),
+  ('email_suppressions'), ('newsletter_subscription_events'), ('email_templates'), ('email_campaigns');
 
 do $$
 declare missing text;
@@ -220,7 +223,7 @@ end $$;
 
 create temporary table expected_functions(name text primary key);
 insert into expected_functions(name) values
-  ('set_updated_at'), ('is_platform_admin'),
+  ('set_updated_at'), ('is_platform_admin'), ('set_my_email_preference'),
   ('admin_change_placement_status'), ('admin_change_placement_supervisor'), ('admin_dashboard_metrics'),
   ('prevent_finalised_assessment_mutation'), ('prevent_approved_logbook_mutation'),
   ('prevent_audit_log_mutation'),
@@ -296,6 +299,10 @@ insert into expected_objects values
   ('trigger','logbook_weekly_approved_guard'),
   ('trigger','notification_preferences_updated_at'),
   ('trigger','notification_deliveries_updated_at'),
+  ('trigger','email_categories_updated_at'),
+  ('trigger','email_preferences_updated_at'),
+  ('trigger','email_templates_updated_at'),
+  ('trigger','email_campaigns_updated_at'),
   ('trigger','integration_endpoints_updated_at'),
   ('trigger','integration_deliveries_updated_at'),
   ('trigger','data_exchange_jobs_updated_at'),
@@ -308,7 +315,22 @@ insert into expected_objects values
   ('index','placement_assessments_scope_idx'),
   ('index','notification_deliveries_notification_channel_idx'),
   ('index','notification_deliveries_recipient_status_idx'),
+  ('index','notification_deliveries_newsletter_status_idx'),
+  ('index','notification_deliveries_campaign_status_idx'),
+  ('index','notification_deliveries_campaign_newsletter_dedupe_idx'),
+  ('index','notification_deliveries_campaign_account_dedupe_idx'),
   ('index','notifications_recipient_dedupe_idx'),
+  ('index','email_preferences_category_subscribed_idx'),
+  ('index','email_preference_events_profile_idx'),
+  ('index','weekly_email_subscriptions_confirmation_token_idx'),
+  ('index','weekly_email_subscriptions_unsubscribe_token_idx'),
+  ('index','weekly_email_subscriptions_status_optin_idx'),
+  ('index','email_suppressions_active_email_idx'),
+  ('index','email_suppressions_subscription_idx'),
+  ('index','newsletter_subscription_events_email_idx'),
+  ('index','email_templates_category_status_idx'),
+  ('index','email_campaigns_status_schedule_idx'),
+  ('index','email_campaigns_category_created_idx'),
   ('index','integration_endpoints_scope_idx'),
   ('index','integration_delivery_dedupe_idx'),
   ('index','integration_deliveries_retry_idx'),
@@ -336,6 +358,14 @@ insert into expected_objects values
   ('policy','notification_preferences_owner_insert'),
   ('policy','notification_preferences_owner_update'),
   ('policy','notification_deliveries_owner_select'),
+  ('policy','email_categories_eligible_select'),
+  ('policy','email_categories_admin_manage'),
+  ('policy','email_preferences_owner_select'),
+  ('policy','email_preference_events_owner_select'),
+  ('policy','email_suppressions_admin_select'),
+  ('policy','newsletter_subscription_events_admin_select'),
+  ('policy','email_templates_admin_manage'),
+  ('policy','email_campaigns_admin_manage'),
   ('policy','integration_endpoints_manager_select'),
   ('policy','integration_deliveries_manager_select'),
   ('policy','data_exchange_jobs_owner_select'),
@@ -422,6 +452,64 @@ begin
       raise exception 'Direct client write privilege remains on audited media table: %', table_name;
     end if;
   end loop;
+end $$;
+
+do $$
+declare
+  preference_rpc oid := to_regprocedure('public.set_my_email_preference(text,boolean,text,text)')::oid;
+begin
+  if preference_rpc is null or not has_function_privilege('authenticated', preference_rpc, 'EXECUTE') then
+    raise exception 'Authenticated email preference RPC is missing or unavailable';
+  end if;
+  if has_function_privilege('anon', preference_rpc, 'EXECUTE') or exists (
+    select 1 from pg_proc p cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) as acl
+    where p.oid = preference_rpc and acl.grantee = 0 and acl.privilege_type = 'EXECUTE'
+  ) then
+    raise exception 'Email preference RPC must not be executable by anon or PUBLIC';
+  end if;
+  if not (select prosecdef from pg_proc where oid = preference_rpc) then
+    raise exception 'Email preference RPC must enforce auth.uid() in its security-definer body';
+  end if;
+  if to_regclass('public.email_outbox') is not null then
+    raise exception 'A competing email_outbox queue must not be introduced';
+  end if;
+  if not exists (select 1 from public.email_categories where category_key = 'account_transactional' and category_type = 'transactional')
+    or not exists (select 1 from public.email_categories where category_key = 'account_security' and category_type = 'security') then
+    raise exception 'Mandatory transactional and security categories are missing';
+  end if;
+  if not exists (
+    select 1 from pg_constraint c where c.conrelid = 'public.notification_deliveries'::regclass
+      and c.conname = 'notification_deliveries_recipient_identity_check' and c.contype = 'c' and c.convalidated
+  ) then
+    raise exception 'Shared notification delivery recipient linkage is missing';
+  end if;
+  if exists (
+    select 1 from pg_policies p
+    where p.schemaname = 'public' and p.tablename = 'weekly_email_subscriptions'
+      and (p.roles && array['anon','authenticated']::name[])
+  ) then
+    raise exception 'Newsletter subscriber rows must not have anonymous or authenticated RLS policies';
+  end if;
+  if has_table_privilege('anon', 'public.weekly_email_subscriptions', 'SELECT')
+    or has_table_privilege('anon', 'public.weekly_email_subscriptions', 'INSERT')
+    or has_table_privilege('authenticated', 'public.weekly_email_subscriptions', 'SELECT')
+    or has_table_privilege('authenticated', 'public.weekly_email_subscriptions', 'INSERT')
+    or has_table_privilege('authenticated', 'public.weekly_email_subscriptions', 'UPDATE')
+    or has_table_privilege('authenticated', 'public.weekly_email_subscriptions', 'DELETE') then
+    raise exception 'Newsletter subscriptions must be writable only through server-side routes';
+  end if;
+  if has_table_privilege('anon', 'public.email_categories', 'SELECT')
+    or has_table_privilege('authenticated', 'public.email_categories', 'INSERT')
+    or has_table_privilege('authenticated', 'public.email_categories', 'UPDATE')
+    or has_table_privilege('authenticated', 'public.email_preferences', 'INSERT')
+    or has_table_privilege('authenticated', 'public.email_preferences', 'UPDATE')
+    or has_table_privilege('authenticated', 'public.email_preference_events', 'INSERT') then
+    raise exception 'Email configuration and preference writes must use authorized server/RPC paths';
+  end if;
+  if has_table_privilege('anon', 'public.email_suppressions', 'SELECT')
+    or has_table_privilege('anon', 'public.newsletter_subscription_events', 'SELECT') then
+    raise exception 'Newsletter suppression and event data must not be public';
+  end if;
 end $$;
 
 select 'production schema verification passed' as status;
