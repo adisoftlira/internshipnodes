@@ -30,6 +30,8 @@ Phase 2 grants broad table-level `SELECT` on several content and organization ta
 
 Privileged API operations use the Edge Function service-role key only after server-side authorization. The key is never sent to the browser. Ordinary user-scoped reads and writes continue to rely on RLS.
 
+The SEC-001 hardening migration `migrations/20261217090000_sec001_organization_update_hardening.sql` removes authenticated table-level `UPDATE` on `organizations` and grants authenticated clients only the reviewed host profile columns. The `organization_member_update` policy repeats the active host and own-organisation predicate in both `USING` and `WITH CHECK`. A database trigger rejects changes to organisation verification, ownership, registration, and media identity fields unless the operation runs as `service_role` or an active platform administrator. Verification remains an administrator-controlled operation through the server API.
+
 ## Applying migrations
 
 The live project has a different migration history from this repository, and its fresh application schema is not present in `public`. Follow [`PHASE2_6_MIGRATION_RECONCILIATION.md`](PHASE2_6_MIGRATION_RECONCILIATION.md) before any production execution. The plan preserves the existing remote history and requires a project-specific backup or restore point, a reviewed forward migration identity, catalog assertions, and explicit approval.
