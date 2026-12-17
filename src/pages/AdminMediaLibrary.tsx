@@ -61,6 +61,9 @@ type WebsiteImageSlot = {
 		asset: Asset | null;
 	};
 };
+type MediaCollection = { id: string; key: string; name: string; description?: string | null; active: boolean; sortOrder: number };
+type CollectionMember = { id: string; collectionId: string; mediaAssetId: string; active: boolean; sortOrder: number };
+type CollectionMapping = { slotKey: string; collectionId: string; active: boolean; autoRotate: boolean; rotationIntervalMs: number };
 const categories = [
 	"hero",
 	"banner",
@@ -93,6 +96,11 @@ export function AdminMediaLibrary() {
 	const [assets, setAssets] = useState<Asset[]>([]);
 	const [selectableAssets, setSelectableAssets] = useState<Asset[]>([]);
 	const [slots, setSlots] = useState<WebsiteImageSlot[]>([]);
+	const [collections, setCollections] = useState<MediaCollection[]>([]);
+	const [collectionMembers, setCollectionMembers] = useState<CollectionMember[]>([]);
+	const [collectionMappings, setCollectionMappings] = useState<CollectionMapping[]>([]);
+	const [newCollection, setNewCollection] = useState({ key: "", name: "", description: "" });
+	const [collectionSaving, setCollectionSaving] = useState("");
 	const [slotSelections, setSlotSelections] = useState<Record<string, string>>(
 		{},
 	);
@@ -189,6 +197,14 @@ export function AdminMediaLibrary() {
 			setError(messageFor(cause));
 		}
 	}
+	async function loadCollections() {
+		try {
+			const result = await callApi<{ collections: MediaCollection[]; members: CollectionMember[]; mappings: CollectionMapping[] }>("listMediaCollections");
+			setCollections(result.collections ?? []);
+			setCollectionMembers(result.members ?? []);
+			setCollectionMappings(result.mappings ?? []);
+		} catch (cause) { setError(messageFor(cause)); }
+	}
 	async function loadIncompleteUploads(cursor?: string | null, append = false) {
 		setLoadingIncompleteUploads(true);
 		try {
@@ -275,6 +291,7 @@ export function AdminMediaLibrary() {
 	}, [category, search]);
 	useEffect(() => {
 		void loadSlots();
+		void loadCollections();
 		void loadIncompleteUploads();
 	}, [category]);
 	useEffect(
@@ -536,6 +553,38 @@ export function AdminMediaLibrary() {
 		} finally {
 			setSlotSaving("");
 		}
+	}
+	async function saveCollection(collection: MediaCollection, changes: Partial<MediaCollection>) {
+		setCollectionSaving(collection.id); setError("");
+		try { await callApi("updateMediaCollection", { id: collection.id, ...changes }); await loadCollections(); setMessage("Collection updated."); }
+		catch (cause) { setError(messageFor(cause)); } finally { setCollectionSaving(""); }
+	}
+	async function createCollection() {
+		if (!newCollection.key.trim() || !newCollection.name.trim()) { setError("Enter a collection key and name."); return; }
+		setCollectionSaving("new");
+		try { await callApi("createMediaCollection", newCollection); setNewCollection({ key: "", name: "", description: "" }); await loadCollections(); setMessage("Collection created."); }
+		catch (cause) { setError(messageFor(cause)); } finally { setCollectionSaving(""); }
+	}
+	async function addMember(collectionId: string, assetId: string) {
+		if (!assetId) return;
+		try { await callApi("addMediaCollectionMember", { collectionId, assetId, sortOrder: collectionMembers.filter((member) => member.collectionId === collectionId).length }); await loadCollections(); }
+		catch (cause) { setError(messageFor(cause)); }
+	}
+	async function removeMember(member: CollectionMember) {
+		try { await callApi("removeMediaCollectionMember", { id: member.id }); await loadCollections(); }
+		catch (cause) { setError(messageFor(cause)); }
+	}
+	async function moveMember(collectionId: string, member: CollectionMember, direction: -1 | 1) {
+		const ordered = collectionMembers.filter((item) => item.collectionId === collectionId).sort((a, b) => a.sortOrder - b.sortOrder);
+		const index = ordered.findIndex((item) => item.id === member.id); const next = index + direction;
+		if (index < 0 || next < 0 || next >= ordered.length) return;
+		[ordered[index], ordered[next]] = [ordered[next], ordered[index]];
+		try { await callApi("reorderMediaCollectionMembers", { collectionId, memberIds: ordered.map((item) => item.id) }); await loadCollections(); }
+		catch (cause) { setError(messageFor(cause)); }
+	}
+	async function saveMapping(slotKey: string, collectionId: string, active: boolean, autoRotate: boolean, rotationIntervalMs: number) {
+		try { if (collectionId) await callApi("saveWebsiteImageCollectionMapping", { slotKey, collectionId, active, autoRotate, rotationIntervalMs }); else await callApi("removeWebsiteImageCollectionMapping", { slotKey }); await loadCollections(); await loadSlots(); setMessage("Collection mapping saved."); }
+		catch (cause) { setError(messageFor(cause)); }
 	}
 
 	return (
@@ -830,9 +879,36 @@ export function AdminMediaLibrary() {
 						No aged orphan objects found in the scanned page.
 					</p>
 				)}
-			</Card>
+				</Card>
 
-			<section className="stack" aria-labelledby="website-image-slots-title">
+				<Card className="stack" aria-labelledby="media-collections-title">
+					<div><h3 id="media-collections-title">Collections</h3><p className="muted small">Build ordered, reusable image rotations and map them to homepage slots. Legacy single-image assignments remain below.</p></div>
+					<div className="form-row">
+						<label>Key<input value={newCollection.key} onChange={(event) => setNewCollection({ ...newCollection, key: event.target.value })} placeholder="home.hero-rotation" /></label>
+						<label>Name<input value={newCollection.name} onChange={(event) => setNewCollection({ ...newCollection, name: event.target.value })} placeholder="Hero rotation" /></label>
+						<label>Description<input value={newCollection.description} onChange={(event) => setNewCollection({ ...newCollection, description: event.target.value })} /></label>
+					</div>
+					<Button size="small" variant="primary" disabled={collectionSaving === "new"} onClick={() => void createCollection()}>Create collection</Button>
+					{collections.map((collection) => {
+						const members = collectionMembers.filter((member) => member.collectionId === collection.id).sort((a, b) => a.sortOrder - b.sortOrder);
+						const mapping = collectionMappings.find((item) => item.collectionId === collection.id);
+						return <div className="admin-editor stack" key={collection.id}>
+							<div className="cluster cluster--between"><strong>{collection.name}</strong><Tag tone={collection.active ? "success" : "neutral"}>{collection.active ? "active" : "inactive"}</Tag></div>
+							<div className="form-row">
+								<label>Key<input defaultValue={collection.key} onBlur={(event) => event.currentTarget.value !== collection.key && void saveCollection(collection, { key: event.currentTarget.value })} /></label>
+								<label>Name<input defaultValue={collection.name} onBlur={(event) => event.currentTarget.value !== collection.name && void saveCollection(collection, { name: event.currentTarget.value })} /></label>
+								<label>Order<input type="number" min="0" defaultValue={collection.sortOrder} onBlur={(event) => void saveCollection(collection, { sortOrder: Number(event.currentTarget.value) })} /></label>
+							</div>
+							<div className="cluster"><Button size="small" variant="quiet" onClick={() => void saveCollection(collection, { active: !collection.active })}>{collection.active ? "Deactivate" : "Activate"}</Button><Button size="small" variant="danger" onClick={() => window.confirm(`Delete ${collection.name}?`) && void callApi("deleteMediaCollection", { id: collection.id }).then(loadCollections).catch((cause) => setError(messageFor(cause)))}>Delete</Button></div>
+							<label>Add asset<select defaultValue="" onChange={(event) => { void addMember(collection.id, event.target.value); event.currentTarget.value = ""; }}><option value="">Add a public library asset…</option>{publicAssets.filter((asset) => !members.some((member) => member.mediaAssetId === asset.id)).map((asset) => <option key={asset.id} value={asset.id}>{asset.originalName} · {asset.status}</option>)}</select></label>
+							{members.map((member, index) => <div className="cluster cluster--between" key={member.id}><span>{index + 1}. {selectableAssets.find((asset) => asset.id === member.mediaAssetId)?.originalName ?? member.mediaAssetId}</span><span className="cluster"><Button size="small" variant="quiet" disabled={!index} onClick={() => void moveMember(collection.id, member, -1)}>↑</Button><Button size="small" variant="quiet" disabled={index === members.length - 1} onClick={() => void moveMember(collection.id, member, 1)}>↓</Button><Button size="small" variant="danger" onClick={() => void removeMember(member)}>Remove</Button></span></div>)}
+							<div className="form-row"><label>Homepage slot<select value={mapping?.slotKey ?? ""} onChange={(event) => void saveMapping(event.target.value, collection.id, true, mapping?.autoRotate ?? true, mapping?.rotationIntervalMs ?? 8000)}><option value="">No slot mapping</option>{slots.filter((slot) => slot.key.startsWith("home.")).map((slot) => <option key={slot.key} value={slot.key}>{slot.label}</option>)}</select></label>{mapping && <><label>Interval (ms)<input type="number" min="1000" value={mapping.rotationIntervalMs} onChange={(event) => void saveMapping(mapping.slotKey, collection.id, mapping.active, mapping.autoRotate, Number(event.target.value))} /></label><label><input type="checkbox" checked={mapping.autoRotate} onChange={(event) => void saveMapping(mapping.slotKey, collection.id, mapping.active, event.target.checked, mapping.rotationIntervalMs)} /> Auto rotate</label><Button size="small" variant="quiet" onClick={() => void saveMapping(mapping.slotKey, "", false, false, 8000)}>Remove mapping</Button></>}</div>
+						</div>;
+					})}
+					{!collections.length && <p className="form-hint">No collections created yet.</p>}
+				</Card>
+
+				<section className="stack" aria-labelledby="website-image-slots-title">
 				<div>
 					<h3 id="website-image-slots-title">Public website image slots</h3>
 					<p className="muted small">

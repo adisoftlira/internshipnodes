@@ -24,7 +24,8 @@ insert into expected_migrations(version) values
   ('20261215120000'),
   ('20261216180000'),
   ('20261216190000'),
-  ('20261217090000');
+  ('20261217090000'),
+  ('20261217130000');
 
 do $$
 declare missing text;
@@ -48,7 +49,8 @@ insert into expected_tables(name) values
   ('notification_preferences'), ('notification_deliveries'), ('integration_endpoints'),
   ('integration_deliveries'), ('data_exchange_jobs'), ('api_rate_limit_events'),
   ('support_internal_notes'), ('media_assets'), ('website_image_assignments'), ('media_upload_intents'),
-  ('student_skills'), ('skill_endorsements');
+  ('student_skills'), ('skill_endorsements'), ('media_collections'),
+  ('media_collection_assets'), ('website_image_collection_mappings');
 
 do $$
 declare missing text;

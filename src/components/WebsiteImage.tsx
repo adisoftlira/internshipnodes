@@ -7,31 +7,46 @@ export type PublicImageAssignment = {
 	mediaKind?: "image" | "video";
 	durationSeconds?: number | null;
 };
+export type PublicImageCollection = {
+	key: string;
+	name: string;
+	description?: string | null;
+	autoRotate: boolean;
+	rotationIntervalMs: number;
+	items: (PublicImageAssignment & { sortOrder?: number })[];
+};
 type PublicImageMap = Record<string, PublicImageAssignment>;
-export function usePublicImageAssignments(keys: string[]): PublicImageMap {
+export type PublicImageResponse = {
+	images: PublicImageMap;
+	collections: Record<string, PublicImageCollection>;
+};
+export function usePublicImageMedia(keys: string[]): PublicImageResponse {
 	const signature = [...new Set(keys)].sort().join("|");
-	const [images, setImages] = useState<PublicImageMap>({});
+	const [response, setResponse] = useState<PublicImageResponse>({ images: {}, collections: {} });
 	useEffect(() => {
 		const requested = signature ? signature.split("|") : [];
 		if (!requested.length) {
-			setImages({});
+			setResponse({ images: {}, collections: {} });
 			return;
 		}
 		const controller = new AbortController();
-		setImages({});
-		void callApi<{ images: PublicImageMap }>(
+		setResponse({ images: {}, collections: {} });
+		void callApi<Partial<PublicImageResponse>>(
 			"getPublicSiteImages",
 			{ keys: requested },
 			undefined,
 			{ signal: controller.signal },
 		)
-			.then((result) => setImages(result.images ?? {}))
+			.then((result) => setResponse({ images: result.images ?? {}, collections: result.collections ?? {} }))
 			.catch(() => {
-				if (!controller.signal.aborted) setImages({});
+				if (!controller.signal.aborted) setResponse({ images: {}, collections: {} });
 			});
 		return () => controller.abort();
 	}, [signature]);
-	return images;
+	return response;
+}
+export function usePublicImageAssignments(keys: string[]): PublicImageMap {
+	return usePublicImageMedia(keys).images;
 }
 export function WebsiteImage({
 	assignment,

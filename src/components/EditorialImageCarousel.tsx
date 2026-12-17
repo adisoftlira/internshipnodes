@@ -18,13 +18,17 @@ type GalleryImage = {
 export function EditorialImageCarousel({
   items,
   layout,
-  label,
-  initialIndex = 0,
+	label,
+	initialIndex = 0,
+	rotationEnabled = true,
+	rotationIntervalMs = 4500,
 }: {
   items: GalleryImage[];
   layout: GalleryLayout;
-  label: string;
-  initialIndex?: number;
+	label: string;
+	initialIndex?: number;
+	rotationEnabled?: boolean;
+	rotationIntervalMs?: number;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const pointerStart = useRef<{ x: number; y: number } | null>(null);
@@ -42,9 +46,9 @@ export function EditorialImageCarousel({
     return [0, 1, 2].map((slot) => ({ item: items[(activeIndex + slot) % items.length], slot }));
   }, [activeIndex, items]);
 
-  useEffect(() => {
-    if (index >= items.length && items.length) setIndex(0);
-  }, [index, items.length]);
+	useEffect(() => {
+		setIndex((current) => items.length ? current % items.length : 0);
+	}, [items.length]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -77,10 +81,10 @@ export function EditorialImageCarousel({
   }, []);
 
   useEffect(() => {
-    if (items.length < 2 || !inViewport || !pageVisible || pointerInside || focusInside || userPaused || reducedMotion) return;
-    const timer = window.setInterval(() => setIndex((current) => (current + 1) % items.length), 4500);
-    return () => window.clearInterval(timer);
-  }, [focusInside, inViewport, items.length, pageVisible, pointerInside, reducedMotion, userPaused]);
+		if (!rotationEnabled || items.length < 2 || !inViewport || !pageVisible || pointerInside || focusInside || userPaused || reducedMotion) return;
+		const timer = window.setInterval(() => setIndex((current) => (current + 1) % items.length), Math.max(1000, rotationIntervalMs));
+		return () => window.clearInterval(timer);
+	}, [focusInside, inViewport, items.length, pageVisible, pointerInside, reducedMotion, rotationEnabled, rotationIntervalMs, userPaused]);
 
   const goTo = (nextIndex: number) => {
     if (!items.length) return;
