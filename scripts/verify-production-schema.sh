@@ -27,7 +27,8 @@ insert into expected_migrations(version) values
   ('20261217090000'),
   ('20261217130000'),
   ('20261218100000'),
-  ('20261218130000');
+  ('20261218130000'),
+  ('20261218150000');
 
 do $$
 declare missing text;
@@ -223,7 +224,7 @@ end $$;
 
 create temporary table expected_functions(name text primary key);
 insert into expected_functions(name) values
-  ('set_updated_at'), ('is_platform_admin'), ('set_my_email_preference'),
+  ('set_updated_at'), ('is_platform_admin'), ('set_my_email_preference'), ('claim_notification_email_delivery'),
   ('admin_change_placement_status'), ('admin_change_placement_supervisor'), ('admin_dashboard_metrics'),
   ('prevent_finalised_assessment_mutation'), ('prevent_approved_logbook_mutation'),
   ('prevent_audit_log_mutation'),
@@ -315,6 +316,7 @@ insert into expected_objects values
   ('index','placement_assessments_scope_idx'),
   ('index','notification_deliveries_notification_channel_idx'),
   ('index','notification_deliveries_recipient_status_idx'),
+  ('index','notification_deliveries_email_retry_idx'),
   ('index','notification_deliveries_newsletter_status_idx'),
   ('index','notification_deliveries_campaign_status_idx'),
   ('index','notification_deliveries_campaign_newsletter_dedupe_idx'),
@@ -469,6 +471,15 @@ begin
   end if;
   if not (select prosecdef from pg_proc where oid = preference_rpc) then
     raise exception 'Email preference RPC must enforce auth.uid() in its security-definer body';
+  end if;
+  if to_regprocedure('public.claim_notification_email_delivery(uuid)') is null then
+    raise exception 'Email delivery claim RPC is missing';
+  end if;
+  if not has_function_privilege('service_role', 'public.claim_notification_email_delivery(uuid)', 'EXECUTE') then
+    raise exception 'Email delivery claim RPC is not service-role executable';
+  end if;
+  if has_function_privilege('anon', 'public.claim_notification_email_delivery(uuid)', 'EXECUTE') or has_function_privilege('authenticated', 'public.claim_notification_email_delivery(uuid)', 'EXECUTE') then
+    raise exception 'Email delivery claim RPC is exposed to clients';
   end if;
   if to_regclass('public.email_outbox') is not null then
     raise exception 'A competing email_outbox queue must not be introduced';

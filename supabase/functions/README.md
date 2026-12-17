@@ -30,6 +30,9 @@ Configure these as Supabase Edge Function secrets or project environment variabl
 | `R2_ENDPOINT` | File routes | HTTPS S3-compatible R2 endpoint. |
 | `MEDIA_IMAGE_MAX_BYTES` | No | Optional media-image ceiling in bytes, 1–20971520; defaults to 20 MiB. |
 | `APP_API_ALLOWED_ORIGINS` | No | Comma-separated CORS origin allowlist; defaults are Firebase Hosting and local Vite. |
+| `BREVO_API_KEY` | Email delivery | Server-only Brevo API key; never expose to frontend, logs, database, or responses. |
+| `BREVO_SENDER_NAME` | Email delivery | Verified Brevo sender display name. |
+| `BREVO_SENDER_EMAIL` | Email delivery | Verified Brevo sender address. |
 
 The function verifies access tokens with Supabase Auth `getUser(token)`. `supabase/config.toml` sets `verify_jwt = false` because validation is done in the handler. Do not trust user IDs, roles, ownership, organization IDs, or institution IDs supplied in request bodies. The service-role key is created lazily and stays inside the Edge Function runtime.
 
@@ -55,6 +58,7 @@ All actions are sent through the same `POST` endpoint. The server resolves the r
 | `getLogbookAttachmentDownload`, `createLogbookAttachmentUpload`, `completeLogbookAttachmentUpload`, `createProfileUpload`, `completeProfileUpload`, `createProfileDownload` | Active students, assigned verified hosts, owners, and administrators according to the action. R2 access uses five-minute signed URLs; PostgreSQL stores metadata and object keys only. |
 | `listMediaAssets`, `listIncompleteMediaUploads`, `listOrphanedMediaObjects`, `createMediaUpload`, `completeMediaUpload`, `cleanupMediaUpload`, `cleanupOrphanedMediaObject`, `getMediaAssetDownload`, `updateMediaAsset`, `deleteMediaAsset`, website image assignment actions | Active platform administrators. Uploads use server-recorded intents, bounded private R2 PUT URLs, server-side byte/signature checks, and server-only finalization. Any active administrator can recover an incomplete intent. Public website delivery requires an active, published, public asset assigned to an approved slot. |
 | `getEmailSystemConfiguration`, `upsertEmailCategory`, `upsertEmailTemplate`, `upsertEmailCampaign` | Active platform administrators only. Categories are configurable through the API only as optional categories; mandatory transactional/security categories cannot be reclassified. Templates and campaigns store metadata only; campaign states stop at draft/scheduled/cancelled. |
+| `queueEmailTest`, `processEmailDeliveries` | Active platform administrators only. The test queues only to the authenticated administrator; processing uses the shared email delivery ledger and Brevo secrets server-side. |
 
 `getSavedEvents` is not an API action. Saved event bookmarks remain browser-local because the schema has no saved-events table. The UI must not report a database save for those bookmarks.
 
@@ -98,3 +102,12 @@ The Edge Function also applies a best-effort per-instance limiter of 60 anonymou
 ## Phase 1 email foundation
 
 The additive email foundation reuses `weekly_email_subscriptions` for account-free newsletter addresses and `notification_deliveries` as the single delivery ledger. New newsletter requests record consent and remain `pending_confirmation`; legacy `active` records are marked `legacy_unverified` for double-opt-in purposes, and delivery consumers must require both `status = 'active'` and `double_opt_in_status = 'confirmed'`. The confirmation and unsubscribe actions validate one-time token hashes; Phase 1 does not generate/send those tokens or provide a delivery worker. Subscriber/suppression/event tables have no anonymous Data API access. User preferences cover only optional categories. `account_transactional` and `account_security` are mandatory and cannot be disabled through newsletter unsubscribe or preference RPCs. The existing notification `email_enabled` setting is documented as an optional-email master switch only. Email categories, template metadata, and campaign metadata are manageable by active platform administrators; Main Administrator controls remain unchanged. No email bodies, API keys, sender credentials, or provider secrets are stored in these tables.
+
+
+## Phase 2 Brevo delivery
+
+Transactional account notifications are enqueued in the existing `notification_deliveries` ledger with `channel = 'email'` and `email_category_key = 'account_transactional'`. The `app-api` Edge Function atomically claims queued/retryable rows through the service-only `claim_notification_email_delivery` RPC, validates the recipient and active suppression state, sends through Brevo, and records only a bounded provider message ID and safe failure code. Brevo acceptance is recorded as `sent`; no delivery webhook is implemented in this phase.
+
+Configure `BREVO_API_KEY`, `BREVO_SENDER_NAME`, and `BREVO_SENDER_EMAIL` as Supabase Edge Function secrets. They are read only inside `brevo.ts`; they are never accepted from request payloads, returned to clients, written to database rows, or included in logs. HTTP 408/425/429/5xx responses and network failures retry with bounded exponential backoff up to five attempts. Invalid configuration, invalid recipients, active provider/admin suppressions, and other permanent provider failures do not retry. Newsletter campaigns remain metadata-only and are not dispatched by this phase; newsletter recipients still require confirmed double opt-in and are never used by the transactional worker.
+
+For a controlled post-deployment test, an authenticated platform administrator calls `queueEmailTest` to enqueue a test addressed only to that administrator's own verified profile email, then calls `processEmailDeliveries` with a small batch limit. The responses expose counts and a non-secret delivery identifier/status only; they do not accept arbitrary test recipients.
