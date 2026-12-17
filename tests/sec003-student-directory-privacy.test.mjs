@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-const migration = fs.readFileSync(new URL('../supabase/migrations/20261217090000_sec003_student_directory_privacy.sql', import.meta.url), 'utf8');
+const migration = fs.readFileSync(new URL('../supabase/migrations/20261217110000_sec003_student_directory_privacy.sql', import.meta.url), 'utf8');
 const api = fs.readFileSync(new URL('../supabase/functions/app-api/index.ts', import.meta.url), 'utf8');
 const clientApi = fs.readFileSync(new URL('../src/lib/api.ts', import.meta.url), 'utf8');
 const profilePage = fs.readFileSync(new URL('../src/pages/ProfilePage.tsx', import.meta.url), 'utf8');
