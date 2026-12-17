@@ -1,5 +1,5 @@
 import { AuthLink } from '../components/AuthLink';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button, Card, EmptyState, PageHeading, Tag, useToast } from '../components/ui';
 import { placements, type Region } from '../data/content';
@@ -26,6 +26,20 @@ export function InternshipsPage() {
   const [view, setView] = useState<'featured' | 'latest' | 'closing' | 'all'>('all'); const [groupBy, setGroupBy] = useState<'none' | 'discipline' | 'location' | 'institution'>('none'); const [layout, setLayout] = useState<'grid' | 'list'>('grid');
   const [applying, setApplying] = useState(''); const [appliedIds, setAppliedIds] = useState<Set<string>>(() => new Set()); const [applyError, setApplyError] = useState(''); const [reportId, setReportId] = useState(''); const [reportReason, setReportReason] = useState('inaccurate'); const [reportDetails, setReportDetails] = useState(''); const [reportError, setReportError] = useState(''); const [reportPending, setReportPending] = useState(false);
   const showToast = useToast(); const { records: listings, loading, error, isPrototype, reload } = usePublishedRecords<Listing>('internships', prototypeListings); const { user, profile } = useAuth();
+  useEffect(() => {
+    let active = true;
+    if (!user || profile?.role !== 'student') {
+      setAppliedIds(new Set());
+      return () => { active = false; };
+    }
+    void callApi<{ applications?: Array<{ internshipId?: string; status?: string }> }>('getMyDashboard')
+      .then((result) => {
+        if (!active) return;
+        setAppliedIds(new Set((result.applications ?? []).filter((item) => item.status !== 'withdrawn' && item.internshipId).map((item) => String(item.internshipId))));
+      })
+      .catch(() => { if (active) setAppliedIds(new Set()); });
+    return () => { active = false; };
+  }, [user, profile?.role]);
   const imageKeys = useMemo(() => listings.flatMap((item) => [`placement:${item.id}`, ...(item.organizationId ? [`organization:${item.organizationId}`] : [])]), [listings]); const imageAssignments = usePublicImageAssignments(imageKeys);
   const options = useMemo(() => ({ disciplines: [...new Set(listings.map((item) => item.discipline || item.role).filter(Boolean))].sort(), districts: [...new Set(listings.map((item) => item.district || item.town).filter(Boolean))].sort(), institutions: [...new Set(listings.map((item) => item.institution || item.host).filter(Boolean))].sort() }), [listings]);
   const filtered = useMemo(() => { const q = queryText.trim().toLocaleLowerCase(); return listings.filter((item) => { const itemDiscipline = item.discipline || item.role; const itemDistrict = item.district || item.town; const itemInstitution = item.institution || item.host; const haystack = `${item.title || ''} ${item.role} ${item.host} ${item.town} ${item.region} ${itemDiscipline} ${itemInstitution}`.toLocaleLowerCase(); const matchesView = view === 'featured' ? item.featured : view === 'closing' ? closingSoon(item.applicationDeadline) : true; return matchesView && (!q || haystack.includes(q)) && (!region || item.region === region) && (!discipline || itemDiscipline === discipline) && (!district || itemDistrict === district) && (!institution || itemInstitution === institution); }).sort((a, b) => view === 'latest' ? String(b.publishedAt || '').localeCompare(String(a.publishedAt || '')) : String(a.applicationDeadline || '9999').localeCompare(String(b.applicationDeadline || '9999'))); }, [listings, queryText, region, discipline, district, institution, view]);

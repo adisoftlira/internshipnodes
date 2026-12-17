@@ -84,7 +84,7 @@ const accountLinks = {
   student: [['/dashboard', 'My workspace'], ['/internships', 'Find internships'], ['/logbook', 'Digital logbook'], ['/skills', 'Skills & assessments'], ['/notifications', 'Notifications'], ['/profile', 'My profile']],
   hostSupervisor: [['/organization', 'Host workspace'], ['/logbook', 'Interns & logbooks'], ['/skills', 'Skills & endorsements'], ['/profile', 'Organisation profile'], ['/notifications', 'Notifications']],
   universityCoordinator: [['/coordinator', 'Coordinator dashboard'], ['/coordinator#student-progress', 'Students on placement'], ['/institution-admin', 'Configuration & analytics'], ['/assessments', 'Visits & assessments'], ['/profile', 'Institution profile'], ['/notifications', 'Notifications']],
-  institutionAdmin: [['/institution-admin', 'Configuration & analytics'], ['/coordinator', 'Placement monitoring'], ['/profile', 'Institution profile'], ['/notifications', 'Notifications']],
+  institutionAdmin: [['/institution-admin', 'Configuration & analytics'], ['/profile', 'Institution profile'], ['/notifications', 'Notifications']],
   platformAdmin: [['/admin', 'Admin dashboard'], ['/admin?section=placementRequests', 'Placement approvals'], ['/admin?section=users', 'Users & verification'], ['/admin?section=siteSettings', 'Site settings'], ['/admin?section=audit', 'Audit log']],
 } as const;
 

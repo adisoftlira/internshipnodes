@@ -24,6 +24,15 @@ test('configuration changes are validated, institution-scoped, versioned, and au
   assert.match(migration, /revoke insert, update, delete on public\.institution_programmes/);
 });
 
+test('configuration RLS scope is limited to institution managers, not every same-institution account', () => {
+  for (const policyName of ['institution_programmes_scoped_select', 'institution_configuration_versions_scoped_select', 'logbook_template_versions_scoped_select', 'report_template_versions_scoped_select', 'report_exports_scoped_select']) {
+    const start = migration.indexOf(`create policy ${policyName}`);
+    assert.notEqual(start, -1, `${policyName} must exist`);
+    const policy = migration.slice(start, migration.indexOf('\n);', start) + 3);
+    assert.match(policy, /p\.role in \('institutionAdmin', 'universityCoordinator'\)/);
+  }
+});
+
 test('analytics and report queries enforce institution scope and complete pagination', () => {
   assert.match(api, /case 'getInstitutionAnalytics':/);
   assert.match(api, /eq\('institution_id', institutionId\)/);

@@ -42,6 +42,17 @@ test('SEC-002 never restores blanket authenticated DML or anonymous sensitive wr
   assert.match(normalized, /revoke insert, update, delete on public\.applications from authenticated/);
 });
 
+test('SEC-002 grants every student-owned profile and directory-consent field', () => {
+  for (const column of ['biography', 'education', 'experience', 'linkedin_url', 'portfolio_url', 'github_url', 'directory_visible', 'directory_visibility']) {
+    assert.match(normalized, new RegExp(`grant update \\[?[^;]*${column}`));
+  }
+});
+
+test('legacy logbook entries cannot be directly updated by authenticated PostgREST callers', () => {
+  assert.match(normalized, /revoke update on public\.logbook_entries from authenticated/);
+  assert.doesNotMatch(normalized, /grant update on public\.logbook_entries to authenticated/);
+});
+
 test('permission fixture covers allowed, denied, cross-role, and direct Data API cases', () => {
   assert.equal(fixture.fixture, 'isolated-sec-002-no-production-data');
   assert.ok(fixture.roles.includes('anon'));

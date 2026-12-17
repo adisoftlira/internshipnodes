@@ -120,19 +120,19 @@ alter table public.report_exports enable row level security;
 grant select on public.institution_programmes, public.institution_configuration_versions, public.logbook_template_versions, public.report_template_versions, public.report_exports to authenticated;
 
 create policy institution_programmes_scoped_select on public.institution_programmes for select to authenticated using (
-  public.is_platform_admin() or exists (select 1 from public.profiles p where p.id = auth.uid() and p.status = 'active' and p.institution_id = institution_programmes.institution_id)
+  public.is_platform_admin() or exists (select 1 from public.profiles p where p.id = auth.uid() and p.status = 'active' and p.role in ('institutionAdmin', 'universityCoordinator') and p.institution_id = institution_programmes.institution_id)
 );
 create policy institution_configuration_versions_scoped_select on public.institution_configuration_versions for select to authenticated using (
-  public.is_platform_admin() or exists (select 1 from public.profiles p where p.id = auth.uid() and p.status = 'active' and p.institution_id = institution_configuration_versions.institution_id)
+  public.is_platform_admin() or exists (select 1 from public.profiles p where p.id = auth.uid() and p.status = 'active' and p.role in ('institutionAdmin', 'universityCoordinator') and p.institution_id = institution_configuration_versions.institution_id)
 );
 create policy logbook_template_versions_scoped_select on public.logbook_template_versions for select to authenticated using (
-  public.is_platform_admin() or exists (select 1 from public.profiles p where p.id = auth.uid() and p.status = 'active' and p.institution_id = logbook_template_versions.institution_id)
+  public.is_platform_admin() or exists (select 1 from public.profiles p where p.id = auth.uid() and p.status = 'active' and p.role in ('institutionAdmin', 'universityCoordinator') and p.institution_id = logbook_template_versions.institution_id)
 );
 create policy report_template_versions_scoped_select on public.report_template_versions for select to authenticated using (
-  public.is_platform_admin() or exists (select 1 from public.profiles p where p.id = auth.uid() and p.status = 'active' and p.institution_id = report_template_versions.institution_id)
+  public.is_platform_admin() or exists (select 1 from public.profiles p where p.id = auth.uid() and p.status = 'active' and p.role in ('institutionAdmin', 'universityCoordinator') and p.institution_id = report_template_versions.institution_id)
 );
 create policy report_exports_scoped_select on public.report_exports for select to authenticated using (
-  public.is_platform_admin() or created_by = auth.uid() or exists (select 1 from public.profiles p where p.id = auth.uid() and p.status = 'active' and p.institution_id = report_exports.institution_id)
+  public.is_platform_admin() or created_by = auth.uid() or exists (select 1 from public.profiles p where p.id = auth.uid() and p.status = 'active' and p.role in ('institutionAdmin', 'universityCoordinator') and p.institution_id = report_exports.institution_id)
 );
 
 revoke insert, update, delete on public.institution_programmes, public.institution_configuration_versions, public.logbook_template_versions, public.report_template_versions, public.report_exports from authenticated;

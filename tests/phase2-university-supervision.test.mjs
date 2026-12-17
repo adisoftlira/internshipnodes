@@ -5,6 +5,7 @@ import test from 'node:test';
 const migration = fs.readFileSync('supabase/migrations/20261213090000_phase2_university_supervision_assessment.sql', 'utf8');
 const api = fs.readFileSync('supabase/functions/app-api/index.ts', 'utf8');
 const page = fs.readFileSync('src/pages/UniversitySupervisionPage.tsx', 'utf8');
+const coordinatorPage = fs.readFileSync('src/pages/CoordinatorDashboardPage.tsx', 'utf8');
 
 function weighted(scores, criteria) {
   return scores.reduce((total, score, index) => total + (score / criteria[index].max) * criteria[index].weight, 0);
@@ -48,6 +49,11 @@ test('visit records support physical and virtual meetings with structured follow
   assert.match(page, /Physical/);
   assert.match(page, /Virtual/);
   assert.match(page, /Follow-up date/);
+});
+
+test('completed coordinator visits reject missing or whitespace-only notes server-side', () => {
+  assert.match(api, /visitStatus === 'completed' && !notes/);
+  assert.match(coordinatorPage, /Completed visits require notes/);
 });
 
 test('submitted and finalised assessments cannot be silently overwritten', () => {

@@ -109,6 +109,7 @@ grant select on public.placement_history to authenticated;
 grant update (display_name, phone, town, region, position, contact_email,
   course, study_year, graduation_year, skills_and_interests,
   preferred_internship_field, preferred_internship_location,
+  biography, education, experience, linkedin_url, portfolio_url, github_url,
   organization_type, organization_address, organization_description,
   organization_website, organization_official_phone,
   organization_registration_number, interns_per_cycle,
@@ -116,7 +117,7 @@ grant update (display_name, phone, town, region, position, contact_email,
   institution_address, department, institution_website,
   official_institutional_email, accreditation_details,
   faculties_participating, students_expected_on_placement,
-  directory_visible, last_seen_at)
+  directory_visible, directory_visibility, last_seen_at)
   on public.profiles to authenticated;
 grant update (name, type, industry, town, region, address, website,
   description, official_phone, contact_email)
@@ -129,7 +130,9 @@ grant update (name, type, industry, town, region, address, website,
 grant insert, update on public.placement_requests to authenticated;
 grant insert on public.placement_change_requests to authenticated;
 grant insert on public.logbook_entries to authenticated;
-grant update on public.logbook_entries to authenticated;
+-- Legacy logbook review is server-authoritative. Do not expose direct host
+-- UPDATE, which would allow PostgREST callers to bypass field/state checks.
+revoke update on public.logbook_entries from authenticated;
 grant insert on public.logbook_reviews to authenticated;
 grant insert, update, delete on public.student_skills to authenticated;
 grant insert on public.coordinator_visits to authenticated;
