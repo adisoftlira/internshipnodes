@@ -40,7 +40,7 @@ grant select (id, title, role, discipline, town, district, region,
   on public.internship_listings to anon, authenticated;
 grant select (id, title, start_at, venue, category, description, status, created_at)
   on public.events to anon, authenticated;
-grant select (id, title, body, category, description, status, created_at)
+grant select (id, title, body, category, status, created_at)
   on public.resources, public.templates, public.news to anon, authenticated;
 grant select (id, question, answer, status, created_at)
   on public.faqs to anon, authenticated;
