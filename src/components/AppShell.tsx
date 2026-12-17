@@ -163,10 +163,10 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
         <p>Connecting practical learning</p>
       </div>}
-      <div className={`route-transition${routeTransition ? ' route-transition--visible' : ''}`} role="status" aria-live="polite" aria-label={routeTransition ? 'Loading next page' : undefined}>
+      {routeTransition && <div className="route-transition route-transition--visible" role="status" aria-live="polite" aria-label="Loading next page">
         <span className="route-transition__bar" aria-hidden="true" />
         <span className="route-transition__label">Loading next page…</span>
-      </div>
+      </div>}
       <div className="flag-strip" aria-hidden="true" />
       <header className="site-header reference-header">
         <div className="header-inner">
