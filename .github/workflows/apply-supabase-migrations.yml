@@ -103,6 +103,7 @@ jobs:
           test -f supabase/migrations/20261217120000_sec004_restore_authenticated_profile_read.sql
           test -f supabase/migrations/20261217130000_media_collections.sql
           test -f supabase/migrations/20261218100000_admin_registration_approval_hardening.sql
+          test -f supabase/migrations/20261218130000_email_system_foundation.sql
 
           # The target already records these three earlier migrations. Keep local
           # placeholders so db push can reconcile history without replaying them.
@@ -139,6 +140,7 @@ jobs:
           cp supabase/migrations/20261217120000_sec004_restore_authenticated_profile_read.sql /tmp/release-migrations/
           cp supabase/migrations/20261217130000_media_collections.sql /tmp/release-migrations/
           cp supabase/migrations/20261218100000_admin_registration_approval_hardening.sql /tmp/release-migrations/
+          cp supabase/migrations/20261218130000_email_system_foundation.sql /tmp/release-migrations/
 
           mv supabase/migrations /tmp/repository-migrations
           mv /tmp/release-migrations supabase/migrations
