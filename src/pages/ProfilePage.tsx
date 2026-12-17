@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { Card, PageHeading, Tag } from '../components/ui';
-import { callApi } from '../lib/api';
+import { callApi, clearApiCaches } from '../lib/api';
 import { useAuth } from '../lib/AuthContext';
 import { putSignedFile } from '../lib/fileUpload';
 
@@ -62,7 +62,7 @@ export function ProfilePage() {
         await callApi('completeProfileUpload', { kind, path: upload.path, fileName: document.name, contentType: document.type, size: document.size });
         setDocument(null);
       }
-      await refreshProfile(); setMessage('Your profile has been saved.');
+      clearApiCaches(); await refreshProfile(); setMessage('Your profile has been saved.');
     }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Profile could not be saved.'); }
     finally { setSaving(false); }

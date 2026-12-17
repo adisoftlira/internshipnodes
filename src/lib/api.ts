@@ -31,7 +31,7 @@ const READ_ACTIONS = new Set([
 ]);
 const PUBLIC_CACHE_ACTIONS = new Set([
   'getPublicInternshipListings', 'getPublicInternshipDetail', 'getPublicContent', 'getPublicSitePage',
-  'getPublicSiteSettings', 'getPublicInstitutions', 'getPublicInstitutionDetail', 'getPublicOrganizations', 'getPublicOrganizationDetail', 'getPublicInsights', 'getPublicStudentDirectory', 'getPublicStudentProfile',
+  'getPublicSiteSettings', 'getPublicInstitutions', 'getPublicInstitutionDetail', 'getPublicOrganizations', 'getPublicOrganizationDetail', 'getPublicInsights',
   'getPublicSiteImages',
 ]);
 const inFlight = new Map<string, Promise<unknown>>();
