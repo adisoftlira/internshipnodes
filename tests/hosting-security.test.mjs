@@ -21,6 +21,7 @@ test('the browser tab uses the existing site monogram as its icon', () => {
 
 test('the global Tawk.to widget embed is included exactly once', () => {
   assert.equal(tawkBootstrap.split('https://embed.tawk.to/6b22978e0181e9440f6cd94f/1k9vi01ul').length - 1, 1);
+  assert.match(tawkBootstrap, /Tawk_API\.onLoad=function\(\)\{[\s\S]*Tawk_API\.showWidget\(\)/);
   assert.match(indexHtml, /<script type="text\/javascript" src="\/tawk-widget\.js"><\/script>/);
   assert.match(indexHtml, /<!--Start of Tawk\.to Script-->/);
   assert.match(indexHtml, /<!--End of Tawk\.to Script-->/);
