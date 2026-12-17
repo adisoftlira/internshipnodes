@@ -12,6 +12,7 @@ const safeCleanupMigration = await readFile(new URL('supabase/migrations/2026121
 const assignmentMigration = await readFile(new URL('supabase/migrations/20261214160000_public_website_image_assignments.sql', root), 'utf8');
 const homepageImageMigration = await readFile(new URL('supabase/migrations/20261215090000_homepage_internship_experience_image_slot.sql', root), 'utf8');
 const mediaFormatMigration = await readFile(new URL('supabase/migrations/20261215120000_media_format_support.sql', root), 'utf8');
+const collectionsMigration = await readFile(new URL('supabase/migrations/20261217130000_media_collections.sql', root), 'utf8');
 const ui = await readFile(new URL('src/pages/AdminMediaLibrary.tsx', root), 'utf8');
 const uploader = await readFile(new URL('src/lib/fileUpload.ts', root), 'utf8');
 const apiClient = await readFile(new URL('src/lib/api.ts', root), 'utf8');
@@ -23,6 +24,7 @@ const resources = await readFile(new URL('src/pages/ResourcesPage.tsx', root), '
 const placementDetails = await readFile(new URL('src/pages/PlacementExtensions.tsx', root), 'utf8');
 const migrationWorkflow = await readFile(new URL('.github/workflows/apply-supabase-migrations.yml', root), 'utf8');
 const schemaVerifier = await readFile(new URL('scripts/verify-production-schema.sh', root), 'utf8');
+const productionSchemaVerifier = schemaVerifier;
 const contains = (source, pattern, message) => assert.ok(pattern.test(source), message);
 
 test('media uploads are image-only, size-bounded, and use randomized scoped R2 keys', () => {
@@ -188,4 +190,28 @@ test('upload cleanup and orphan reconciliation are admin-only, bounded, and retr
   contains(safeCleanupMigration, /website_image_assignments_require_active_asset/, 'assignment writes must lock and reject assets being deleted');
   contains(safeCleanupMigration, /ON DELETE SET NULL/, 'replacement history must not prevent safe asset purge');
   contains(apiClient, /'listIncompleteMediaUploads', 'listOrphanedMediaObjects'/, 'reconciliation reads must use the safe read retry path');
+});
+
+
+test('media collections are additive, admin-controlled, and public delivery is strictly filtered', () => {
+  contains(collectionsMigration, /CREATE TABLE IF NOT EXISTS public\.media_collections[\s\S]*?key text NOT NULL UNIQUE[\s\S]*?created_by uuid[\s\S]*?updated_at timestamptz/, 'collections must have stable keys and audit timestamps');
+  contains(collectionsMigration, /CREATE TABLE IF NOT EXISTS public\.media_collection_assets[\s\S]*?media_asset_id uuid NOT NULL REFERENCES public\.media_assets\(id\)[\s\S]*?active boolean[\s\S]*?sort_order integer/, 'collection members must preserve media asset references and ordering');
+  contains(collectionsMigration, /CREATE TABLE IF NOT EXISTS public\.website_image_collection_mappings[\s\S]*?slot_key text PRIMARY KEY[\s\S]*?auto_rotate boolean[\s\S]*?rotation_interval_ms integer/, 'slot mappings must support rotation controls');
+  contains(api, /case 'listMediaCollections':[\s\S]*?mustAdmin\(\)[\s\S]*?media_collections/, 'collection listing must be administrator-only');
+  contains(api, /case 'createMediaCollection':[\s\S]*?mustAdmin\(\)[\s\S]*?created_by: actor!\.id/, 'collection creation must be administrator-only and audited');
+  contains(api, /case 'saveWebsiteImageCollectionMapping':[\s\S]*?mustAdmin\(\)[\s\S]*?website_image_collection_mappings/, 'collection mapping writes must be administrator-only');
+  contains(api, /case 'getAdminWebsiteImageSlots':[\s\S]*?collectionMapping/, 'admin slot reads must expose collection mappings');
+  contains(api, /case 'getPublicSiteImages':[\s\S]*?website_image_collection_mappings'[\s\S]*?eq\('active', true\)[\s\S]*?media_collection_assets'[\s\S]*?eq\('active', true\)/, 'public collection reads must require active mappings, collections, and members');
+  contains(api, /media_assets'[\s\S]*?eq\('status', 'published'\)\.eq\('is_public', true\)[\s\S]*?eq\('storage_state', 'active'\)[\s\S]*?collectionsBySlot/, 'collection delivery must filter published public active assets before signing');
+  contains(api, /return \{ images, collections: collectionsBySlot \}/, 'public delivery must retain legacy images and add a collections map without fallback');
+  contains(migrationWorkflow, /20261217130000_media_collections\.sql/, 'the production workflow must apply the collection migration');
+  contains(productionSchemaVerifier, /\('20261217130000'\)[\s\S]*media_collections[\s\S]*media_collection_assets[\s\S]*website_image_collection_mappings/, 'the production schema gate must require the collection migration and tables');
+});
+
+test('homepage galleries stay isolated by explicit section mapping and rotation settings', () => {
+  contains(home, /home\.hero[\s\S]*home\.student-opportunities[\s\S]*home\.employer-partnerships[\s\S]*home\.institution-partnerships[\s\S]*home\.internship-experience[\s\S]*home\.partner-network/, 'each homepage section must request its own collection slot');
+  contains(home, /gallery\('home\.partner-network'/, 'the partner network must not reuse the institution collection');
+  assert.doesNotMatch(home, /const galleryImages|items=\{galleryImages\}/, 'homepage sections must not share one global gallery array');
+  contains(carousel, /rotationEnabled\?\.[\s\S]*rotationIntervalMs|rotationEnabled\?: boolean/, 'carousel rotation must be configurable per section');
+  contains(carousel, /Math\.max\(1000, rotationIntervalMs\)/, 'rotation interval must be bounded and instance-specific');
 });

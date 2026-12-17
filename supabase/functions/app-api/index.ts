@@ -61,6 +61,7 @@ const PUBLIC_IMAGE_SLOTS = [
   { key: 'home.institution-partnerships', label: 'Institution partnerships section', description: 'Wide visual for verified institution partnerships.', dimensions: '1600 × 700 px', aspectRatio: '16:7' },
   { key: 'home.employer-partnerships', label: 'Employer partnerships section', description: 'Image shown with the host-organisation partnership doorway.', dimensions: '1200 × 900 px', aspectRatio: '4:3' },
   { key: 'home.internship-experience', label: 'Internship experience story', description: 'Photo accompanying the homepage story about workplace learning and the digital logbook.', dimensions: '1600 × 900 px', aspectRatio: '16:9' },
+  { key: 'home.partner-network', label: 'Partner network gallery', description: 'Images shown beside the verified partner institution network.', dimensions: '1600 × 700 px', aspectRatio: '16:7' },
 ];
 const LISTING_CHANGE_FIELDS: Record<string, string> = {
   title: 'title', role: 'role', discipline: 'discipline', town: 'town', district: 'district', region: 'region',
@@ -229,9 +230,15 @@ async function verifyUploadedObject(config: R2Config, key: string, expected: { c
   catch (error) { return fail(400, 'INVALID_FILE', error instanceof MediaValidationError ? error.message : 'The file contents are not a supported media file.'); }
 }
 async function mediaAssetAssignmentSlots(db: SupabaseClient, assetId: string): Promise<string[]> {
-  const { data, error } = await db.from('website_image_assignments').select('slot_key').eq('media_asset_id', assetId).order('slot_key');
-  if (error) throw error;
-  return (data ?? []).map((row) => String((row as Dict).slot_key));
+  const [assignments, members] = await Promise.all([
+    db.from('website_image_assignments').select('slot_key').eq('media_asset_id', assetId).order('slot_key'),
+    db.from('media_collection_assets').select('collection_id').eq('media_asset_id', assetId).order('collection_id'),
+  ]);
+  if (assignments.error) throw assignments.error;
+  if (members.error && members.error.code !== '42P01') throw members.error;
+  const assignmentSlots = (assignments.data ?? []).map((row) => String((row as Dict).slot_key));
+  const collectionIds = (members.data ?? []).map((row) => `collection:${String((row as Dict).collection_id)}`);
+  return [...assignmentSlots, ...collectionIds].sort();
 }
 function failReferencedMediaAsset(slots: string[]): never {
   const visible = slots.slice(0, 12);
@@ -644,13 +651,14 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
     case 'getPublicSiteImages': {
       if (!Array.isArray(payload.keys) || payload.keys.length > 500) fail(400, 'INVALID_INPUT', 'Provide up to 500 image slot keys.');
       const keys = [...new Set(payload.keys.map(publicImageSlotKey))];
-      if (!keys.length) return { images: {} };
+      if (!keys.length) return { images: {}, collections: {} };
       const { data: assignments, error } = await service().from('website_image_assignments').select('slot_key,media_asset_id,alt_text').in('slot_key', keys).eq('status', 'published');
       if (error) throw error;
       const rows = (assignments ?? []) as Dict[];
       const assetIds = [...new Set(rows.map((row) => String(row.media_asset_id)))];
-      if (!assetIds.length) return { images: {} };
-      const { data: assets, error: assetError } = await service().from('media_assets').select('id,object_key,content_type,media_kind,duration_seconds,category').in('id', assetIds).eq('status', 'published').eq('is_public', true).is('deleted_at', null).eq('storage_state', 'active');
+      const { data: assets, error: assetError } = assetIds.length
+        ? await service().from('media_assets').select('id,object_key,content_type,media_kind,duration_seconds,category').in('id', assetIds).eq('status', 'published').eq('is_public', true).is('deleted_at', null).eq('storage_state', 'active')
+        : { data: [], error: null };
       if (assetError) throw assetError;
       const assetMap = new Map((assets ?? []).map((asset) => [String((asset as Dict).id), asset as Dict]));
       const dynamicIds: Record<string, string[]> = { placement: [], institution: [], organization: [], template: [] };
@@ -680,7 +688,39 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
         if (!asset || ['profile', 'evidence'].includes(String(asset.category))) continue;
         images[key] = { src: await signedDownloadUrl(r2Config(), String(asset.object_key), String(asset.content_type), 3600), altText: String(row.alt_text), contentType: String(asset.content_type), mediaKind: String(asset.media_kind ?? (String(asset.content_type).startsWith('video/') ? 'video' : 'image')), durationSeconds: asset.duration_seconds == null ? null : Number(asset.duration_seconds) };
       }
-      return { images };
+      const { data: mappings, error: mappingError } = await service().from('website_image_collection_mappings').select('slot_key,collection_id,auto_rotate,rotation_interval_ms').in('slot_key', keys).eq('active', true);
+      if (mappingError) throw mappingError;
+      const mappingRows = (mappings ?? []) as Dict[];
+      const collectionIds = [...new Set(mappingRows.map((row) => String(row.collection_id)))];
+      const { data: collections, error: collectionError } = collectionIds.length
+        ? await service().from('media_collections').select('id,key,name,description,sort_order').in('id', collectionIds).eq('active', true)
+        : { data: [], error: null };
+      if (collectionError) throw collectionError;
+      const activeCollections = new Map((collections ?? []).map((row) => [String((row as Dict).id), row as Dict]));
+      const { data: members, error: memberError } = collectionIds.length
+        ? await service().from('media_collection_assets').select('collection_id,media_asset_id,sort_order').in('collection_id', collectionIds).eq('active', true).order('sort_order')
+        : { data: [], error: null };
+      if (memberError) throw memberError;
+      const memberRows = (members ?? []) as Dict[];
+      const collectionAssetIds = [...new Set(memberRows.map((row) => String(row.media_asset_id)))];
+      const { data: collectionAssets, error: collectionAssetError } = collectionAssetIds.length
+        ? await service().from('media_assets').select('id,object_key,content_type,media_kind,duration_seconds,category,alt_text').in('id', collectionAssetIds).eq('status', 'published').eq('is_public', true).is('deleted_at', null).eq('storage_state', 'active')
+        : { data: [], error: null };
+      if (collectionAssetError) throw collectionAssetError;
+      const collectionAssetMap = new Map((collectionAssets ?? []).map((asset) => [String((asset as Dict).id), asset as Dict]));
+      const collectionsBySlot: Dict = {};
+      for (const mapping of mappingRows) {
+        const collection = activeCollections.get(String(mapping.collection_id));
+        if (!collection) continue;
+        const items: Dict[] = [];
+        for (const member of memberRows.filter((candidate) => String(candidate.collection_id) === String(mapping.collection_id))) {
+          const asset = collectionAssetMap.get(String(member.media_asset_id));
+          if (!asset || ['profile', 'evidence'].includes(String(asset.category))) continue;
+          items.push({ src: await signedDownloadUrl(r2Config(), String(asset.object_key), String(asset.content_type), 3600), altText: String(asset.alt_text ?? ''), contentType: String(asset.content_type), mediaKind: String(asset.media_kind ?? (String(asset.content_type).startsWith('video/') ? 'video' : 'image')), durationSeconds: asset.duration_seconds == null ? null : Number(asset.duration_seconds), sortOrder: Number(member.sort_order) });
+        }
+        if (items.length) collectionsBySlot[String(mapping.slot_key)] = { key: String(collection.key), name: String(collection.name), description: collection.description == null ? null : String(collection.description), autoRotate: mapping.auto_rotate === true, rotationIntervalMs: Number(mapping.rotation_interval_ms), items };
+      }
+      return { images, collections: collectionsBySlot };
     }
     case 'getPublicOrganizations': {
       let query = client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY')).from('public_organizations').select('*').order('name').limit(300);
@@ -2697,16 +2737,89 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       await audit(ctx, 'media_asset_deleted', 'media_asset', assetId, null, null);
       return { id: assetId };
     }
+    case 'listMediaCollections': {
+      mustAdmin();
+      const { data, error } = await service().from('media_collections').select('id,key,name,description,active,sort_order,created_by,updated_by,created_at,updated_at').order('sort_order').order('name').limit(500);
+      if (error) throw error;
+      const { data: members, error: memberError } = await service().from('media_collection_assets').select('id,collection_id,media_asset_id,active,sort_order,created_by,updated_by,created_at,updated_at').order('sort_order').limit(5000);
+      if (memberError) throw memberError;
+      const { data: mappings, error: mappingError } = await service().from('website_image_collection_mappings').select('slot_key,collection_id,active,auto_rotate,rotation_interval_ms,updated_by,created_at,updated_at').order('slot_key').limit(1200);
+      if (mappingError) throw mappingError;
+      return { collections: (data ?? []).map(camel), members: (members ?? []).map(camel), mappings: (mappings ?? []).map(camel) };
+    }
+    case 'createMediaCollection': {
+      mustAdmin();
+      const key = text(payload.key, 'Collection key', 120).toLowerCase();
+      if (!/^[a-z0-9][a-z0-9._-]{0,119}$/.test(key)) fail(400, 'INVALID_INPUT', 'Collection key must use lowercase letters, numbers, dots, underscores, or hyphens.');
+      const row = { key, name: text(payload.name, 'Collection name', 200), description: text(payload.description, 'Description', 2000, false) || null, active: payload.active === undefined ? true : payload.active === true, sort_order: integer(payload.sortOrder ?? 0, 'Sort order', 0, 1000000), created_by: actor!.id, updated_by: actor!.id };
+      const { data, error } = await service().from('media_collections').insert(row).select('id,key,name,description,active,sort_order,created_by,updated_by,created_at,updated_at').single();
+      if (error) throw error;
+      await audit(ctx, 'media_collection_created', 'media_collection', String((data as Dict).id), null, { key });
+      return { collection: camel(data) };
+    }
+    case 'updateMediaCollection': {
+      mustAdmin();
+      const id = uuid(payload.id, 'Collection ID');
+      const changes: Dict = { updated_by: actor!.id, updated_at: new Date().toISOString() };
+      if (payload.key !== undefined) { const key = text(payload.key, 'Collection key', 120).toLowerCase(); if (!/^[a-z0-9][a-z0-9._-]{0,119}$/.test(key)) fail(400, 'INVALID_INPUT', 'Collection key is invalid.'); changes.key = key; }
+      if (payload.name !== undefined) changes.name = text(payload.name, 'Collection name', 200);
+      if (payload.description !== undefined) changes.description = text(payload.description, 'Description', 2000, false) || null;
+      if (payload.active !== undefined) { if (typeof payload.active !== 'boolean') fail(400, 'INVALID_INPUT', 'Active must be boolean.'); changes.active = payload.active; }
+      if (payload.sortOrder !== undefined) changes.sort_order = integer(payload.sortOrder, 'Sort order', 0, 1000000);
+      const { data, error } = await service().from('media_collections').update(changes).eq('id', id).select('id,key,name,description,active,sort_order,created_by,updated_by,created_at,updated_at').maybeSingle();
+      if (error) throw error; if (!data) fail(404, 'NOT_FOUND', 'The collection was not found.');
+      await audit(ctx, 'media_collection_updated', 'media_collection', id, null, { fields: Object.keys(changes) });
+      return { collection: camel(data) };
+    }
+    case 'deleteMediaCollection': {
+      mustAdmin(); const id = uuid(payload.id, 'Collection ID');
+      const { data, error } = await service().from('media_collections').delete().eq('id', id).select('id').maybeSingle();
+      if (error) throw error; if (!data) fail(404, 'NOT_FOUND', 'The collection was not found.');
+      await audit(ctx, 'media_collection_deleted', 'media_collection', id, null, null); return { id };
+    }
+    case 'addMediaCollectionMember': {
+      mustAdmin(); const collectionId = uuid(payload.collectionId, 'Collection ID'); const assetId = uuid(payload.assetId, 'Media asset ID');
+      const { data: asset, error: assetError } = await service().from('media_assets').select('id,status,is_public,category').eq('id', assetId).eq('storage_state', 'active').is('deleted_at', null).maybeSingle();
+      if (assetError) throw assetError; if (!asset) fail(404, 'NOT_FOUND', 'The selected media asset is unavailable.');
+      if (['profile', 'evidence'].includes(String((asset as Dict).category))) fail(400, 'INVALID_INPUT', 'Private profile images and logbook evidence cannot be collection members.');
+      const row = { collection_id: collectionId, media_asset_id: assetId, active: payload.active === undefined ? true : payload.active === true, sort_order: integer(payload.sortOrder ?? 0, 'Sort order', 0, 1000000), created_by: actor!.id, updated_by: actor!.id };
+      const { data, error } = await service().from('media_collection_assets').insert(row).select('id,collection_id,media_asset_id,active,sort_order,created_by,updated_by,created_at,updated_at').single();
+      if (error) throw error; await audit(ctx, 'media_collection_member_added', 'media_collection', collectionId, null, { assetId }); return { member: camel(data) };
+    }
+    case 'updateMediaCollectionMember': {
+      mustAdmin(); const id = uuid(payload.id, 'Collection member ID'); const changes: Dict = { updated_by: actor!.id, updated_at: new Date().toISOString() };
+      if (payload.active !== undefined) { if (typeof payload.active !== 'boolean') fail(400, 'INVALID_INPUT', 'Active must be boolean.'); changes.active = payload.active; }
+      if (payload.sortOrder !== undefined) changes.sort_order = integer(payload.sortOrder, 'Sort order', 0, 1000000);
+      const { data, error } = await service().from('media_collection_assets').update(changes).eq('id', id).select('id,collection_id,media_asset_id,active,sort_order,created_by,updated_by,created_at,updated_at').maybeSingle();
+      if (error) throw error; if (!data) fail(404, 'NOT_FOUND', 'The collection member was not found.'); return { member: camel(data) };
+    }
+    case 'removeMediaCollectionMember': {
+      mustAdmin(); const id = uuid(payload.id, 'Collection member ID'); const { data, error } = await service().from('media_collection_assets').delete().eq('id', id).select('id,collection_id,media_asset_id').maybeSingle();
+      if (error) throw error; if (!data) return { id, removed: false }; await audit(ctx, 'media_collection_member_removed', 'media_collection', String((data as Dict).collection_id), null, { memberId: id }); return { id, removed: true };
+    }
+    case 'reorderMediaCollectionMembers': {
+      mustAdmin(); const collectionId = uuid(payload.collectionId, 'Collection ID'); if (!Array.isArray(payload.memberIds) || payload.memberIds.length > 500) fail(400, 'INVALID_INPUT', 'Member IDs must be an array of up to 500 items.');
+      for (const [sortOrder, memberId] of payload.memberIds.entries()) { const id = uuid(memberId, 'Collection member ID'); const { error } = await service().from('media_collection_assets').update({ sort_order: sortOrder, updated_by: actor!.id, updated_at: new Date().toISOString() }).eq('id', id).eq('collection_id', collectionId); if (error) throw error; }
+      return { collectionId, reordered: payload.memberIds.length };
+    }
+    case 'saveWebsiteImageCollectionMapping': {
+      mustAdmin(); const slotKey = publicImageSlotKey(payload.slotKey); const collectionId = uuid(payload.collectionId, 'Collection ID'); const row = { slot_key: slotKey, collection_id: collectionId, active: payload.active === undefined ? true : payload.active === true, auto_rotate: payload.autoRotate === undefined ? true : payload.autoRotate === true, rotation_interval_ms: integer(payload.rotationIntervalMs ?? 8000, 'Rotation interval', 1000, 86400000), updated_by: actor!.id, updated_at: new Date().toISOString() };
+      const { data, error } = await service().from('website_image_collection_mappings').upsert(row, { onConflict: 'slot_key' }).select('slot_key,collection_id,active,auto_rotate,rotation_interval_ms,updated_by,created_at,updated_at').single(); if (error) throw error; await audit(ctx, 'website_image_collection_mapping_saved', 'website_image_slot', slotKey, null, { collectionId }); return { mapping: camel(data) };
+    }
+    case 'removeWebsiteImageCollectionMapping': {
+      mustAdmin(); const slotKey = publicImageSlotKey(payload.slotKey); const { data, error } = await service().from('website_image_collection_mappings').delete().eq('slot_key', slotKey).select('slot_key,collection_id').maybeSingle(); if (error) throw error; if (!data) return { slotKey, removed: false }; await audit(ctx, 'website_image_collection_mapping_removed', 'website_image_slot', slotKey, null, { collectionId: (data as Dict).collection_id }); return { slotKey, removed: true };
+    }
     case 'getAdminWebsiteImageSlots': {
       mustAdmin();
-      const [placements, institutions, organizations, templates, assignments] = await Promise.all([
+      const [placements, institutions, organizations, templates, assignments, collectionMappings] = await Promise.all([
         service().from('internship_listings').select('id,title,role,status').order('title').limit(300),
         service().from('institutions').select('id,name').eq('status', 'verified').order('name').limit(300),
         service().from('organizations').select('id,name').eq('status', 'verified').order('name').limit(300),
         service().from('templates').select('id,title').eq('status', 'published').order('title').limit(300),
         service().from('website_image_assignments').select('slot_key,media_asset_id,alt_text,status,published_at,updated_at').order('slot_key').limit(1200),
+        service().from('website_image_collection_mappings').select('slot_key,collection_id,active,auto_rotate,rotation_interval_ms,updated_at').order('slot_key').limit(1200),
       ]);
-      for (const result of [placements, institutions, organizations, templates, assignments]) if (result.error) throw result.error;
+      for (const result of [placements, institutions, organizations, templates, assignments, collectionMappings]) if (result.error) throw result.error;
       const targets = [
         ...(placements.data ?? []).map((row) => ({ key: `placement:${String((row as Dict).id).toLowerCase()}`, label: `Placement card: ${String((row as Dict).title || (row as Dict).role || 'Placement')}`, description: 'Public placement card image.', dimensions: '1200 × 900 px', aspectRatio: '4:3' })),
         ...(institutions.data ?? []).map((row) => ({ key: `institution:${String((row as Dict).id).toLowerCase()}`, label: `Institution profile: ${String((row as Dict).name)}`, description: 'Verified institution directory and homepage card image.', dimensions: '1200 × 900 px', aspectRatio: '4:3' })),
@@ -2722,10 +2835,11 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       if (assetError) throw assetError;
       const assetMap = new Map((assets ?? []).map((asset) => [String((asset as Dict).id), camel(asset) as Dict]));
       const assignmentMap = new Map(rows.map((row) => [String(row.slot_key), row]));
+      const collectionMappingMap = new Map(((collectionMappings.data ?? []) as Dict[]).map((row) => [String(row.slot_key), row]));
       return { slots: allSlots.map((slot) => {
         const row = assignmentMap.get(slot.key);
         const asset = row ? assetMap.get(String(row.media_asset_id)) : undefined;
-        return { ...slot, supportedImageTypes: 'JPEG, PNG, animated GIF/WebP, MP4, WebM (videos up to 10 seconds)', publicationStatus: row ? row.status : 'unassigned', assignment: row ? { assetId: row.media_asset_id, altText: row.alt_text, status: row.status, publishedAt: row.published_at, updatedAt: row.updated_at, asset: asset ?? null } : null };
+        return { ...slot, supportedImageTypes: 'JPEG, PNG, animated GIF/WebP, MP4, WebM (videos up to 10 seconds)', publicationStatus: row ? row.status : 'unassigned', assignment: row ? { assetId: row.media_asset_id, altText: row.alt_text, status: row.status, publishedAt: row.published_at, updatedAt: row.updated_at, asset: asset ?? null } : null, collectionMapping: collectionMappingMap.has(slot.key) ? camel(collectionMappingMap.get(slot.key)) : null };
       }) };
     }
     case 'saveWebsiteImageAssignment': {

@@ -8,7 +8,24 @@ async function mockHomepage(context) {
     if (action === 'getPublicInstitutions') data = { records: [] };
     if (action === 'getPublicInternshipListings' || action === 'getPublicContent') data = { records: [] };
     if (action === 'getPublicInsights') data = { totals: { activeUsers: 0, activeStudents: 0, placedStudents: 0, completedPlacements: 0, verifiedOrganizations: 0, verifiedInstitutions: 0 } };
-    if (action === 'getPublicSiteImages') data = { images: {} };
+    if (action === 'getPublicSiteImages') data = {
+      images: {},
+      collections: {
+        'home.hero': {
+          key: 'hero-fixture',
+          name: 'Hero fixture collection',
+          autoRotate: true,
+          rotationIntervalMs: 4500,
+          items: Array.from({ length: 5 }, (_, index) => ({
+            src: `/fixture-hero-${index}.webp`,
+            altText: `Fixture hero image ${index + 1}`,
+            contentType: 'image/webp',
+            mediaKind: 'image',
+            sortOrder: index,
+          })),
+        },
+      },
+    };
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data }) });
   });
 }
