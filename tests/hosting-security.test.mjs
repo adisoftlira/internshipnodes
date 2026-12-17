@@ -10,12 +10,16 @@ const frontend = await Promise.all((await readdir(new URL('../src/pages/', impor
 const indexHtml = await readFile(new URL('index.html', root), 'utf8');
 const tawkBootstrap = await readFile(new URL('public/tawk-widget.js', root), 'utf8');
 const siteLogo = await readFile(new URL('../public/PolishedInternshipNodeMonogramLogo.png', import.meta.url));
+const optimizedSiteLogo = await readFile(new URL('../public/PolishedInternshipNodeMonogramLogo.webp', import.meta.url));
 
 const headers = firebase.hosting.headers.flatMap((entry) => entry.headers);
 const header = (name) => headers.find((entry) => entry.key.toLowerCase() === name.toLowerCase())?.value;
 
-test('the browser tab uses the existing site monogram as its icon', () => {
-  assert.match(indexHtml, /<link rel="icon" type="image\/png" href="\/PolishedInternshipNodeMonogramLogo\.png"\s*\/>/);
+test('the browser tab uses the compact WebP monogram while preserving the original PNG', () => {
+  assert.match(indexHtml, /<link rel="icon" type="image\/webp" href="\/PolishedInternshipNodeMonogramLogo\.webp"\s*\/>/);
+  assert.equal(optimizedSiteLogo.subarray(0, 4).toString('ascii'), 'RIFF');
+  assert.equal(optimizedSiteLogo.subarray(8, 12).toString('ascii'), 'WEBP');
+  assert.ok(optimizedSiteLogo.byteLength < 60 * 1024);
   assert.deepEqual([...siteLogo.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 });
 

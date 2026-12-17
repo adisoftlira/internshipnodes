@@ -131,7 +131,7 @@ export function EditorialImageCarousel({
       onPointerUp={onPointerUp}
       onPointerCancel={() => { pointerStart.current = null; }}
     >
-      {arrangement.map(({ item, slot }) => <figure
+      {inViewport && arrangement.map(({ item, slot }) => <figure
         className={`editorial-gallery__frame editorial-gallery__frame--${slot + 1}`}
         key={`${activeIndex}-${item.key}`}
         aria-label={slot === 0 ? `${item.caption}, composition ${activeIndex + 1} of ${items.length}` : undefined}

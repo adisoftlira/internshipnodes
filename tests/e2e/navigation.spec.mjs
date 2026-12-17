@@ -301,10 +301,14 @@ test('homepage photos and quick navigation stay usable across phone, tablet, des
   await page.goto('/');
   await expect(page.locator('.editorial-hero img.home-managed-image--hero')).toHaveAttribute('loading', 'eager');
   await expect(page.locator('.editorial-hero img.home-managed-image--hero')).toHaveAttribute('fetchpriority', 'high');
-  await expect(page.locator('.lifecycle-feature__image .editorial-gallery__frame--1 img')).toHaveAttribute('loading', 'lazy');
+  const featureGallery = page.locator('.lifecycle-feature__image .editorial-gallery');
+  await featureGallery.scrollIntoViewIfNeeded();
+  await expect(featureGallery.locator('.editorial-gallery__frame--1 img')).toHaveAttribute('loading', 'lazy');
+  await expect(featureGallery.locator('.editorial-gallery__frame--1 img')).toHaveAttribute('alt', 'Colleagues learning together during a workplace project');
   await page.locator('.site-main img.home-managed-image').evaluateAll((images) => images.forEach((image) => { image.loading = 'eager'; }));
   await expect.poll(() => page.locator('.site-main img.home-managed-image').evaluateAll((images) => images.every((image) => image.complete && image.naturalWidth > 0))).toBe(true);
-  const sizes = [375, 768, 1024, 1366, 1440, 1920, 2560];
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const sizes = [320, 360, 375, 768, 1024, 1366, 1440, 1920, 2560];
   const dock = page.getByRole('navigation', { name: 'Quick navigation' });
   for (const width of sizes) {
     await page.setViewportSize({ width, height: 950 });
@@ -319,7 +323,7 @@ test('homepage photos and quick navigation stay usable across phone, tablet, des
       const imageRect = heroImage?.getBoundingClientRect();
       return {
         scrollWidth: document.documentElement.scrollWidth,
-        viewportWidth: window.innerWidth,
+        viewportWidth: window.visualViewport?.width ?? window.innerWidth,
         dockPosition: dock ? getComputedStyle(dock).position : '',
         searchBottom: searchRect?.bottom ?? 0,
         dockLeft: dockRect?.left ?? 0,
@@ -348,9 +352,9 @@ test('homepage photos and quick navigation stay usable across phone, tablet, des
   await expect(studentCard.getByRole('link')).toBeVisible();
   await expect(studentCard.getByRole('region', { name: 'Student opportunity gallery' })).toBeVisible();
   await expect(studentCard.locator('.home-photo-caption')).toHaveText('Find your next opportunity');
+  await studentCard.locator('.editorial-gallery').scrollIntoViewIfNeeded();
   await expect(studentCard.locator('.editorial-gallery__frame--1 img')).toHaveAttribute('alt', 'Students collaborating while exploring opportunities');
   await expect(page.getByRole('link', { name: /Explore the digital logbook/ })).toBeVisible();
-  await expect(page.locator('.lifecycle-feature__image .editorial-gallery__frame--1 img')).toHaveAttribute('alt', 'Colleagues learning together during a workplace project');
   await page.setViewportSize({ width: 1440, height: 950 });
   await studentCard.hover();
   await expect.poll(() => studentCard.locator('.editorial-gallery__frame--1 .home-managed-image--tile').evaluate((image) => getComputedStyle(image).transform)).not.toBe('none');

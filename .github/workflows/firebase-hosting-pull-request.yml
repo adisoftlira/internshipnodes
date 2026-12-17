@@ -26,11 +26,22 @@ jobs:
         run: |
           test -n "$VITE_SUPABASE_URL" || { echo "::error::Missing GitHub Actions variable VITE_SUPABASE_URL"; exit 1; }
           test -n "$VITE_SUPABASE_PUBLISHABLE_KEY" || { echo "::error::Missing GitHub Actions variable VITE_SUPABASE_PUBLISHABLE_KEY"; exit 1; }
-      - run: pnpm install --frozen-lockfile && pnpm build
+      - run: pnpm install --frozen-lockfile
+      - name: Install Chromium for Playwright checks
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Build and enforce mobile performance budgets
+        run: |
+          export PLAYWRIGHT_CHROMIUM_EXECUTABLE="$(pnpm exec node -e "console.log(require('@playwright/test').chromium.executablePath())")"
+          pnpm build
+          pnpm test:perf
         env:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
           VITE_SUPABASE_APP_API_URL: ${{ vars.VITE_SUPABASE_APP_API_URL }}
+      - name: Run browser and responsive visual regression tests
+        run: |
+          export PLAYWRIGHT_CHROMIUM_EXECUTABLE="$(pnpm exec node -e "console.log(require('@playwright/test').chromium.executablePath())")"
+          pnpm test:e2e
       # Preview channels are intentionally not created here. Firebase has a
       # finite preview-channel quota, and stale channels caused every PR check
       # to fail after the build had already passed. Production deployment is

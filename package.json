@@ -8,7 +8,7 @@
     "dev": "vite --host 0.0.0.0",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "lint": "biome lint --only=correctness/noUnusedVariables --only=correctness/noUnreachable --only=correctness/noUnusedImports --only=suspicious/noDebugger --only=complexity/noUselessSwitchCase src tests/e2e/navigation.spec.mjs tests/e2e/skills-workflow.spec.mjs tests/skills-workflow.test.mjs playwright.config.mjs",
+    "lint": "biome lint --only=correctness/noUnusedVariables --only=correctness/noUnreachable --only=correctness/noUnusedImports --only=suspicious/noDebugger --only=complexity/noUselessSwitchCase src tests/e2e/navigation.spec.mjs tests/e2e/perf-001-responsive.spec.mjs tests/e2e/skills-workflow.spec.mjs tests/skills-workflow.test.mjs scripts/perf-001-budget.mjs playwright.config.mjs",
     "typecheck": "tsc --noEmit",
     "test:database-schema": "node --test tests/database-schema.test.mjs tests/phase2-6-reconciliation.test.mjs tests/phase2-7-preparation.test.mjs tests/security-grants.test.mjs",
     "test:phase1-admin-integrity": "node --test tests/phase1-admin-data-integrity.test.mjs",
@@ -25,10 +25,11 @@
     "test:media": "node --test tests/media-management.test.mjs tests/media-validation.test.mjs tests/media-lifecycle.test.mjs",
     "test:api-efficiency": "node --test tests/api-request-efficiency.test.mjs",
     "test:security-bundle": "node --test tests/frontend-security.test.mjs tests/phase3-api-security.test.mjs tests/hosting-security.test.mjs",
+    "test:perf": "node scripts/perf-001-budget.mjs",
     "test:e2e": "playwright test",
     "test:phase4": "node --test tests/phase4-production-readiness.test.mjs",
     "test:backup-workflow": "python3 tests/test_supabase_target_validation.py && node --test tests/backup-workflow.test.mjs",
-    "test:all": "pnpm typecheck && pnpm build && pnpm lint && pnpm test:database-schema && pnpm test:phase1-admin-integrity && pnpm test:phase1-db-media-security && pnpm test:sec001-organization-update && pnpm test:sec003-student-directory && pnpm test:phase2-1-oversight && pnpm test:phase2-supervision && pnpm test:phase2-admin-operations && pnpm test:skills-workflow && pnpm test:phase3-institution && pnpm test:phase3-admin-bulk && pnpm test:phase3-health && pnpm test:media && pnpm test:phase4 && pnpm test:backup-workflow && pnpm test:api-efficiency && pnpm test:security-bundle"
+    "test:all": "pnpm typecheck && pnpm build && pnpm test:perf && pnpm lint && pnpm test:database-schema && pnpm test:phase1-admin-integrity && pnpm test:phase1-db-media-security && pnpm test:sec001-organization-update && pnpm test:sec003-student-directory && pnpm test:phase2-1-oversight && pnpm test:phase2-supervision && pnpm test:phase2-admin-operations && pnpm test:skills-workflow && pnpm test:phase3-institution && pnpm test:phase3-admin-bulk && pnpm test:phase3-health && pnpm test:media && pnpm test:phase4 && pnpm test:backup-workflow && pnpm test:api-efficiency && pnpm test:security-bundle"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",
