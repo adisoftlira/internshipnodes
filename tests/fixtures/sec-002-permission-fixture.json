@@ -1,0 +1,21 @@
+{
+  "fixture": "isolated-sec-002-no-production-data",
+  "roles": ["anon", "student", "hostSupervisor", "universityCoordinator", "platformAdmin"],
+  "operations": [
+    {"role":"anon","method":"POST","table":"enquiries","operation":"insert","expected":"allow","reason":"public contact form"},
+    {"role":"anon","method":"POST","table":"audit_logs","operation":"insert","expected":"deny","reason":"sensitive audit data"},
+    {"role":"student","method":"POST","table":"applications","operation":"insert","expected":"deny","reason":"must use apply_for_listing RPC"},
+    {"role":"student","method":"POST","rpc":"apply_for_listing","expected":"allow","reason":"restricted application transaction"},
+    {"role":"student","method":"PATCH","table":"student_skills","operation":"update","expected":"allow","reason":"own skills through RLS"},
+    {"role":"student","method":"DELETE","table":"support_messages","operation":"delete","expected":"deny","reason":"no delete grant and no delete policy"},
+    {"role":"hostSupervisor","method":"POST","table":"placement_requests","operation":"insert","expected":"allow","reason":"own placement request through RLS"},
+    {"role":"hostSupervisor","method":"POST","table":"assessments","operation":"insert","expected":"deny","reason":"assessment mutation is restricted to server/admin paths"},
+    {"role":"hostSupervisor","method":"POST","rpc":"host_review_student_skill","expected":"allow","reason":"restricted service-side host review RPC"},
+    {"role":"universityCoordinator","method":"PATCH","table":"placements","operation":"update","expected":"deny","reason":"placement mutation is admin/server-only"},
+    {"role":"platformAdmin","method":"GET","table":"audit_logs","operation":"select","expected":"allow","reason":"admin RLS read"},
+    {"role":"platformAdmin","method":"POST","table":"media_assets","operation":"insert","expected":"deny","reason":"media lifecycle is service-role-only"},
+    {"role":"student","method":"GET","table":"profiles","operation":"select","expected":"allow","reason":"self row through RLS"},
+    {"role":"student","method":"GET","table":"profiles","operation":"select_cross_role","expected":"deny","reason":"RLS prevents another user profile read"},
+    {"role":"hostSupervisor","method":"GET","table":"student_skills","operation":"select_cross_role","expected":"deny","reason":"RLS restricts skills to permitted placement relationships"}
+  ]
+}
