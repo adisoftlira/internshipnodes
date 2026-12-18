@@ -46,6 +46,7 @@ export type UserProfile = {
   linkedinUrl?: string;
   portfolioUrl?: string;
   githubUrl?: string;
+  profilePictureUrl?: string | null;
   directoryVisible?: boolean;
   directoryVisibility?: Record<string, boolean>;
   requestedRole?: AccountRole;

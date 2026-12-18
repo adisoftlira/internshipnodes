@@ -228,8 +228,8 @@ function mediaImageMaxBytes(): number {
   catch { return fail(503, 'SERVICE_NOT_CONFIGURED', 'The configured image upload limit is invalid.'); }
 }
 function fileKind(value: unknown, allowed: FileKind[]): FileKind { return enumValue(value, 'File kind', allowed) as FileKind; }
-function profileFileKind(value: unknown): 'cv' | 'verificationDocument' | 'profilePicture' {
-  return enumValue(value, 'File kind', ['cv', 'verificationDocument', 'profilePicture']) as 'cv' | 'verificationDocument' | 'profilePicture';
+function profileFileKind(value: unknown): 'cv' | 'verificationDocument' | 'profilePicture' | 'cvEvidence' {
+  return enumValue(value, 'File kind', ['cv', 'verificationDocument', 'profilePicture', 'cvEvidence']) as 'cv' | 'verificationDocument' | 'profilePicture' | 'cvEvidence';
 }
 function directoryVisibility(value: unknown): Dict {
   const input = object(value, 'Directory field visibility');
@@ -300,10 +300,10 @@ async function verifiedHostAccess(ctx: Context, targetStudentId: string, placeme
   if (error) throw error;
   if (!data) fail(403, 'FORBIDDEN', 'This file is outside your assigned placements.');
 }
-async function profileFileTarget(ctx: Context, uid: string, kind: 'cv' | 'verificationDocument'): Promise<Dict> {
+async function profileFileTarget(ctx: Context, uid: string, kind: 'cv' | 'verificationDocument' | 'cvEvidence'): Promise<Dict> {
   const actor = ctx.actor!;
   if (uid === actor.id) {
-    if (kind === 'cv' || kind === 'profilePicture') activeRole(actor, 'student');
+    if (kind === 'cv' || kind === 'cvEvidence' || kind === 'profilePicture') activeRole(actor, 'student');
     else activeRole(actor, 'hostSupervisor', 'universityCoordinator');
     return getProfile(ctx.service(), uid);
   }
@@ -314,7 +314,7 @@ async function profileFileTarget(ctx: Context, uid: string, kind: 'cv' | 'verifi
 }
 async function profilePictureFileTarget(ctx: Context, uid: string): Promise<Dict> {
   if (uid !== ctx.actor!.id) { if (ctx.actor!.profile.role !== 'platformAdmin') fail(403, 'FORBIDDEN', 'This profile picture is not available to your account.'); admin(ctx.actor!); }
-  activeRole(ctx.actor!, 'student');
+  activeRole(ctx.actor!, 'student', 'hostSupervisor', 'universityCoordinator', 'institutionAdmin');
   return getProfile(ctx.service(), uid);
 }
 
@@ -781,7 +781,7 @@ function validatedCvContent(value: unknown): Dict {
   const certifications = rows(source.certifications, 'Certifications', 40).map((row, index) => ({
     id: idFor(row, 'Certification', index), name: field(row, 'name', 'Certification name', 180), issuer: field(row, 'issuer', 'Issuing organisation', 180),
     issueDate: field(row, 'issueDate', 'Certification issue date', 10), expiryDate: field(row, 'expiryDate', 'Certification expiry date', 10),
-    credentialUrl: field(row, 'credentialUrl', 'Credential URL', 400),
+    credentialUrl: field(row, 'credentialUrl', 'Credential URL', 400), evidenceId: field(row, 'evidenceId', 'Evidence ID', 80),
   }));
   const references = rows(source.references, 'References', 40).map((row, index) => ({
     id: idFor(row, 'Reference', index), name: field(row, 'name', 'Reference name', 180), position: field(row, 'position', 'Reference position', 180),
@@ -3866,10 +3866,38 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       if (!data) fail(409, 'INVALID_STATE', 'This content report has already been resolved.');
       await audit(ctx, 'content_report_reviewed', 'content_report', reportId, { status: report.status }, { status }); return { id: reportId, status };
     }
+    case 'createCvEvidence': {
+      active('student');
+      const title = text(payload.title, 'Evidence title', 180);
+      const evidenceType = enumValue(payload.evidenceType ?? 'certificate', 'Evidence type', ['certificate', 'award']);
+      const issuer = text(payload.issuer ?? '', 'Issuing organisation', 180, false);
+      const issueDate = parseCalendarDate(payload.issueDate, 'Issue date');
+      const expiryDate = parseCalendarDate(payload.expiryDate, 'Expiry date');
+      const description = text(payload.description ?? '', 'Evidence description', 2000, false);
+      const verificationUrl = text(payload.verificationUrl ?? '', 'Verification URL', 500, false);
+      if (verificationUrl && !/^https:\/\//i.test(verificationUrl)) fail(400, 'INVALID_INPUT', 'Verification URL must use HTTPS.');
+      const { data, error } = await service().from('student_cv_evidence').insert({ student_id: actor!.id, title, evidence_type: evidenceType, issuer: issuer || null, issue_date: issueDate, expiry_date: expiryDate, description: description || null, verification_url: verificationUrl || null }).select('id,title,evidence_type,issuer,issue_date,expiry_date,description,verification_url,profile_file_id,created_at,updated_at').single();
+      if (error) throw error;
+      return { evidence: camel(data) };
+    }
+    case 'listMyCvEvidence': {
+      active('student');
+      const { data, error } = await service().from('student_cv_evidence').select('id,title,evidence_type,issuer,issue_date,expiry_date,description,verification_url,profile_file_id,created_at,updated_at').eq('student_id', actor!.id).order('updated_at', { ascending: false });
+      if (error) throw error;
+      return { evidence: (data ?? []).map(camel) };
+    }
+    case 'deleteMyCvEvidence': {
+      active('student'); const evidenceId = uuid(payload.id, 'Evidence ID');
+      const current = await service().from('student_cv_evidence').select('id,profile_file_id').eq('id', evidenceId).eq('student_id', actor!.id).maybeSingle();
+      if (current.error) throw current.error; if (!current.data) fail(404, 'NOT_FOUND', 'Evidence is not available.');
+      if (current.data.profile_file_id) { const file = await service().from('profile_files').select('object_key').eq('id', current.data.profile_file_id).maybeSingle(); if (file.error) throw file.error; await service().from('profile_files').update({ active: false }).eq('id', current.data.profile_file_id); if (file.data?.object_key) await deleteObject(r2Config(), String(file.data.object_key)); }
+      const removed = await service().from('student_cv_evidence').delete().eq('id', evidenceId).eq('student_id', actor!.id); if (removed.error) throw removed.error; return { deleted: true };
+    }
     case 'createProfileUpload': {
       active();
       const kind = profileFileKind(payload.kind);
-      if (kind === 'cv' || kind === 'profilePicture') activeRole(actor!, 'student');
+      if (kind === 'cv' || kind === 'cvEvidence') activeRole(actor!, 'student');
+      else if (kind === 'profilePicture') activeRole(actor!, 'student', 'hostSupervisor', 'universityCoordinator', 'institutionAdmin');
       else activeRole(actor!, 'hostSupervisor', 'universityCoordinator');
       const file = fileValidation(kind, payload.fileName, payload.contentType, payload.size);
       const key = objectKey('profiles', actor!.id, crypto.randomUUID(), file.extension);
@@ -3879,22 +3907,25 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
     case 'completeProfileUpload': {
       active();
       const kind = profileFileKind(payload.kind);
-      if (kind === 'cv' || kind === 'profilePicture') activeRole(actor!, 'student');
+      if (kind === 'cv' || kind === 'cvEvidence') activeRole(actor!, 'student');
+      else if (kind === 'profilePicture') activeRole(actor!, 'student', 'hostSupervisor', 'universityCoordinator', 'institutionAdmin');
       else activeRole(actor!, 'hostSupervisor', 'universityCoordinator');
       const file = fileValidation(kind, payload.fileName, payload.contentType, payload.size);
       const key = assertR2Key(payload.path, `profiles/${actor!.id}`, file.extension);
       const config = r2Config();
       await verifyUploadedObject(config, key, file, kind === 'profilePicture');
       const profileId = actor!.id;
+      if (kind === 'cvEvidence' && payload.evidenceId) { const evidenceId = uuid(payload.evidenceId, 'Evidence ID'); const owned = await service().from('student_cv_evidence').select('id').eq('id', evidenceId).eq('student_id', actor!.id).maybeSingle(); if (owned.error) throw owned.error; if (!owned.data) fail(403, 'FORBIDDEN', 'This evidence record is not owned by your account.'); }
       const { error: deactivateError } = await service().from('profile_files').update({ active: false }).eq('profile_id', profileId).eq('kind', kind).eq('active', true);
       if (deactivateError) throw deactivateError;
       const { data, error } = await service().from('profile_files').insert({ profile_id: profileId, kind, object_key: key, original_name: file.fileName, content_type: file.contentType, size_bytes: file.size, active: true }).select('id').single();
       if (error) throw error;
       await audit(ctx, 'profile_file_uploaded', 'profile_file', String(data.id), null, { kind, size: file.size });
+      if (kind === 'cvEvidence' && payload.evidenceId) { const linked = await service().from('student_cv_evidence').update({ profile_file_id: data.id }).eq('id', payload.evidenceId).eq('student_id', actor!.id); if (linked.error) throw linked.error; }
       return { id: data.id, kind, fileName: file.fileName };
     }
     case 'removeProfilePicture': {
-      active('student');
+      active('student', 'hostSupervisor', 'universityCoordinator', 'institutionAdmin');
       const current = await service().from('profile_files').select('id,object_key').eq('profile_id', actor!.id).eq('kind', 'profilePicture').eq('active', true).maybeSingle();
       if (current.error) throw current.error;
       if (!current.data) return { removed: false };

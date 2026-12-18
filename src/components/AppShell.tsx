@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { NavLink, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../lib/AuthContext';
+import { ProfileAvatar } from './ProfileAvatar';
 import { workspacePathForRole } from '../lib/navigation';
 import { usePublishedSiteSettings } from '../lib/usePublishedSiteSettings';
 import { isSupportedSocialPlatform, isValidSocialUrl, socialPlatformLabels, whatsappChatUrl } from '../lib/siteSettings';
@@ -188,7 +189,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             {profile?.role === 'platformAdmin' && profile.status === 'active' && <Link className="button button--secondary button--small" to="/admin">Admin</Link>}
             {user
               ? <details className="account-menu">
-                <summary className="account-menu__trigger"><span className="account-avatar">{(profile?.displayName || user.email || 'A').slice(0, 1).toUpperCase()}</span><span className="account-menu__name">{profile?.displayName?.split(' ')[0] || 'Account'}</span><span aria-hidden="true">▾</span></summary>
+                <summary className="account-menu__trigger"><ProfileAvatar userId={profile?.uid} name={profile?.displayName || user.email} className="account-avatar" alt="Your profile picture" /><span className="account-menu__name">{profile?.displayName?.split(' ')[0] || 'Account'}</span><span aria-hidden="true">▾</span></summary>
                 <div className="account-menu__panel">
                   <p className="account-menu__identity">{profile?.displayName || user.email}<small>{profile?.role === 'hostSupervisor' ? 'Host supervisor' : profile?.role === 'universityCoordinator' ? 'University coordinator' : profile?.role === 'institutionAdmin' ? 'Institution administrator' : profile?.role === 'platformAdmin' ? 'Platform administrator' : 'Student'}</small></p>
                   {profile ? (accountLinks[profile.role] || accountLinks.student).map(([href, label]) => <Link key={`${href}-${label}`} to={href}>{label}</Link>) : <Link to="/dashboard">Account status</Link>}

@@ -224,7 +224,7 @@ function emptyProject(): CvProjectEntry {
   return { id: newId(), name: '', role: '', url: '', technologies: '', description: '', achievements: '' };
 }
 function emptyCertification(): CvCertificationEntry {
-  return { id: newId(), name: '', issuer: '', issueDate: '', expiryDate: '', credentialUrl: '' };
+  return { id: newId(), name: '', issuer: '', issueDate: '', expiryDate: '', credentialUrl: '', evidenceId: '' };
 }
 function emptyReference(): CvReferenceEntry {
   return { id: newId(), name: '', position: '', organization: '', email: '', phone: '' };
@@ -427,6 +427,7 @@ export function CvDocumentEditor({ document, onDocumentUpdated }: { document: Cv
         <Field id={`certification-issue-${entry.id}`} label="Issue date" type="month" value={entry.issueDate} onChange={(value) => updateCertification(entry.id, { issueDate: value })} />
         <Field id={`certification-expiry-${entry.id}`} label="Expiry date" type="month" value={entry.expiryDate} onChange={(value) => updateCertification(entry.id, { expiryDate: value })} error={certificationDateError(entry)} />
         <Field id={`certification-link-${entry.id}`} label="Credential link" type="url" value={entry.credentialUrl} onChange={(value) => updateCertification(entry.id, { credentialUrl: value })} maxLength={400} placeholder="https://example.com/credential" error={urlError(entry.credentialUrl, 'credential')} />
+        <Field id={`certification-evidence-${entry.id}`} label="Attached evidence ID" value={entry.evidenceId} onChange={(value) => updateCertification(entry.id, { evidenceId: value })} maxLength={80} placeholder="Choose from your evidence library" hint="Evidence IDs are owner-only and prepare this entry for a dedicated evidence page in the full CV generator." />
       </div></fieldset>)}
     </section>,
     references: <section className="cv-section-editor" aria-labelledby="cv-references-heading">
