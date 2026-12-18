@@ -719,6 +719,7 @@ function cvDocumentDetailDto(row: Dict): Dict {
 }
 function starterCvContent(profile: Dict, emailAddress: string, includeProfileDetails = true): Dict {
   if (!includeProfileDetails) return {
+    template: 'classic',
     personalDetails: { fullName: '', email: '', phone: '', town: '', region: '', linkedinUrl: '', portfolioUrl: '', githubUrl: '', otherLinks: [] },
     professionalProfile: { summary: '', targetRole: '' },
     education: [], workExperience: [], skills: [], projects: [], certifications: [], references: [], referencesAvailableOnRequest: false,
@@ -731,6 +732,7 @@ function starterCvContent(profile: Dict, emailAddress: string, includeProfileDet
   const education = course || educationDetails ? [{ id: crypto.randomUUID(), institution: value('institution_name', 180), qualification: course, fieldOfStudy: course, studyYear: value('study_year', 40), graduationYear: value('graduation_year', 10), details: educationDetails }] : [];
   const workExperience = experienceDetails ? [{ id: crypto.randomUUID(), employer: '', position: '', location: '', startDate: '', endDate: '', description: experienceDetails }] : [];
   return {
+    template: 'classic',
     personalDetails: {
       fullName: value('display_name', 120), email: emailAddress.slice(0, 320), phone: value('phone', 40), town: value('town', 100), region: value('region', 20),
       linkedinUrl: value('linkedin_url', 400), portfolioUrl: value('portfolio_url', 400), githubUrl: value('github_url', 400), otherLinks: [],
@@ -742,6 +744,7 @@ function starterCvContent(profile: Dict, emailAddress: string, includeProfileDet
 
 function validatedCvContent(value: unknown): Dict {
   const source = object(value, 'CV information');
+  const template = source.template === undefined ? 'classic' : enumValue(source.template, 'CV template', ['classic', 'modern', 'graduate']);
   const personal = object(source.personalDetails, 'Personal information');
   const professional = object(source.professionalProfile, 'Professional profile');
   const rows = (value: unknown, label: string, max: number): Dict[] => {
@@ -794,6 +797,7 @@ function validatedCvContent(value: unknown): Dict {
   }));
   if (source.referencesAvailableOnRequest !== undefined && typeof source.referencesAvailableOnRequest !== 'boolean') fail(400, 'INVALID_INPUT', 'Reference availability must be a boolean.');
   const normalized: Dict = {
+    template,
     personalDetails: {
       fullName: field(personal, 'fullName', 'Full name', 120), email: field(personal, 'email', 'Professional email', 320),
       phone: field(personal, 'phone', 'Phone number', 40), town: field(personal, 'town', 'Town or city', 100), region: field(personal, 'region', 'Region', 80),
