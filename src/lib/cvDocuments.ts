@@ -59,7 +59,9 @@ export type CvCertificationEntry = {
   issueDate: string;
   expiryDate: string;
   credentialUrl: string;
+  evidenceId: string;
 };
+export type CvEvidence = { id: string; title: string; evidenceType: 'certificate' | 'award'; issuer: string; issueDate: string; expiryDate: string; description: string; verificationUrl: string; profileFileId?: string | null };
 export type CvReferenceEntry = {
   id: string;
   name: string;
@@ -159,7 +161,7 @@ export function normalizeCvContent(value: unknown): CvDocumentContent {
     const row = record(value);
     return {
       id: entryId(row.id, 'certification', index), name: stringValue(row.name), issuer: stringValue(row.issuer),
-      issueDate: stringValue(row.issueDate), expiryDate: stringValue(row.expiryDate), credentialUrl: stringValue(row.credentialUrl),
+      issueDate: stringValue(row.issueDate), expiryDate: stringValue(row.expiryDate), credentialUrl: stringValue(row.credentialUrl), evidenceId: stringValue(row.evidenceId),
     };
   });
 
@@ -209,4 +211,16 @@ export async function duplicateMyCvDocument(cvId: string) {
 
 export async function deleteMyCvDocument(cvId: string) {
   return callApi<{ deleted: true }>('deleteMyCvDocument', { cvId });
+}
+
+export async function listMyCvEvidence() {
+  return callApi<{ evidence: CvEvidence[] }>('listMyCvEvidence');
+}
+
+export async function createMyCvEvidence(values: { title: string; evidenceType: 'certificate' | 'award'; issuer?: string; issueDate?: string; expiryDate?: string; description?: string; verificationUrl?: string }) {
+  return callApi<{ evidence: CvEvidence }>('createCvEvidence', values);
+}
+
+export async function deleteMyCvEvidence(id: string) {
+  return callApi<{ deleted: true }>('deleteMyCvEvidence', { id });
 }

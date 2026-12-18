@@ -1,0 +1,11 @@
+begin;
+alter table public.profile_files drop constraint if exists profile_files_kind_check;
+alter table public.profile_files add constraint profile_files_kind_check check (kind in ('cv', 'verificationDocument', 'profilePicture', 'cvEvidence'));
+create table public.student_cv_evidence (id uuid primary key default gen_random_uuid(), student_id uuid not null references public.profiles(id) on delete cascade, title text not null check (length(btrim(title)) between 1 and 180), evidence_type text not null check (evidence_type in ('certificate','award')), issuer text, issue_date date, expiry_date date, description text, verification_url text, profile_file_id uuid references public.profile_files(id) on delete set null, created_at timestamptz not null default now(), updated_at timestamptz not null default now());
+create index student_cv_evidence_owner_idx on public.student_cv_evidence(student_id, updated_at desc);
+create trigger student_cv_evidence_set_updated_at before update on public.student_cv_evidence for each row execute function public.set_updated_at();
+alter table public.student_cv_evidence enable row level security;
+create policy student_cv_evidence_owner on public.student_cv_evidence for all to authenticated using (student_id = auth.uid()) with check (student_id = auth.uid());
+revoke all on public.student_cv_evidence from anon, authenticated;
+grant select, insert, update, delete on public.student_cv_evidence to authenticated;
+commit;
