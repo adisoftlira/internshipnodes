@@ -2577,6 +2577,137 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
     case 'getInstitutionGovernance': {
       mustInstitutionManager(); const institutionId = institutionScope(); const limit = Math.min(integer(payload.limit ?? 100, 'Audit limit', 1, 200), 200); let query = service().from('audit_logs').select('*').order('created_at', { ascending: false }).limit(limit); query = query.eq('institution_id', institutionId); const { data, error } = await query; if (error) throw error; return { entries: (data ?? []).map(camel), scope: institutionId, generatedAt: new Date().toISOString() };
     }
+    case 'getEmailAdminDashboard': {
+      mustAdmin();
+      const count = async (status: string) => {
+        const { count: total, error } = await service().from('notification_deliveries').select('id', { count: 'exact', head: true }).eq('channel', 'email').eq('status', status);
+        if (error) throw error;
+        return total ?? 0;
+      };
+      const [queued, processing, sent, delivered, failed, suppressed] = await Promise.all([
+        count('queued'), count('processing'), count('sent'), count('delivered'), count('failed'), count('suppressed'),
+      ]);
+      return { generatedAt: new Date().toISOString(), totalSent: sent + delivered, delivered, failed, pending: queued + processing, suppressed };
+    }
+    case 'listEmailAdminRecords': {
+      mustAdmin();
+      const kind = enumValue(payload.kind, 'Record type', ['newsletter', 'account', 'delivery']);
+      const search = text(payload.search ?? '', 'Search', 120, false).replace(/[%,()]/g, ' ').trim();
+      const statusFilter = payload.status ? enumValue(payload.status, 'Status filter', ['pending_confirmation', 'active', 'unsubscribed', 'suppressed', 'subscribed', 'not_subscribed', 'queued', 'processing', 'sent', 'delivered', 'failed']) : '';
+      const allowedFilters: Record<string, string[]> = { newsletter: ['pending_confirmation', 'active', 'unsubscribed', 'suppressed'], account: ['subscribed', 'not_subscribed'], delivery: ['queued', 'processing', 'sent', 'delivered', 'failed', 'suppressed'] };
+      if (statusFilter && !allowedFilters[kind].includes(statusFilter)) fail(400, 'INVALID_INPUT', 'This status filter is not available for the selected record type.');
+      const page = integer(payload.page ?? 1, 'Page', 1, 100000);
+      const pageSize = integer(payload.pageSize ?? 25, 'Page size', 1, 50);
+      const from = (page - 1) * pageSize;
+      if (kind === 'newsletter') {
+        let query = service().from('weekly_email_subscriptions').select('email,status,double_opt_in_status,consent_at,consent_version,confirmed_at,unsubscribed_at,created_at,updated_at', { count: 'exact' }).order('created_at', { ascending: false }).range(from, from + pageSize - 1);
+        if (search) query = query.ilike('email', `%${search}%`);
+        if (['pending_confirmation', 'active', 'unsubscribed', 'suppressed'].includes(statusFilter)) query = query.eq('status', statusFilter);
+        const { data, count, error } = await query;
+        if (error) throw error;
+        const subscriberEmails = (data ?? []).map((row) => row.email).filter(Boolean);
+        const suppressions = subscriberEmails.length ? await service().from('email_suppressions').select('email,reason,source,active,suppressed_at').in('email', subscriberEmails).eq('active', true).limit(pageSize) : { data: [], error: null };
+        if (suppressions.error) throw suppressions.error;
+        return { kind, records: (data ?? []).map((row) => ({ ...camel(row), suppression: camel((suppressions.data ?? []).find((item) => item.email === row.email) ?? null) })), total: count ?? 0, page, pageSize };
+      }
+      if (kind === 'account') {
+        let query = service().from('email_preferences').select('profile_id,category_key,subscribed,consent_at,consent_source,consent_version,unsubscribed_at,updated_at', { count: 'exact' }).order('updated_at', { ascending: false }).range(from, from + pageSize - 1);
+        if (statusFilter === 'subscribed') query = query.eq('subscribed', true);
+        if (statusFilter === 'not_subscribed') query = query.eq('subscribed', false);
+        if (search) {
+          if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(search)) return { kind, records: [], total: 0, page, pageSize };
+          query = query.eq('profile_id', search);
+        }
+        const { data, count, error } = await query;
+        if (error) throw error;
+        return { kind, records: (data ?? []).map(camel), total: count ?? 0, page, pageSize };
+      }
+      let query = service().from('notification_deliveries').select('id,notification_id,recipient_id,newsletter_subscription_email,email_category_key,email_template_id,email_campaign_id,status,attempt_count,provider_message_id,failure_code,last_error,queued_at,last_attempt_at,delivered_at,next_attempt_at,updated_at', { count: 'exact' }).eq('channel', 'email').order('queued_at', { ascending: false }).range(from, from + pageSize - 1);
+      if (search) query = search.includes('@') ? query.ilike('newsletter_subscription_email', `%${search}%`) : query.ilike('provider_message_id', `%${search}%`);
+      if (['queued', 'processing', 'sent', 'delivered', 'failed', 'suppressed'].includes(statusFilter)) query = query.eq('status', statusFilter);
+      const { data, count, error } = await query;
+      if (error) throw error;
+      return { kind, records: (data ?? []).map(camel), total: count ?? 0, page, pageSize };
+    }
+    case 'requestEmailDeliveryRetry': {
+      mustAdmin();
+      const deliveryId = uuid(payload.deliveryId, 'Delivery ID');
+      const existing = await service().from('notification_deliveries').select('id,status,attempt_count,newsletter_subscription_email,recipient_id').eq('id', deliveryId).eq('channel', 'email').maybeSingle();
+      if (existing.error) throw existing.error;
+      if (!existing.data) fail(404, 'NOT_FOUND', 'Email delivery record not found.');
+      if (existing.data.status !== 'failed' || Number(existing.data.attempt_count) >= 5) fail(409, 'INVALID_STATE', 'Only failed email deliveries below the five-attempt limit can be retried.');
+      let recipientEmail = existing.data.newsletter_subscription_email as string | null;
+      if (!recipientEmail && existing.data.recipient_id) {
+        const authResult = await service().auth.admin.getUserById(String(existing.data.recipient_id));
+        recipientEmail = authResult.data.user?.email ?? null;
+      }
+      if (!recipientEmail) fail(409, 'INVALID_STATE', 'The original recipient address is unavailable; no replacement address can be supplied.');
+      const { data: suppression, error: suppressionError } = await service().from('email_suppressions').select('id').eq('email', recipientEmail.toLowerCase()).eq('active', true).limit(1).maybeSingle();
+      if (suppressionError) throw suppressionError;
+      if (suppression) fail(409, 'SUPPRESSED', 'This recipient is suppressed and cannot be retried.');
+      const now = new Date().toISOString();
+      const { data, error } = await service().from('notification_deliveries').update({ status: 'queued', next_attempt_at: now, last_error: null, failure_code: null, updated_at: now }).eq('id', deliveryId).eq('channel', 'email').eq('status', 'failed').lt('attempt_count', 5).select('id,status,attempt_count,next_attempt_at').maybeSingle();
+      if (error) throw error;
+      if (!data) fail(409, 'INVALID_STATE', 'The delivery state changed before retry could be requested. Refresh and review the record.');
+      await audit(ctx, 'email_delivery_retry_requested', 'notification_delivery', deliveryId, { status: 'failed' }, { status: 'queued', attempt_count: data.attempt_count });
+      return { delivery: camel(data), queued: true };
+    }
+    case 'manageEmailSubscriber': {
+      mustAdmin();
+      const address = email(payload.email, 'Subscriber email');
+      const decision = enumValue(payload.decision, 'Subscriber action', ['unsubscribe', 'suppress', 'clear_manual_suppression']);
+      const { data: subscription, error: subscriptionError } = await service().from('weekly_email_subscriptions').select('email,status').eq('email', address).maybeSingle();
+      if (subscriptionError) throw subscriptionError;
+      if (!subscription) fail(404, 'NOT_FOUND', 'Newsletter subscriber not found.');
+      const now = new Date().toISOString();
+      if (decision === 'unsubscribe') {
+        const { error } = await service().from('weekly_email_subscriptions').update({ status: 'unsubscribed', unsubscribed_at: now, confirmation_token_hash: null, confirmation_expires_at: null, unsubscribe_token_hash: null }).eq('email', address);
+        if (error) throw error;
+        const { error: eventError } = await service().from('newsletter_subscription_events').insert({ email: address, event_type: 'unsubscribed', source: 'admin', details: { actor_id: actor!.id } });
+        if (eventError) throw eventError;
+      } else if (decision === 'suppress') {
+        const { data: current, error } = await service().from('email_suppressions').select('id').eq('email', address).eq('active', true).maybeSingle();
+        if (error) throw error;
+        if (current) fail(409, 'ALREADY_SUPPRESSED', 'This subscriber already has an active suppression.');
+        const reason = enumValue(payload.reason ?? 'manual', 'Suppression reason', ['manual', 'abuse', 'other']);
+        const { error: insertError } = await service().from('email_suppressions').insert({ email: address, subscription_email: address, reason, source: 'admin', created_by: actor!.id, notes: text(payload.notes ?? '', 'Suppression notes', 1000, false) || null });
+        if (insertError) throw insertError;
+        const { error: updateError } = await service().from('weekly_email_subscriptions').update({ status: 'suppressed' }).eq('email', address);
+        if (updateError) throw updateError;
+        const { error: eventError } = await service().from('newsletter_subscription_events').insert({ email: address, event_type: 'suppressed', source: 'admin', details: { reason } });
+        if (eventError) throw eventError;
+      } else {
+        const { data, error } = await service().from('email_suppressions').update({ active: false, cleared_at: now, cleared_by: actor!.id }).eq('email', address).eq('active', true).eq('source', 'admin').eq('reason', 'manual').select('id').maybeSingle();
+        if (error) throw error;
+        if (!data) fail(409, 'INVALID_STATE', 'Only an active administrator-created manual suppression can be cleared here.');
+        const { error: eventError } = await service().from('newsletter_subscription_events').insert({ email: address, event_type: 'suppression_cleared', source: 'admin', details: { actor_id: actor!.id } });
+        if (eventError) throw eventError;
+      }
+      await audit(ctx, `email_subscriber_${decision}`, 'weekly_email_subscription', address, { status: subscription.status }, { decision });
+      return { email: address, decision };
+    }
+    case 'reviewEmailCampaign': {
+      mustAdmin();
+      const campaignId = uuid(payload.id, 'Campaign ID');
+      const decision = enumValue(payload.decision, 'Announcement decision', ['submit', 'approve', 'publish', 'return', 'cancel']);
+      const { data: campaign, error } = await service().from('email_campaigns').select('id,campaign_key,display_name,status,created_by,metadata,updated_at').eq('id', campaignId).maybeSingle();
+      if (error) throw error;
+      if (!campaign) fail(404, 'NOT_FOUND', 'Announcement not found.');
+      const metadata = asDict(campaign.metadata);
+      const current = String(metadata.reviewState ?? 'draft');
+      const target = ({ submit: 'pending_approval', approve: 'approved', publish: 'published', return: 'draft', cancel: 'cancelled' } as Record<string, string>)[decision];
+      const allowed: Record<string, string[]> = { submit: ['draft'], approve: ['pending_approval'], publish: ['approved'], return: ['pending_approval'], cancel: ['draft', 'pending_approval', 'approved'] };
+      if (!allowed[decision].includes(current)) fail(409, 'INVALID_STATE', 'This announcement is not in a state that allows that action.');
+      if (decision === 'approve' && campaign.created_by === actor!.id) fail(403, 'SEPARATION_OF_DUTIES', 'A different administrator must approve the announcement.');
+      if (decision === 'publish' && campaign.created_by === actor!.id) fail(403, 'SEPARATION_OF_DUTIES', 'A different administrator must publish the announcement.');
+      const now = new Date().toISOString();
+      const nextMetadata = { ...metadata, reviewState: target, [`${decision}By`]: actor!.id, [`${decision}At`]: now };
+      const saved = await service().from('email_campaigns').update({ metadata: nextMetadata, updated_by: actor!.id }).eq('id', campaignId).eq('status', 'draft').eq('updated_at', campaign.updated_at).select('id,campaign_key,display_name,status,metadata,updated_at').maybeSingle();
+      if (saved.error) throw saved.error;
+      if (!saved.data) fail(409, 'INVALID_STATE', 'The announcement changed during review. Refresh before taking another action.');
+      await audit(ctx, `email_announcement_${decision}`, 'email_campaign', campaignId, { review_state: current }, { review_state: target });
+      return { campaign: camel(saved.data), deliveryStarted: false };
+    }
     case 'getEmailSystemConfiguration': {
       mustAdmin();
       const [{ data: categories, error: categoriesError }, { data: templates, error: templatesError }, { data: campaigns, error: campaignsError }] = await Promise.all([
@@ -2638,6 +2769,22 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       await audit(ctx, 'email_template_metadata_updated', 'email_template', String((saved.data as Dict).id), null, { template_key: templateKey, version, category_key: categoryKey });
       return { template: camel(saved.data) };
     }
+    case 'setEmailTemplateStatus': {
+      mustAdmin();
+      const templateId = uuid(payload.id, 'Template ID');
+      const status = enumValue(payload.status, 'Template status', ['draft', 'active', 'archived']);
+      const { data: template, error } = await service().from('email_templates').select('id,template_key,version,status').eq('id', templateId).maybeSingle();
+      if (error) throw error;
+      if (!template) fail(404, 'NOT_FOUND', 'Email template not found.');
+      if (status === 'active') {
+        const { error: deactivateError } = await service().from('email_templates').update({ status: 'draft' }).eq('template_key', template.template_key).eq('status', 'active').neq('id', templateId);
+        if (deactivateError) throw deactivateError;
+      }
+      const { data, error: updateError } = await service().from('email_templates').update({ status }).eq('id', templateId).select('id,template_key,version,status,updated_at').single();
+      if (updateError) throw updateError;
+      await audit(ctx, 'email_template_status_changed', 'email_template', templateId, { status: template.status }, { status });
+      return { template: camel(data) };
+    }
     case 'upsertEmailCampaign': {
       mustAdmin();
       const campaignKey = text(payload.campaignKey, 'Campaign key', 64);
@@ -2670,22 +2817,34 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       }
       const campaignId = payload.id ? uuid(payload.id, 'Campaign ID') : null;
       let creatorId = actor!.id;
+      let priorCampaignMetadata: Dict = {};
+      let campaignUpdatedAt: string | null = null;
       if (campaignId) {
-        const existing = await service().from('email_campaigns').select('created_by').eq('id', campaignId).maybeSingle();
+        const existing = await service().from('email_campaigns').select('created_by,metadata,updated_at').eq('id', campaignId).maybeSingle();
         if (existing.error) throw existing.error;
         if (!existing.data) fail(404, 'NOT_FOUND', 'Campaign not found.');
+        if (String(asDict(existing.data.metadata).reviewState ?? 'draft') !== 'draft') fail(409, 'INVALID_STATE', 'Announcements cannot be edited after submission for review. Return them to draft first.');
         creatorId = String(existing.data.created_by);
+        priorCampaignMetadata = asDict(existing.data.metadata);
+        campaignUpdatedAt = String(existing.data.updated_at);
       }
+      const campaignMetadata = emailMetadata(payload.metadata, 'Campaign metadata');
+      const reviewKeys = ['reviewState', 'submitBy', 'submitAt', 'approveBy', 'approveAt', 'publishBy', 'publishAt', 'returnBy', 'returnAt', 'cancelBy', 'cancelAt'];
+      for (const key of reviewKeys) delete campaignMetadata[key];
+      if (campaignId) {
+        for (const key of reviewKeys) if (priorCampaignMetadata[key] !== undefined) campaignMetadata[key] = priorCampaignMetadata[key];
+      } else campaignMetadata.reviewState = 'draft';
       const values = {
         campaign_key: campaignKey, display_name: text(payload.displayName, 'Campaign name', 160),
         category_key: categoryKey, template_id: templateId, target_roles: targetRoles,
         include_newsletter_subscribers: includeNewsletterSubscribers, status, scheduled_at: scheduledAt,
-        metadata: emailMetadata(payload.metadata, 'Campaign metadata'), created_by: creatorId, updated_by: actor!.id,
+        metadata: campaignMetadata, created_by: creatorId, updated_by: actor!.id,
       };
       const saved = campaignId
-        ? await service().from('email_campaigns').update(values).eq('id', campaignId).select('id,campaign_key,display_name,category_key,template_id,target_roles,include_newsletter_subscribers,status,scheduled_at,metadata,created_by,updated_by,created_at,updated_at').single()
+        ? await service().from('email_campaigns').update(values).eq('id', campaignId).eq('updated_at', campaignUpdatedAt).select('id,campaign_key,display_name,category_key,template_id,target_roles,include_newsletter_subscribers,status,scheduled_at,metadata,created_by,updated_by,created_at,updated_at').maybeSingle()
         : await service().from('email_campaigns').insert(values).select('id,campaign_key,display_name,category_key,template_id,target_roles,include_newsletter_subscribers,status,scheduled_at,metadata,created_by,updated_by,created_at,updated_at').single();
       if (saved.error) throw saved.error;
+      if (campaignId && !saved.data) fail(409, 'INVALID_STATE', 'The announcement changed while being edited. Refresh before saving again.');
       await audit(ctx, 'email_campaign_metadata_updated', 'email_campaign', String((saved.data as Dict).id), null, { campaign_key: campaignKey, category_key: categoryKey, status });
       return { campaign: camel(saved.data) };
     }

@@ -26,7 +26,7 @@ const READ_ACTIONS = new Set([
   'getMyNotificationPreferences', 'getMySkillWorkspace', 'getMyPublishedListings', 'getMySupportConversations',
   'getMyPlacementChangeRequests', 'getMyAssessments', 'getMySupervisionWorkspace', 'getInstitutionConfiguration',
   'getInstitutionAnalytics', 'getInstitutionGovernance', 'dashboard', 'getAdminOperationalHealth', 'getAdminSitePages', 'getAdminWebsiteImageSlots', 'adminQueryRecords',
-  'adminOperationalQuery', 'adminAuditQuery',
+  'adminOperationalQuery', 'adminAuditQuery', 'getEmailAdminDashboard', 'listEmailAdminRecords', 'getEmailSystemConfiguration',
   'listMediaAssets', 'listIncompleteMediaUploads', 'listOrphanedMediaObjects', 'getMediaAssetDownload',
 ]);
 const PUBLIC_CACHE_ACTIONS = new Set([
