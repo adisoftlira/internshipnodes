@@ -28,7 +28,8 @@ insert into expected_migrations(version) values
   ('20261217130000'),
   ('20261218100000'),
   ('20261218130000'),
-  ('20261218150000');
+  ('20261218150000'),
+  ('20261218170000');
 
 do $$
 declare missing text;
@@ -232,7 +233,8 @@ insert into expected_functions(name) values
   ('admin_update_support_ticket'), ('admin_add_support_internal_note'),
   ('admin_set_integration_endpoint_status'), ('finalize_media_asset_upload'),
   ('mark_media_asset_delete_pending'), ('purge_media_asset_after_storage_cleanup'),
-  ('enforce_active_media_assignment'), ('guard_student_skill_mutation'), ('host_review_student_skill');
+  ('enforce_active_media_assignment'), ('guard_student_skill_mutation'), ('host_review_student_skill'),
+  ('phase6_queue_email_notification');
 do $$
 declare missing text;
 begin
@@ -309,6 +311,13 @@ insert into expected_objects values
   ('trigger','data_exchange_jobs_updated_at'),
   ('trigger','audit_logs_immutable'),
   ('trigger','support_internal_notes_immutable'),
+  ('trigger','phase6_skip_legacy_notification_duplicate'),
+  ('trigger','phase6_application_email_events'),
+  ('trigger','phase6_placement_email_events'),
+  ('trigger','phase6_logbook_email_events'),
+  ('trigger','phase6_assessment_email_events'),
+  ('trigger','phase6_placement_request_email_events'),
+  ('trigger','phase6_supervision_email_events'),
   ('trigger','website_image_assignments_require_active_asset'),
   ('index','supervision_configurations_scope_idx'),
   ('index','supervision_visits_follow_up_idx'),
@@ -321,6 +330,7 @@ insert into expected_objects values
   ('index','notification_deliveries_campaign_status_idx'),
   ('index','notification_deliveries_campaign_newsletter_dedupe_idx'),
   ('index','notification_deliveries_campaign_account_dedupe_idx'),
+  ('index','notification_deliveries_template_key_idx'),
   ('index','notifications_recipient_dedupe_idx'),
   ('index','email_preferences_category_subscribed_idx'),
   ('index','email_preference_events_profile_idx'),

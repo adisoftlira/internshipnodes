@@ -3,6 +3,7 @@ import { deleteObject, headObject, isMissingR2ObjectError, listMediaR2Objects, o
 import { configuredMediaMaxBytes, configuredMediaVideoMaxBytes, inspectMedia, inspectMediaImage, MediaValidationError, validateMediaMetadata } from './media-validation.ts';
 import { classifyMediaObject, cleanupUploadIntent, deleteMediaAssetLifecycle, isManagedMediaObjectKey, MEDIA_ORPHAN_GRACE_MS, MediaLifecycleStepError } from './media-lifecycle.ts';
 import { sendBrevoEmail } from './brevo.ts';
+import { renderNotificationEmail } from './email-renderer.ts';
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Dict = Record<string, unknown>;
@@ -404,9 +405,6 @@ async function notify(ctx: Context, recipientId: string, type: string, title: st
   const delivery = await db.from('notification_deliveries').upsert({ notification_id: notification.id, recipient_id: recipientId, channel: 'in_app', status: 'delivered', attempt_count: 1, delivered_at: new Date().toISOString() }, { onConflict: 'notification_id,channel' });
   if (delivery.error) throw delivery.error;
 }
-function escapeEmailHtml(value: unknown): string {
-  return String(value ?? '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character] ?? character));
-}
 function safeRetryAt(attemptCount: number, retryAfterSeconds: number | null): string | null {
   const seconds = retryAfterSeconds ?? Math.min(3600, 60 * (2 ** Math.max(0, attemptCount - 1)));
   return new Date(Date.now() + seconds * 1000).toISOString();
@@ -424,7 +422,7 @@ async function deliverEmailRow(ctx: Context, deliveryId: string): Promise<'sent'
   const notificationId = String(claimed.notification_id ?? '');
   const recipientId = String(claimed.recipient_id ?? '');
   const [{ data: notification, error: notificationError }, { data: profile, error: profileError }] = await Promise.all([
-    db.from('notifications').select('id,title,message,href').eq('id', notificationId).maybeSingle(),
+    db.from('notifications').select('id,type,title,message,href').eq('id', notificationId).maybeSingle(),
     db.from('profiles').select('id,email,display_name,status').eq('id', recipientId).maybeSingle(),
   ]);
   if (notificationError || profileError) throw notificationError ?? profileError;
@@ -439,12 +437,26 @@ async function deliverEmailRow(ctx: Context, deliveryId: string): Promise<'sent'
     await updateEmailDelivery(db, deliveryId, { status: 'suppressed', failure_code: 'active_suppression', last_error: 'Recipient is suppressed by provider or administrator.', next_attempt_at: null });
     return 'suppressed';
   }
+  const templateKey = String(claimed.email_template_key ?? notification.type ?? '').trim();
+  const { data: template, error: templateError } = await db.from('email_templates')
+    .select('id,template_key,subject,metadata')
+    .eq('template_key', templateKey)
+    .eq('category_key', String(claimed.email_category_key ?? 'account_transactional'))
+    .eq('locale', 'en')
+    .eq('status', 'active')
+    .order('version', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (templateError) throw templateError;
+  if (!template) {
+    await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: 'missing_template', last_error: 'No active email template is configured for this event.', next_attempt_at: null });
+    return 'failed';
+  }
+  const rendered = renderNotificationEmail(template, { title: String(notification.title ?? ''), message: String(notification.message ?? ''), href: notification.href as string | null });
   const title = String(notification.title ?? '').trim();
-  const message = String(notification.message ?? '').trim();
-  const textContent = `${title}\n\n${message}`.trim();
-  const htmlContent = `<h1>${escapeEmailHtml(title)}</h1><p>${escapeEmailHtml(message).replace(/\n/g, '<br>')}</p>`;
+  const { textContent, htmlContent } = rendered;
   try {
-    const result = await sendBrevoEmail({ to: [{ email: recipientEmail, name: String((profile as Dict).display_name ?? '').trim() || undefined }], subject: title, htmlContent, textContent, tags: ['internshipnodes', 'transactional'] });
+    const result = await sendBrevoEmail({ to: [{ email: recipientEmail, name: String((profile as Dict).display_name ?? '').trim() || undefined }], subject: rendered.subject || title, htmlContent, textContent, tags: ['internshipnodes', String(claimed.email_category_key ?? 'account_transactional')] });
     if (result.accepted) {
       await updateEmailDelivery(db, deliveryId, { status: 'sent', provider_message_id: result.providerMessageId, delivered_at: null, last_error: null, failure_code: null, next_attempt_at: null });
       return 'sent';
@@ -1197,7 +1209,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
         if (review.error) throw review.error;
       }
       await audit(ctx, 'logbook_entry_reviewed', 'logbook_entry', entryId, { status: entry.status }, { status: decision, note });
-      await notify(ctx, String(entry.student_id), `logbook_${decision}`, 'Logbook update', decision === 'signed' ? 'Your weekly logbook entry was signed.' : 'Your weekly logbook entry was returned with feedback.', '/logbook');
+      await notify(ctx, String(entry.student_id), `logbook_${decision}`, 'Logbook update', decision === 'signed' ? 'Your weekly logbook entry was signed.' : 'Your weekly logbook entry was returned with feedback.', '/logbook', `logbook:${entryId}:${decision}`);
       return { id: entryId, status: decision };
     }
     case 'saveLogbookDailyRecord':
