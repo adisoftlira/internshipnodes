@@ -22,6 +22,13 @@ test('email management is integrated into existing protected admin page and ever
   assert.match(readActions, /getEmailAdminDashboard.*listEmailAdminRecords.*getEmailSystemConfiguration/);
 });
 
+test('the admin page exposes a safe self-addressed test send and queue processing controls', () => {
+  assert.match(ui, /queueEmailTest/);
+  assert.match(ui, /processEmailDeliveries/);
+  assert.match(ui, /own verified administrator email/i);
+  assert.doesNotMatch(ui, /payload\.email/);
+});
+
 test('dashboard statistics and paginated views use real email ledger and consent records', () => {
   const dashboard = actionBody('getEmailAdminDashboard');
   assert.match(dashboard, /from\('notification_deliveries'\)/);
