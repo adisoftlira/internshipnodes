@@ -300,16 +300,21 @@ async function verifiedHostAccess(ctx: Context, targetStudentId: string, placeme
   if (error) throw error;
   if (!data) fail(403, 'FORBIDDEN', 'This file is outside your assigned placements.');
 }
-async function profileFileTarget(ctx: Context, uid: string, kind: 'cv' | 'verificationDocument' | 'cvEvidence'): Promise<Dict> {
+async function profileFileTarget(ctx: Context, uid: string, kind: 'cv' | 'verificationDocument'): Promise<Dict> {
   const actor = ctx.actor!;
   if (uid === actor.id) {
-    if (kind === 'cv' || kind === 'cvEvidence' || kind === 'profilePicture') activeRole(actor, 'student');
+    if (kind === 'cv' || kind === 'profilePicture') activeRole(actor, 'student');
     else activeRole(actor, 'hostSupervisor', 'universityCoordinator');
     return getProfile(ctx.service(), uid);
   }
   if (actor.profile.role === 'platformAdmin') { admin(actor); return getProfile(ctx.service(), uid); }
   if (kind === 'cv') await verifiedHostAccess(ctx, uid);
   else fail(403, 'FORBIDDEN', 'This private document is not available to your account.');
+  return getProfile(ctx.service(), uid);
+}
+async function cvEvidenceFileTarget(ctx: Context, uid: string): Promise<Dict> {
+  if (uid !== ctx.actor!.id) { if (ctx.actor!.profile.role !== 'platformAdmin') fail(403, 'FORBIDDEN', 'This private evidence is not available to your account.'); admin(ctx.actor!); }
+  activeRole(ctx.actor!, 'student');
   return getProfile(ctx.service(), uid);
 }
 async function profilePictureFileTarget(ctx: Context, uid: string): Promise<Dict> {
@@ -3938,7 +3943,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       active();
       const uid = uuid(payload.uid ?? actor!.id, 'User ID');
       const kind = profileFileKind(payload.kind);
-      await (kind === 'profilePicture' ? profilePictureFileTarget(ctx, uid) : profileFileTarget(ctx, uid, kind));
+      await (kind === 'profilePicture' ? profilePictureFileTarget(ctx, uid) : kind === 'cvEvidence' ? cvEvidenceFileTarget(ctx, uid) : profileFileTarget(ctx, uid, kind));
       const { data, error } = await service().from('profile_files').select('object_key,content_type,original_name,size_bytes').eq('profile_id', uid).eq('kind', kind).eq('active', true).maybeSingle();
       if (error) throw error;
       if (!data) return fail(404, 'NOT_FOUND', 'The requested private document is not available.');
