@@ -56,7 +56,7 @@ insert into expected_tables(name) values
   ('student_skills'), ('skill_endorsements'), ('media_collections'),
   ('media_collection_assets'), ('website_image_collection_mappings'),
   ('email_categories'), ('email_preferences'), ('email_preference_events'),
-  ('email_suppressions'), ('newsletter_subscription_events'), ('email_templates'), ('email_campaigns');
+  ('email_suppressions'), ('newsletter_subscription_events'), ('email_templates'), ('email_campaigns'), ('email_provider_events');
 
 do $$
 declare missing text;
@@ -343,6 +343,8 @@ insert into expected_objects values
   ('index','email_templates_category_status_idx'),
   ('index','email_campaigns_status_schedule_idx'),
   ('index','email_campaigns_category_created_idx'),
+  ('index','email_provider_events_message_idx'),
+  ('index','notification_deliveries_campaign_delivery_state_idx'),
   ('index','integration_endpoints_scope_idx'),
   ('index','integration_delivery_dedupe_idx'),
   ('index','integration_deliveries_retry_idx'),
