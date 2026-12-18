@@ -423,8 +423,9 @@ function safeRetryAt(attemptCount: number, retryAfterSeconds: number | null): st
   return new Date(Date.now() + seconds * 1000).toISOString();
 }
 async function updateEmailDelivery(db: SupabaseClient, id: string, patch: Dict): Promise<void> {
-  const { error } = await db.from('notification_deliveries').update(patch).eq('id', id).eq('channel', 'email');
+  const { data, error } = await db.from('notification_deliveries').update({ ...patch, processing_started_at: null }).eq('id', id).eq('channel', 'email').eq('status', 'processing').select('id').maybeSingle();
   if (error) throw error;
+  if (!data) throw new Error('Email delivery state changed before finalization.');
 }
 async function deliverEmailRow(ctx: Context, deliveryId: string): Promise<'sent' | 'failed' | 'suppressed' | 'skipped'> {
   const db = ctx.service();
@@ -456,9 +457,13 @@ async function deliverEmailRow(ctx: Context, deliveryId: string): Promise<'sent'
     if (!profile || profile.status !== 'active') { await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: 'invalid_recipient', last_error: 'Recipient validation failed.', next_attempt_at: null }); return 'failed'; }
   }
   if (!recipientEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipientEmail)) { await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: 'invalid_recipient', last_error: 'Recipient validation failed.', next_attempt_at: null }); return 'failed'; }
-  const { data: suppression, error: suppressionError } = await db.from('email_suppressions').select('id').eq('email', recipientEmail).eq('active', true).limit(1).maybeSingle();
+  const { data: suppression, error: suppressionError } = await db.from('email_suppressions').select('id,reason,source').eq('email', recipientEmail).eq('active', true).limit(1).maybeSingle();
   if (suppressionError) throw suppressionError;
-  if (suppression) { await updateEmailDelivery(db, deliveryId, { status: 'suppressed', failure_code: 'active_suppression', last_error: 'Recipient is suppressed.', next_attempt_at: null }); return 'suppressed'; }
+  const categoryResult = await db.from('email_categories').select('category_type').eq('category_key', categoryKey).maybeSingle();
+  if (categoryResult.error) throw categoryResult.error;
+  if (suppression && (categoryResult.data?.category_type === 'optional' || suppression.source === 'provider')) {
+    await updateEmailDelivery(db, deliveryId, { status: categoryResult.data?.category_type === 'optional' ? 'suppressed' : 'failed', failure_code: categoryResult.data?.category_type === 'optional' ? 'active_suppression' : 'mandatory_recipient_unavailable', last_error: 'Recipient is suppressed.', next_attempt_at: null }); return categoryResult.data?.category_type === 'optional' ? 'suppressed' : 'failed';
+  }
   let template: Dict | null = null;
   if (campaignId) {
     const { data: campaign, error: campaignError } = await db.from('email_campaigns').select('id,display_name,category_key,template_id,metadata').eq('id', campaignId).maybeSingle();
@@ -1000,7 +1005,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const { data: pending, error: pendingError } = await service().from('weekly_email_subscriptions').select('email,consent_version').eq('email', address).eq('status', 'pending_confirmation').eq('double_opt_in_status', 'pending_confirmation').eq('confirmation_token_hash', tokenHash).gt('confirmation_expires_at', now).maybeSingle();
       if (pendingError) throw pendingError;
       if (!pending) fail(400, 'INVALID_CONFIRMATION', 'This confirmation link is invalid or expired.');
-      const confirmed = await service().from('weekly_email_subscriptions').update({ status: 'active', double_opt_in_status: 'confirmed', confirmed_at: now, confirmation_token_hash: null, confirmation_expires_at: null }).eq('email', address).eq('confirmation_token_hash', tokenHash).select('email').maybeSingle();
+      const confirmed = await service().from('weekly_email_subscriptions').update({ status: 'active', double_opt_in_status: 'confirmed', confirmed_at: now, confirmation_token_hash: null, confirmation_expires_at: null }).eq('email', address).eq('status', 'pending_confirmation').eq('double_opt_in_status', 'pending_confirmation').eq('confirmation_token_hash', tokenHash).gt('confirmation_expires_at', now).select('email').maybeSingle();
       if (confirmed.error) throw confirmed.error;
       if (!confirmed.data) fail(400, 'INVALID_CONFIRMATION', 'This confirmation link is invalid or expired.');
       const event = await service().from('newsletter_subscription_events').insert({ email: address, event_type: 'confirmed', source: 'double_opt_in', consent_version: pending.consent_version ?? null });
@@ -2744,8 +2749,11 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
     }
     case 'launchEmailCampaign': {
       mustAdmin(); const campaignId = uuid(payload.id, 'Campaign ID');
-      const existing = await service().from('email_campaigns').select('id,status,category_key,target_roles,include_newsletter_subscribers,template_id,metadata').eq('id', campaignId).maybeSingle(); if (existing.error) throw existing.error; if (!existing.data) fail(404, 'NOT_FOUND', 'Campaign not found.');
+      const existing = await service().from('email_campaigns').select('id,status,category_key,target_roles,include_newsletter_subscribers,template_id,metadata,created_by,approved_by,scheduled_at').eq('id', campaignId).maybeSingle(); if (existing.error) throw existing.error; if (!existing.data) fail(404, 'NOT_FOUND', 'Campaign not found.');
       if (!['approved', 'scheduled'].includes(String(existing.data.status))) fail(409, 'INVALID_STATE', 'Only approved or scheduled campaigns can be launched.');
+      const existingMetadata = asDict(existing.data.metadata);
+      if (!['approved', 'published'].includes(String(existingMetadata.reviewState ?? '')) || !existing.data.approved_by || existing.data.approved_by === existing.data.created_by) fail(403, 'SEPARATION_OF_DUTIES', 'A campaign requires approval by a different administrator before launch.');
+      if (existing.data.status === 'scheduled' && (!existing.data.scheduled_at || Date.parse(String(existing.data.scheduled_at)) > Date.now())) fail(409, 'NOT_DUE', 'This campaign is scheduled for a future time.');
       const category = await service().from('email_categories').select('category_type,enabled').eq('category_key', existing.data.category_key).maybeSingle(); if (category.error) throw category.error; if (!category.data?.enabled || category.data.category_type !== 'optional') fail(409, 'INVALID_STATE', 'Campaign category is unavailable.');
       const template = existing.data.template_id ? await service().from('email_templates').select('id,status').eq('id', existing.data.template_id).maybeSingle() : { data: null, error: null }; if (template.error) throw template.error; if (!template.data || template.data.status !== 'active') fail(409, 'INVALID_STATE', 'An active template is required before launch.');
       const roles = Array.isArray(existing.data.target_roles) ? existing.data.target_roles : []; const rows: Dict[] = [];
@@ -2763,9 +2771,25 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
     }
     case 'brevoWebhook': {
       const eventId = text(payload.eventId, 'Provider event ID', 240); const event = enumValue(payload.event, 'Provider event', ['delivered', 'hard_bounce', 'soft_bounce', 'spam', 'blocked', 'invalid']); const address = payload.email ? email(payload.email) : ''; const messageId = text(payload.messageId ?? '', 'Provider message ID', 240, false); const signed = `${eventId}:${event}:${address}:${messageId}`; const secret = env('BREVO_WEBHOOK_SECRET', false); if (!secret || !ctx.webhookSignature || (await hmacHex(secret, signed)) !== ctx.webhookSignature) fail(401, 'INVALID_WEBHOOK', 'Provider webhook signature is invalid.');
-      const inserted = await service().from('email_provider_events').insert({ provider: 'brevo', provider_event_id: eventId, event_type: event, email: address || null, provider_message_id: messageId || null, payload: { event, email: address || null, messageId: messageId || null }, processed_at: new Date().toISOString() }).select('id').maybeSingle(); if (inserted.error && inserted.error.code !== '23505') throw inserted.error; if (!inserted.data) return { accepted: true, duplicate: true };
-      if (messageId) { const nextStatus = event === 'delivered' ? 'delivered' : event === 'hard_bounce' || event === 'spam' || event === 'blocked' || event === 'invalid' ? 'failed' : 'failed'; await service().from('notification_deliveries').update({ status: nextStatus, delivered_at: event === 'delivered' ? new Date().toISOString() : null, failure_code: event === 'delivered' ? null : `provider_${event}`, last_error: event === 'delivered' ? null : `Provider event: ${event}` }).eq('provider_message_id', messageId).eq('channel', 'email'); }
-      if (address && ['hard_bounce', 'spam', 'blocked', 'invalid'].includes(event)) await service().from('email_suppressions').upsert({ email: address, reason: event === 'spam' ? 'spam_complaint' : 'hard_bounce', source: 'provider' }, { onConflict: 'email' }); return { accepted: true, duplicate: false };
+      const eventPayload = { provider: 'brevo', provider_event_id: eventId, event_type: event, email: address || null, provider_message_id: messageId || null, payload: { event, email: address || null, messageId: messageId || null } };
+      const inserted = await service().from('email_provider_events').insert(eventPayload).select('id,processed_at').maybeSingle();
+      if (inserted.error && inserted.error.code !== '23505') throw inserted.error;
+      if (inserted.error?.code === '23505') {
+        const existing = await service().from('email_provider_events').select('id,processed_at').eq('provider', 'brevo').eq('provider_event_id', eventId).maybeSingle();
+        if (existing.error) throw existing.error;
+        if (existing.data?.processed_at) return { accepted: true, duplicate: true };
+      }
+      if (messageId) {
+        const deliveryUpdate = await service().from('notification_deliveries').update({ status: event === 'delivered' ? 'delivered' : 'failed', delivered_at: event === 'delivered' ? new Date().toISOString() : null, failure_code: event === 'delivered' ? null : `provider_${event}`, last_error: event === 'delivered' ? null : `Provider event: ${event}`, processing_started_at: null }).eq('provider_message_id', messageId).eq('channel', 'email').in('status', ['processing', 'sent']).select('id');
+        if (deliveryUpdate.error) throw deliveryUpdate.error;
+      }
+      if (address && ['hard_bounce', 'spam', 'blocked', 'invalid'].includes(event)) {
+        const suppression = await service().from('email_suppressions').upsert({ email: address, reason: event === 'spam' ? 'spam_complaint' : 'hard_bounce', source: 'provider' }, { onConflict: 'email' });
+        if (suppression.error) throw suppression.error;
+      }
+      const processed = await service().from('email_provider_events').update({ processed_at: new Date().toISOString() }).eq('provider', 'brevo').eq('provider_event_id', eventId).is('processed_at', null);
+      if (processed.error) throw processed.error;
+      return { accepted: true, duplicate: false };
     }
     case 'getEmailSystemConfiguration': {
       mustAdmin();

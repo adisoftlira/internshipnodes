@@ -29,7 +29,9 @@ insert into expected_migrations(version) values
   ('20261218100000'),
   ('20261218130000'),
   ('20261218150000'),
-  ('20261218170000');
+  ('20261218170000'),
+  ('20261218200000'),
+  ('20261218210000');
 
 do $$
 declare missing text;
@@ -344,6 +346,8 @@ insert into expected_objects values
   ('index','email_campaigns_status_schedule_idx'),
   ('index','email_campaigns_category_created_idx'),
   ('index','email_provider_events_message_idx'),
+  ('index','email_templates_one_active_version_idx'),
+  ('index','notification_deliveries_email_processing_lease_idx'),
   ('index','notification_deliveries_campaign_delivery_state_idx'),
   ('index','integration_endpoints_scope_idx'),
   ('index','integration_delivery_dedupe_idx'),
@@ -486,6 +490,13 @@ begin
   end if;
   if to_regprocedure('public.claim_notification_email_delivery(uuid)') is null then
     raise exception 'Email delivery claim RPC is missing';
+  end if;
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'notification_deliveries'
+      and column_name = 'processing_started_at'
+  ) then
+    raise exception 'Email delivery processing lease column is missing';
   end if;
   if not has_function_privilege('service_role', 'public.claim_notification_email_delivery(uuid)', 'EXECUTE') then
     raise exception 'Email delivery claim RPC is not service-role executable';
