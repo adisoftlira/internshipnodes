@@ -31,7 +31,8 @@ insert into expected_migrations(version) values
   ('20261218150000'),
   ('20261218170000'),
   ('20261218200000'),
-  ('20261218210000');
+  ('20261218210000'),
+  ('20261218220000');
 
 do $$
 declare missing text;
@@ -57,7 +58,7 @@ insert into expected_tables(name) values
   ('support_internal_notes'), ('media_assets'), ('website_image_assignments'), ('media_upload_intents'),
   ('student_skills'), ('skill_endorsements'), ('media_collections'),
   ('media_collection_assets'), ('website_image_collection_mappings'),
-  ('email_categories'), ('email_preferences'), ('email_preference_events'),
+  ('student_cv_documents'), ('email_categories'), ('email_preferences'), ('email_preference_events'),
   ('email_suppressions'), ('newsletter_subscription_events'), ('email_templates'), ('email_campaigns'), ('email_provider_events');
 
 do $$
@@ -84,6 +85,56 @@ begin
   );
   if missing is not null then
     raise exception 'RLS is not enabled on required public tables: %', missing;
+  end if;
+end $$;
+
+do $$
+declare missing text;
+begin
+  select string_agg(required.policy_name, ', ' order by required.policy_name) into missing
+  from (values
+    ('student_cv_documents_select_own_active_student', 'SELECT'),
+    ('student_cv_documents_insert_own_active_student', 'INSERT'),
+    ('student_cv_documents_update_own_active_student', 'UPDATE'),
+    ('student_cv_documents_delete_own_active_student', 'DELETE')
+  ) as required(policy_name, command)
+  where not exists (
+    select 1 from pg_policies p
+    where p.schemaname = 'public'
+      and p.tablename = 'student_cv_documents'
+      and p.policyname = required.policy_name
+      and p.cmd = required.command
+      and p.roles @> ARRAY['authenticated']::name[]
+      and (coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '')) ilike '%student_id%'
+      and (coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '')) ilike '%auth.uid%'
+      and (coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '')) ilike '%student%'
+      and (coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '')) ilike '%active%'
+  );
+  if missing is not null then
+    raise exception 'Required owner-scoped student CV policies are missing or incomplete: %', missing;
+  end if;
+end $$;
+
+do $$
+begin
+  if has_table_privilege('anon', 'public.student_cv_documents', 'SELECT')
+    or has_table_privilege('anon', 'public.student_cv_documents', 'INSERT')
+    or has_table_privilege('anon', 'public.student_cv_documents', 'UPDATE')
+    or has_table_privilege('anon', 'public.student_cv_documents', 'DELETE')
+    or has_column_privilege('anon', 'public.student_cv_documents', 'content', 'SELECT') then
+    raise exception 'Anonymous role has access to student CV documents';
+  end if;
+  if not has_column_privilege('authenticated', 'public.student_cv_documents', 'id', 'SELECT')
+    or not has_column_privilege('authenticated', 'public.student_cv_documents', 'content', 'SELECT')
+    or not has_column_privilege('authenticated', 'public.student_cv_documents', 'title', 'INSERT')
+    or not has_column_privilege('authenticated', 'public.student_cv_documents', 'content', 'INSERT')
+    or not has_column_privilege('authenticated', 'public.student_cv_documents', 'title', 'UPDATE')
+    or not has_table_privilege('authenticated', 'public.student_cv_documents', 'DELETE')
+    or has_column_privilege('authenticated', 'public.student_cv_documents', 'student_id', 'INSERT')
+    or has_column_privilege('authenticated', 'public.student_cv_documents', 'student_id', 'UPDATE')
+    or has_column_privilege('authenticated', 'public.student_cv_documents', 'status', 'UPDATE')
+    or has_column_privilege('authenticated', 'public.student_cv_documents', 'content', 'UPDATE') then
+    raise exception 'Student CV grants do not match owner-only, title-only update expectations';
   end if;
 end $$;
 

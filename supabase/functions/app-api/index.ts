@@ -704,6 +704,32 @@ function allowedOrigins(request: Request): Headers {
   return headers;
 }
 
+function cvDocumentDto(row: Dict): Dict {
+  const data = asDict(camel(row));
+  return { id: data.id, title: data.title, status: data.status, createdAt: data.createdAt, updatedAt: data.updatedAt };
+}
+function cvDocumentDetailDto(row: Dict): Dict {
+  const data = asDict(camel(row));
+  return { ...cvDocumentDto(row), content: asDict(data.content) };
+}
+function starterCvContent(profile: Dict, emailAddress: string): Dict {
+  const value = (key: string, max: number): string => typeof profile[key] === 'string' ? String(profile[key]).trim().slice(0, max) : '';
+  const course = value('course', 180);
+  const educationDetails = value('education', 3000);
+  const experienceDetails = value('experience', 5000);
+  const skills = value('skills_and_interests', 2000).split(/[,;\n]/).map((item) => item.trim()).filter(Boolean).slice(0, 60);
+  const education = course || educationDetails ? [{ id: crypto.randomUUID(), institution: value('institution_name', 180), qualification: course, fieldOfStudy: course, studyYear: value('study_year', 40), graduationYear: value('graduation_year', 10), details: educationDetails }] : [];
+  const workExperience = experienceDetails ? [{ id: crypto.randomUUID(), employer: '', position: '', location: '', startDate: '', endDate: '', description: experienceDetails }] : [];
+  return {
+    personalDetails: {
+      fullName: value('display_name', 120), email: emailAddress.slice(0, 320), phone: value('phone', 40), town: value('town', 100), region: value('region', 20),
+      linkedinUrl: value('linkedin_url', 400), portfolioUrl: value('portfolio_url', 400), githubUrl: value('github_url', 400),
+    },
+    professionalProfile: { summary: value('biography', 3000), targetRole: value('preferred_internship_field', 180) },
+    education, workExperience, skills, projects: [], certifications: [], references: [],
+  };
+}
+
 async function runAction(action: string, payload: Dict, ctx: Context): Promise<unknown> {
   const actor = ctx.actor;
   const db = actor?.client;
@@ -1079,6 +1105,57 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const orgMap = new Map((orgRows ?? []).map((row) => [String((row as Dict).id), (row as Dict).name]));
       const mappedPlacements = placed.map((row) => { const listing = placedListingMap.get(String(row.internship_id)) ?? {}; return { id: row.id, studentUid: row.student_id, supervisorUid: row.supervisor_id, institutionId: row.institution_id, internshipId: row.internship_id, internshipTitle: listing.title ?? listing.role ?? '', host: orgMap.get(String(listing.organization_id)) ?? '', status: row.status, startDate: row.start_date, endDate: row.end_date, createdAt: row.assigned_at }; });
       return { profile: profileDto(actor!.profile), applications: mappedApplications, placements: mappedPlacements, notifications: (notifications ?? []).map((row) => ({ ...asDict(camel(row)), read: Boolean((row as Dict).read_at) })) };
+    }
+    case 'getMyCvDocuments': {
+      active('student');
+      const { data, error } = await db!.from('student_cv_documents').select('id,title,status,created_at,updated_at').eq('student_id', actor!.id).order('updated_at', { ascending: false }).limit(200);
+      if (error) throw error;
+      return { documents: ((data ?? []) as Dict[]).map(cvDocumentDto) };
+    }
+    case 'getMyCvDocument': {
+      active('student');
+      const cvId = uuid(payload.cvId, 'CV document ID');
+      const { data, error } = await db!.from('student_cv_documents').select('id,title,status,content,created_at,updated_at').eq('id', cvId).eq('student_id', actor!.id).maybeSingle();
+      if (error) throw error;
+      if (!data) fail(404, 'NOT_FOUND', 'This CV document is not available.');
+      return { document: cvDocumentDetailDto(data as Dict) };
+    }
+    case 'createMyCvDocument': {
+      active('student');
+      const title = text(payload.title, 'CV name', 120);
+      const content = starterCvContent(actor!.profile, actor!.email);
+      const { data, error } = await db!.from('student_cv_documents').insert({ title, content }).select('id,title,status,created_at,updated_at').single();
+      if (error) throw error;
+      return { document: cvDocumentDto(data as Dict) };
+    }
+    case 'renameMyCvDocument': {
+      active('student');
+      const cvId = uuid(payload.cvId, 'CV document ID');
+      const title = text(payload.title, 'CV name', 120);
+      const { data, error } = await db!.from('student_cv_documents').update({ title }).eq('id', cvId).eq('student_id', actor!.id).select('id,title,status,created_at,updated_at').maybeSingle();
+      if (error) throw error;
+      if (!data) fail(404, 'NOT_FOUND', 'This CV document is not available.');
+      return { document: cvDocumentDto(data as Dict) };
+    }
+    case 'duplicateMyCvDocument': {
+      active('student');
+      const cvId = uuid(payload.cvId, 'CV document ID');
+      const source = await db!.from('student_cv_documents').select('title,content').eq('id', cvId).eq('student_id', actor!.id).maybeSingle();
+      if (source.error) throw source.error;
+      if (!source.data) fail(404, 'NOT_FOUND', 'This CV document is not available.');
+      const copySuffix = ' (copy)';
+      const title = `${String(source.data.title).slice(0, 120 - copySuffix.length).trimEnd()}${copySuffix}`;
+      const { data, error } = await db!.from('student_cv_documents').insert({ title, content: source.data.content }).select('id,title,status,created_at,updated_at').single();
+      if (error) throw error;
+      return { document: cvDocumentDto(data as Dict) };
+    }
+    case 'deleteMyCvDocument': {
+      active('student');
+      const cvId = uuid(payload.cvId, 'CV document ID');
+      const { data, error } = await db!.from('student_cv_documents').delete().eq('id', cvId).eq('student_id', actor!.id).select('id').maybeSingle();
+      if (error) throw error;
+      if (!data) fail(404, 'NOT_FOUND', 'This CV document is not available.');
+      return { deleted: true };
     }
     case 'submitApplication': {
       active('student');

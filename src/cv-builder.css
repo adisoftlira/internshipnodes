@@ -1,0 +1,13 @@
+.cv-document-grid,
+.cv-section-grid { align-items: stretch; }
+.cv-document-card { min-width: 0; }
+.cv-document-card__heading { align-items: flex-start; }
+.cv-document-card__heading h3 { min-width: 0; overflow-wrap: anywhere; }
+.cv-document-card__actions { align-items: stretch; }
+.cv-document-card__actions .button { flex: 0 0 auto; }
+.cv-section-grid h3 { overflow-wrap: anywhere; }
+
+@media (max-width: 560px) {
+  .cv-document-card__heading { align-items: flex-start; }
+  .cv-document-card__actions .button { flex: 1 1 calc(50% - 8px); }
+}
