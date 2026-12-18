@@ -66,10 +66,11 @@ test('delivery retry preserves original recipient, suppression checks, compare-a
   assert.match(body, /await audit\(ctx/);
 });
 
-test('campaign approval uses existing campaign records, two-person review, and never sends or schedules bulk delivery', () => {
+test('campaign approval uses existing campaign records, allows one administrator to complete the workflow, and never sends or schedules bulk delivery', () => {
   const body = actionBody('reviewEmailCampaign');
   assert.match(body, /mustAdmin\(\)/);
-  assert.match(body, /campaign\.created_by === actor!\.id/);
+  assert.doesNotMatch(body, /SEPARATION_OF_DUTIES|campaign\.created_by === actor!\.id/);
+  assert.match(body, /approved_by: actor!\.id/);
   assert.match(body, /deliveryStarted: false/);
   assert.match(body, /\.eq\('updated_at', campaign\.updated_at\)/);
   assert.match(actionBody('upsertEmailCampaign'), /reviewKeys/);

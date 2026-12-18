@@ -36,7 +36,7 @@ test('Phase 7 preserves double opt-in, suppression, unsubscribe, and resubscript
 
 test('campaign review, launch, targeting, deduplication, batching, and analytics are server-side', () => {
   assert.match(action('reviewEmailCampaign'), /mustAdmin\(\)/);
-  assert.match(action('reviewEmailCampaign'), /SEPARATION_OF_DUTIES/);
+  assert.doesNotMatch(action('reviewEmailCampaign'), /SEPARATION_OF_DUTIES|different administrator/);
   assert.match(action('reviewEmailCampaign'), /approved_by/);
   assert.match(action('launchEmailCampaign'), /target_roles/);
   assert.match(action('launchEmailCampaign'), /double_opt_in_status.*confirmed/);
@@ -44,6 +44,7 @@ test('campaign review, launch, targeting, deduplication, batching, and analytics
   assert.match(action('launchEmailCampaign'), /onConflict: 'email_campaign_id,recipient_id'/);
   assert.match(action('launchEmailCampaign'), /status.*sending/);
   assert.match(action('getEmailCampaignAnalytics'), /mustAdmin\(\)/);
+  assert.doesNotMatch(action('launchEmailCampaign'), /approved_by === existing\.data\.created_by/);
   assert.match(api, /claim_notification_email_delivery/);
 });
 
