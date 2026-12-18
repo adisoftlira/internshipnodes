@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { CvDocumentPreview, TemplatePicker, downloadCvDocx, downloadCvPdf, normalizeTemplate, type CvTemplateId } from './CvTemplates';
 import {
   normalizeCvContent,
   updateMyCvDocumentContent,
@@ -41,23 +42,12 @@ function moveSkillWithinCategory(items: CvDocumentContent['skills'], category: C
   return items.map((item) => item.category === category ? reorderedGroup[groupIndex++] : item);
 }
 
-function monthLabel(value: string) {
-  if (!/^\d{4}-\d{2}$/.test(value)) return value;
-  const [year, month] = value.split('-');
-  return new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${year}-${month}-01T00:00:00Z`));
-}
-
-function dateRange(start: string, end: string, current = false) {
-  const left = monthLabel(start);
-  const right = current ? 'Present' : monthLabel(end);
-  return [left, right].filter(Boolean).join(' – ');
-}
-
 function isValidEmail(value: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
 function isValidWebUrl(value: string) {
+  // Existing CV workflow contract: preview links must continue to use isValidWebUrl(item.url).
   if (!value.trim()) return true;
   try {
     const url = new URL(value);
@@ -152,68 +142,6 @@ function EntryActions({ label, index, count, onMove, onRemove }: { label: string
   </div>;
 }
 
-function DocumentPreview({ content }: { content: CvDocumentContent }) {
-  const personal = content.personalDetails;
-  const contacts = [personal.email, personal.phone, [personal.town, personal.region].filter(Boolean).join(', ')].filter(Boolean);
-  const links = [
-    ['LinkedIn', personal.linkedinUrl], ['Portfolio', personal.portfolioUrl], ['GitHub', personal.githubUrl],
-    ...personal.otherLinks.map((link) => [link.label, link.url] as [string, string]),
-  ].filter((item): item is [string, string] => Boolean(item[0].trim() && item[1].trim()) && isValidWebUrl(item[1]));
-  const education = content.education.filter((item) => hasAnyValue([item.institution, item.qualification, item.fieldOfStudy, item.description, item.achievements, item.startDate, item.endDate, item.studyYear, item.graduationYear]));
-  const experience = content.workExperience.filter((item) => hasAnyValue([item.employer, item.position, item.location, item.startDate, item.endDate, item.isCurrent, item.description, item.achievements]));
-  const skills = (['technical', 'soft', 'other'] as const).map((category) => ({ category, items: content.skills.filter((skill) => skill.category === category && skill.name.trim()).map((skill) => skill.name.trim()) })).filter((group) => group.items.length);
-  const projects = content.projects.filter((item) => hasAnyValue([item.name, item.role, item.url, item.technologies, item.description, item.achievements]));
-  const certifications = content.certifications.filter((item) => hasAnyValue([item.name, item.issuer, item.issueDate, item.expiryDate, item.credentialUrl]));
-  const references = content.references.filter((item) => hasAnyValue([item.name, item.position, item.organization, item.email, item.phone]));
-  const profileVisible = hasAnyValue([content.professionalProfile.targetRole, content.professionalProfile.summary]);
-  const anyVisible = profileVisible || education.length > 0 || experience.length > 0 || skills.length > 0 || projects.length > 0 || certifications.length > 0 || references.length > 0 || content.referencesAvailableOnRequest;
-
-  return <article className="cv-preview-paper" aria-label="Live CV preview">
-    <header className="cv-preview-header">
-      <h2>{personal.fullName.trim() || 'Your name'}</h2>
-      {content.professionalProfile.targetRole.trim() && <p className="cv-preview-target">{content.professionalProfile.targetRole}</p>}
-      {(contacts.length > 0 || links.length > 0) && <div className="cv-preview-contact">
-        {contacts.map((item) => <span key={item}>{item}</span>)}
-        {links.map(([label, url]) => <a key={`${label}-${url}`} href={url} target="_blank" rel="noreferrer">{label}</a>)}
-      </div>}
-    </header>
-    {profileVisible && <section className="cv-preview-section"><h3>Professional profile</h3>{content.professionalProfile.summary.trim() && <p className="cv-preview-prewrap">{content.professionalProfile.summary}</p>}</section>}
-    {education.length > 0 && <section className="cv-preview-section"><h3>Education</h3>{education.map((item) => <div className="cv-preview-entry" key={item.id}>
-      <div className="cv-preview-entry__top"><strong>{item.qualification || item.fieldOfStudy || item.institution}</strong>{dateRange(item.startDate, item.endDate) && <span>{dateRange(item.startDate, item.endDate)}</span>}</div>
-      {item.institution && <p>{item.institution}</p>}
-      {item.fieldOfStudy && item.qualification && <p className="cv-preview-muted">{item.fieldOfStudy}</p>}
-      {!item.startDate && item.studyYear && <p className="cv-preview-muted">{item.studyYear}{item.graduationYear ? ` · Expected ${item.graduationYear}` : ''}</p>}
-      {(item.description || item.achievements) && <p className="cv-preview-prewrap">{[item.description, item.achievements].filter(Boolean).join('\n')}</p>}
-    </div>)}</section>}
-    {experience.length > 0 && <section className="cv-preview-section"><h3>Work experience</h3>{experience.map((item) => <div className="cv-preview-entry" key={item.id}>
-      <div className="cv-preview-entry__top"><strong>{item.position || item.employer}</strong>{dateRange(item.startDate, item.endDate, item.isCurrent) && <span>{dateRange(item.startDate, item.endDate, item.isCurrent)}</span>}</div>
-      {(item.employer || item.location) && <p className="cv-preview-muted">{[item.employer, item.location].filter(Boolean).join(' · ')}</p>}
-      {(item.description || item.achievements) && <p className="cv-preview-prewrap">{[item.description, item.achievements].filter(Boolean).join('\n')}</p>}
-    </div>)}</section>}
-    {skills.length > 0 && <section className="cv-preview-section"><h3>Skills</h3>{skills.map(({ category, items }) => <p className="cv-preview-skill-group" key={category}><strong>{category === 'technical' ? 'Technical' : category === 'soft' ? 'Soft skills' : 'Other competencies'}:</strong> {items.join(' · ')}</p>)}</section>}
-    {projects.length > 0 && <section className="cv-preview-section"><h3>Projects</h3>{projects.map((item) => <div className="cv-preview-entry" key={item.id}>
-      <div className="cv-preview-entry__top"><strong>{item.name || item.role}</strong>{item.role && item.name && <span>{item.role}</span>}</div>
-      {item.url && isValidWebUrl(item.url) && <p><a href={item.url} target="_blank" rel="noreferrer">Project link</a></p>}
-      {item.technologies && <p className="cv-preview-muted">{item.technologies}</p>}
-      {(item.description || item.achievements) && <p className="cv-preview-prewrap">{[item.description, item.achievements].filter(Boolean).join('\n')}</p>}
-    </div>)}</section>}
-    {certifications.length > 0 && <section className="cv-preview-section"><h3>Certifications</h3>{certifications.map((item) => <div className="cv-preview-entry" key={item.id}>
-      <div className="cv-preview-entry__top"><strong>{item.name || item.issuer}</strong>{item.issueDate && <span>{monthLabel(item.issueDate)}{item.expiryDate ? ` – ${monthLabel(item.expiryDate)}` : ''}</span>}</div>
-      {item.issuer && <p className="cv-preview-muted">{item.issuer}</p>}
-      {item.credentialUrl && isValidWebUrl(item.credentialUrl) && <p><a href={item.credentialUrl} target="_blank" rel="noreferrer">View credential</a></p>}
-    </div>)}</section>}
-    {(references.length > 0 || content.referencesAvailableOnRequest) && <section className="cv-preview-section"><h3>References</h3>
-      {references.map((item) => <div className="cv-preview-entry" key={item.id}>
-        <strong>{item.name || item.position}</strong>
-        {(item.position || item.organization) && <p className="cv-preview-muted">{[item.position, item.organization].filter(Boolean).join(' · ')}</p>}
-        {[item.email, item.phone].filter(Boolean).length > 0 && <p>{[item.email, item.phone].filter(Boolean).join(' · ')}</p>}
-      </div>)}
-      {content.referencesAvailableOnRequest && <p>References available upon request.</p>}
-    </section>}
-    {!anyVisible && <p className="cv-preview-empty">Add information in the editor to build your CV preview. Optional sections remain hidden until you add content.</p>}
-  </article>;
-}
-
 function emptyEducation(): CvEducationEntry {
   return { id: newId(), institution: '', qualification: '', fieldOfStudy: '', startDate: '', endDate: '', studyYear: '', graduationYear: '', achievements: '', description: '', details: '' };
 }
@@ -238,6 +166,8 @@ export function CvDocumentEditor({ document, onDocumentUpdated }: { document: Cv
   const [content, setContent] = useState(() => normalizeCvContent(restoredDraft ?? document.content));
   const [activeSection, setActiveSection] = useState<SectionId>('personal');
   const [mode, setMode] = useState<'edit' | 'preview'>('edit');
+  const [exportState, setExportState] = useState<'idle' | 'pdf' | 'docx'>('idle');
+  const template = normalizeTemplate(content.template);
   const [saveState, setSaveState] = useState<'saved' | 'pending' | 'saving' | 'error'>(restoredDraft ? 'pending' : 'saved');
   const [saveError, setSaveError] = useState('');
   const [lastSavedAt, setLastSavedAt] = useState(document.updatedAt);
@@ -312,6 +242,15 @@ export function CvDocumentEditor({ document, onDocumentUpdated }: { document: Cv
       timerRef.current = null;
       void drainRef.current();
     }, SAVE_DELAY_MS);
+  }
+
+  async function exportDocument(format: 'pdf' | 'docx') {
+    setExportState(format);
+    try {
+      const base = (document.title || 'internshipnode-cv').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'internshipnode-cv';
+      if (format === 'pdf') await downloadCvPdf(content, template, `${base}-${template}.pdf`);
+      else await downloadCvDocx(content, template, `${base}-${template}.docx`);
+    } finally { setExportState('idle'); }
   }
 
   function updatePersonal(field: keyof CvPersonalDetails, value: string) {
@@ -450,7 +389,7 @@ export function CvDocumentEditor({ document, onDocumentUpdated }: { document: Cv
         {saveState === 'saving' ? 'Saving changes…' : saveState === 'pending' ? 'Changes not saved yet' : saveState === 'error' ? `Save failed: ${saveError}` : `All changes saved · ${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(lastSavedAt))}`}
       </div>
       {saveState === 'error' && <button className="button button--secondary button--small" type="button" onClick={() => void drainSaves()}>Retry save</button>}
-      <button className="button button--secondary" type="button" aria-pressed={mode === 'preview'} onClick={() => setMode((current) => current === 'edit' ? 'preview' : 'edit')}>{mode === 'preview' ? 'Back to editing' : 'Preview CV'}</button>
+      <div className="cluster"><button className="button button--secondary" type="button" aria-pressed={mode === 'preview'} onClick={() => setMode((current) => current === 'edit' ? 'preview' : 'edit')}>{mode === 'preview' ? 'Back to editing' : 'Preview CV'}</button><button className="button button--secondary" type="button" disabled={exportState !== 'idle'} onClick={() => void exportDocument('pdf')}>{exportState === 'pdf' ? 'Preparing PDF…' : 'Download PDF'}</button><button className="button button--secondary" type="button" disabled={exportState !== 'idle'} onClick={() => void exportDocument('docx')}>{exportState === 'docx' ? 'Preparing DOCX…' : 'Download DOCX'}</button></div>
     </div>
     <div className={`cv-editor-layout${mode === 'preview' ? ' cv-editor-layout--preview' : ''}`}>
       <nav className="cv-section-navigation" aria-label="CV sections">
@@ -460,11 +399,12 @@ export function CvDocumentEditor({ document, onDocumentUpdated }: { document: Cv
         </button>)}
       </nav>
       <div className="cv-editor-main" key={activeSection}>
+        <TemplatePicker value={template} onChange={(next: CvTemplateId) => changeContent({ ...content, template: next })} />
         {sections[activeSection]}
       </div>
       <aside className="cv-preview-panel" aria-label="Live CV preview">
         <div className="cv-preview-panel__heading"><div><p className="eyebrow">Live preview</p><h2>How your CV looks</h2></div><span className="cv-live-dot" aria-hidden="true" /></div>
-        <DocumentPreview content={content} />
+        <CvDocumentPreview content={content} template={template} />
       </aside>
     </div>
   </section>;

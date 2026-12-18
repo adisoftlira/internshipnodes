@@ -1,4 +1,5 @@
 import { callApi } from './api';
+import { normalizeTemplate, type CvTemplateId } from '../components/CvTemplates';
 
 export type CvDocumentStatus = 'draft' | 'ready' | 'archived';
 export type CvSkillCategory = 'technical' | 'soft' | 'other';
@@ -72,6 +73,7 @@ export type CvReferenceEntry = {
 };
 
 export type CvDocumentContent = {
+  template: CvTemplateId;
   personalDetails: CvPersonalDetails;
   professionalProfile: { summary: string; targetRole: string };
   education: CvEducationEntry[];
@@ -174,6 +176,7 @@ export function normalizeCvContent(value: unknown): CvDocumentContent {
   });
 
   return {
+    template: normalizeTemplate(source.template),
     personalDetails: {
       fullName: stringValue(personal.fullName), email: stringValue(personal.email), phone: stringValue(personal.phone),
       town: stringValue(personal.town), region: stringValue(personal.region), linkedinUrl: stringValue(personal.linkedinUrl),

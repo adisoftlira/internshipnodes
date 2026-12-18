@@ -3,13 +3,14 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 const root = new URL('../', import.meta.url);
-const [migration, contentGrant, api, frontendApi, cvDocumentClient, editor, page, routes, releaseWorkflow, packageJson, productionVerifier, e2e] = await Promise.all([
+const [migration, contentGrant, api, frontendApi, cvDocumentClient, editor, templates, page, routes, releaseWorkflow, packageJson, productionVerifier, e2e] = await Promise.all([
   readFile(new URL('supabase/migrations/20261218220000_student_cv_documents.sql', root), 'utf8'),
   readFile(new URL('supabase/migrations/20261218230000_student_cv_content_edit_grant.sql', root), 'utf8'),
   readFile(new URL('supabase/functions/app-api/index.ts', root), 'utf8'),
   readFile(new URL('src/lib/api.ts', root), 'utf8'),
   readFile(new URL('src/lib/cvDocuments.ts', root), 'utf8'),
   readFile(new URL('src/components/CvDocumentEditor.tsx', root), 'utf8'),
+  readFile(new URL('src/components/CvTemplates.tsx', root), 'utf8'),
   readFile(new URL('src/pages/CvPage.tsx', root), 'utf8'),
   readFile(new URL('src/App.tsx', root), 'utf8'),
   readFile(new URL('.github/workflows/apply-supabase-migrations.yml', root), 'utf8'),
@@ -104,4 +105,17 @@ test('CV editor, preview, autosave and profile-copy control are wired without re
   assert.match(releaseWorkflow, /test -f supabase\/migrations\/20261218230000_student_cv_content_edit_grant\.sql/);
   assert.match(releaseWorkflow, /cp supabase\/migrations\/20261218230000_student_cv_content_edit_grant\.sql \/tmp\/release-migrations\//);
   assert.match(packageJson.scripts['test:all'], /test:cv-builder/);
+});
+
+test('Phase 3 templates, switching, preview and document exports are implemented', () => {
+  for (const label of ['Classic Professional', 'Modern Professional', 'Graduate CV']) assert.match(templates, new RegExp(label));
+  for (const id of ["'classic'", "'modern'", "'graduate'"]) assert.match(templates, new RegExp(id));
+  assert.match(templates, /TemplatePicker/);
+  assert.match(templates, /downloadCvPdf/);
+  assert.match(templates, /downloadCvDocx/);
+  assert.match(editor, /Download PDF/);
+  assert.match(editor, /Download DOCX/);
+  assert.match(editor, /content\.template/);
+  assert.match(api, /CV template/);
+  assert.match(api, /template,\n\s+personalDetails/);
 });
