@@ -103,7 +103,7 @@ test('public placement and directory routes render without runtime exceptions', 
 test('workspace and guidance routes render without runtime exceptions', async ({ page, context }) => {
   await assertRoutesRender(page, context, [
     '/dashboard', '/organization', '/coordinator', '/assessments', '/logbook',
-    '/skills', '/cv', '/report', '/unauthorized',
+    '/skills', '/cv', '/cv/11111111-1111-4111-8111-111111111111', '/report', '/unauthorized',
   ]);
 });
 

@@ -118,6 +118,7 @@ function AppRoutes() {
               <Route path="/assessments" element={<AssessmentsPage />} />
               <Route path="/logbook" element={<LogbookPage />} />
               <Route path="/skills" element={<SkillsPage />} />
+              <Route path="/cv/:cvId" element={<CvPage />} />
               <Route path="/cv" element={<CvPage />} />
               <Route path="/report" element={<ReportPage />} />
               <Route path="/events" element={<EventsPage />} />

@@ -20,7 +20,7 @@ export type SitePage = {
 };
 
 export const sitePageLabels: Record<SitePageKey, string> = {
-  home: 'Homepage', about: 'About', contact: 'Contact', terms: 'Terms of Service', privacy: 'Privacy Policy', cv: 'CV guidance', report: 'Report guidance',
+  home: 'Homepage', about: 'About', contact: 'Contact', terms: 'Terms of Service', privacy: 'Privacy Policy', cv: 'CV Builder', report: 'Report guidance',
 };
 
 export const sitePageDefaults: Record<SitePageKey, SitePage> = {
@@ -51,9 +51,9 @@ export const sitePageDefaults: Record<SitePageKey, SitePage> = {
     body: '## Information we collect\nWe store the registration details you provide, including your name, email, phone number, location, role, and verified organisation or institution information. We also store account status, placement activity, and security or audit events needed to operate the platform.\n\n## How information is used\nInformation is used to authenticate your account, match students with opportunities, support approved supervisors and coordinators, prevent duplicate or unauthorized access, and maintain reliable records of administrative decisions.\n\n## Sharing and retention\nProfile and placement information is shared only with the platform participants and trusted administrators who need it for the relevant workflow. We retain records while they are needed for account security, placement coordination, reporting, and legal or operational obligations.\n\n## Your choices\nYou may ask the platform team about the information linked to your account or request help correcting it. We may need to verify your identity before changing account records.',
   },
   cv: {
-    eyebrow: 'CV guidance', title: 'Make your CV internship-ready',
-    description: 'A practical checklist for applications in Uganda, plus a clear order for presenting your experience. Your checklist is saved only in this browser.',
-    body: '## Before you apply\nKeep your CV concise, accurate, and focused on evidence you can discuss. Tailor it to the role and check that your contact details are current.',
+    eyebrow: 'CV Builder', title: 'Create and manage your CVs',
+    description: 'Build private CV documents using details from your student profile.',
+    body: 'Create separate drafts for different opportunities. Your CV documents are private to your student account.',
     checklist: cvChecklist.join('\n'),
   },
   report: {

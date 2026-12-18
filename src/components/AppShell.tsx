@@ -32,7 +32,7 @@ function getInitialTheme(): Theme {
 
 const footerRoutes = [
   ['/internships', 'Internships'], ['/deadlines', 'Deadlines'], ['/institutions', 'Institutions'], ['/students', 'Student directory'], ['/insights', 'Insights'],
-  ['/events', 'Events'], ['/resources', 'Resources'], ['/skills', 'Skills'], ['/cv', 'CV guidance'], ['/report', 'Report guidance'], ['/logbook', 'Logbook'],
+  ['/events', 'Events'], ['/resources', 'Resources'], ['/skills', 'Skills'], ['/cv', 'CV Builder'], ['/report', 'Report guidance'], ['/logbook', 'Logbook'],
   ['/about', 'About'], ['/contact', 'Contact'], ['/privacy', 'Privacy'], ['/terms', 'Terms'],
 ] as const;
 
@@ -44,7 +44,7 @@ const navigationGroups = [
       ['/internships', 'Find internships', 'Search approved placements'],
       ['/deadlines', 'Application deadlines', 'Browse closing dates'],
       ['/skills', 'Skills & assessments', 'Build evidence of growth'],
-      ['/cv', 'CV & report guidance', 'Prepare for employers'],
+      ['/cv', 'CV Builder', 'Create and organise private CV drafts'],
       ['/events', 'Events calendar', 'Workshops and orientation'],
     ],
   },
@@ -81,7 +81,7 @@ const navigationGroups = [
 ] as const;
 
 const accountLinks = {
-  student: [['/dashboard', 'My workspace'], ['/internships', 'Find internships'], ['/logbook', 'Digital logbook'], ['/skills', 'Skills & assessments'], ['/notifications', 'Notifications'], ['/profile', 'My profile']],
+  student: [['/dashboard', 'My workspace'], ['/internships', 'Find internships'], ['/logbook', 'Digital logbook'], ['/skills', 'Skills & assessments'], ['/cv', 'CV Builder'], ['/notifications', 'Notifications'], ['/profile', 'My profile']],
   hostSupervisor: [['/organization', 'Host workspace'], ['/logbook', 'Interns & logbooks'], ['/skills', 'Skills & endorsements'], ['/profile', 'Organisation profile'], ['/notifications', 'Notifications']],
   universityCoordinator: [['/coordinator', 'Coordinator dashboard'], ['/coordinator#student-progress', 'Students on placement'], ['/institution-admin', 'Configuration & analytics'], ['/assessments', 'Visits & assessments'], ['/profile', 'Institution profile'], ['/notifications', 'Notifications']],
   institutionAdmin: [['/institution-admin', 'Configuration & analytics'], ['/coordinator', 'Placement monitoring'], ['/profile', 'Institution profile'], ['/notifications', 'Notifications']],
