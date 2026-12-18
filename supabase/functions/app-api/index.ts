@@ -422,8 +422,8 @@ function safeRetryAt(attemptCount: number, retryAfterSeconds: number | null): st
   const seconds = retryAfterSeconds ?? Math.min(3600, 60 * (2 ** Math.max(0, attemptCount - 1)));
   return new Date(Date.now() + seconds * 1000).toISOString();
 }
-async function updateEmailDelivery(db: SupabaseClient, id: string, patch: Dict): Promise<void> {
-  const { data, error } = await db.from('notification_deliveries').update({ ...patch, processing_started_at: null }).eq('id', id).eq('channel', 'email').eq('status', 'processing').select('id').maybeSingle();
+async function updateEmailDelivery(db: SupabaseClient, id: string, patch: Dict, leaseId: string): Promise<void> {
+  const { data, error } = await db.from('notification_deliveries').update({ ...patch, processing_started_at: null, processing_lease_id: null }).eq('id', id).eq('channel', 'email').eq('status', 'processing').eq('processing_lease_id', leaseId).select('id').maybeSingle();
   if (error) throw error;
   if (!data) throw new Error('Email delivery state changed before finalization.');
 }
@@ -433,6 +433,8 @@ async function deliverEmailRow(ctx: Context, deliveryId: string): Promise<'sent'
   if (claimedResult.error) throw claimedResult.error;
   const claimed = Array.isArray(claimedResult.data) ? claimedResult.data[0] as Dict | undefined : claimedResult.data as Dict | null;
   if (!claimed) return 'skipped';
+  const leaseId = String(claimed.processing_lease_id ?? '').trim();
+  if (!leaseId) return 'skipped';
   const newsletterEmail = String(claimed.newsletter_subscription_email ?? '').trim().toLowerCase();
   const campaignId = String(claimed.email_campaign_id ?? '').trim();
   let recipientEmail = newsletterEmail;
@@ -446,7 +448,7 @@ async function deliverEmailRow(ctx: Context, deliveryId: string): Promise<'sent'
     const { data: subscription, error } = await db.from('weekly_email_subscriptions').select('email,subscriber_name,status,double_opt_in_status').eq('email', newsletterEmail).maybeSingle();
     if (error) throw error;
     if (!subscription || subscription.status !== 'active' || subscription.double_opt_in_status !== 'confirmed') {
-      await updateEmailDelivery(db, deliveryId, { status: 'suppressed', failure_code: 'not_confirmed', last_error: 'Newsletter subscription is not confirmed.', next_attempt_at: null }); return 'suppressed';
+      await updateEmailDelivery(db, deliveryId, { status: 'suppressed', failure_code: 'not_confirmed', last_error: 'Newsletter subscription is not confirmed.', next_attempt_at: null }, leaseId); return 'suppressed';
     }
     recipientName = String(subscription.subscriber_name ?? '');
   } else {
@@ -454,21 +456,21 @@ async function deliverEmailRow(ctx: Context, deliveryId: string): Promise<'sent'
     const { data: profile, error } = await db.from('profiles').select('id,email,display_name,status').eq('id', recipientId).maybeSingle();
     if (error) throw error;
     recipientEmail = String(profile?.email ?? '').trim().toLowerCase(); recipientName = String(profile?.display_name ?? '');
-    if (!profile || profile.status !== 'active') { await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: 'invalid_recipient', last_error: 'Recipient validation failed.', next_attempt_at: null }); return 'failed'; }
+    if (!profile || profile.status !== 'active') { await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: 'invalid_recipient', last_error: 'Recipient validation failed.', next_attempt_at: null }, leaseId); return 'failed'; }
   }
-  if (!recipientEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipientEmail)) { await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: 'invalid_recipient', last_error: 'Recipient validation failed.', next_attempt_at: null }); return 'failed'; }
+  if (!recipientEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipientEmail)) { await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: 'invalid_recipient', last_error: 'Recipient validation failed.', next_attempt_at: null }, leaseId); return 'failed'; }
   const { data: suppression, error: suppressionError } = await db.from('email_suppressions').select('id,reason,source').eq('email', recipientEmail).eq('active', true).limit(1).maybeSingle();
   if (suppressionError) throw suppressionError;
   const categoryResult = await db.from('email_categories').select('category_type').eq('category_key', categoryKey).maybeSingle();
   if (categoryResult.error) throw categoryResult.error;
   if (suppression && (categoryResult.data?.category_type === 'optional' || suppression.source === 'provider')) {
-    await updateEmailDelivery(db, deliveryId, { status: categoryResult.data?.category_type === 'optional' ? 'suppressed' : 'failed', failure_code: categoryResult.data?.category_type === 'optional' ? 'active_suppression' : 'mandatory_recipient_unavailable', last_error: 'Recipient is suppressed.', next_attempt_at: null }); return categoryResult.data?.category_type === 'optional' ? 'suppressed' : 'failed';
+    await updateEmailDelivery(db, deliveryId, { status: categoryResult.data?.category_type === 'optional' ? 'suppressed' : 'failed', failure_code: categoryResult.data?.category_type === 'optional' ? 'active_suppression' : 'mandatory_recipient_unavailable', last_error: 'Recipient is suppressed.', next_attempt_at: null }, leaseId); return categoryResult.data?.category_type === 'optional' ? 'suppressed' : 'failed';
   }
   let template: Dict | null = null;
   if (campaignId) {
     const { data: campaign, error: campaignError } = await db.from('email_campaigns').select('id,display_name,category_key,template_id,metadata').eq('id', campaignId).maybeSingle();
     if (campaignError) throw campaignError;
-    if (!campaign) { await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: 'missing_campaign', last_error: 'Campaign not found.', next_attempt_at: null }); return 'failed'; }
+    if (!campaign) { await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: 'missing_campaign', last_error: 'Campaign not found.', next_attempt_at: null }, leaseId); return 'failed'; }
     categoryKey = String(campaign.category_key); const metadata = asDict(campaign.metadata); title = String(metadata.subject ?? campaign.display_name); message = String(metadata.textBody ?? metadata.body ?? '');
     const templateResult = campaign.template_id ? await db.from('email_templates').select('id,template_key,subject,metadata').eq('id', campaign.template_id).eq('status', 'active').maybeSingle() : { data: null, error: null };
     if (templateResult.error) throw templateResult.error; template = templateResult.data as Dict | null; if (template) templateKey = String(template.template_key);
@@ -477,14 +479,14 @@ async function deliverEmailRow(ctx: Context, deliveryId: string): Promise<'sent'
   } else {
     const notificationId = String(claimed.notification_id ?? '');
     const { data: notification, error } = await db.from('notifications').select('id,type,title,message,href').eq('id', notificationId).maybeSingle();
-    if (error) throw error; if (!notification) { await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: 'missing_notification', last_error: 'Notification not found.', next_attempt_at: null }); return 'failed'; }
+    if (error) throw error; if (!notification) { await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: 'missing_notification', last_error: 'Notification not found.', next_attempt_at: null }, leaseId); return 'failed'; }
     title = String(notification.title ?? ''); message = String(notification.message ?? ''); href = notification.href as string | null; templateKey = templateKey || String(notification.type ?? '');
   }
   if (!template) {
     const result = await db.from('email_templates').select('id,template_key,subject,metadata').eq('template_key', templateKey).eq('category_key', categoryKey).eq('locale', 'en').eq('status', 'active').order('version', { ascending: false }).limit(1).maybeSingle();
     if (result.error) throw result.error; template = result.data as Dict | null;
   }
-  if (!template) { await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: 'missing_template', last_error: 'No active email template is configured.', next_attempt_at: null }); return 'failed'; }
+  if (!template) { await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: 'missing_template', last_error: 'No active email template is configured.', next_attempt_at: null }, leaseId); return 'failed'; }
   const subject = String(template.subject ?? title).replaceAll('{{title}}', title).replaceAll('{{message}}', message);
   const body = message.replace(/\{\{\s*first_name\s*\}\}/gi, recipientName.split(/\s+/)[0] || 'there');
   const safeHref = href && (href.startsWith('/') || href.startsWith('https://')) ? href : '';
@@ -492,10 +494,10 @@ async function deliverEmailRow(ctx: Context, deliveryId: string): Promise<'sent'
   const htmlContent = `<h1>${escapeHtml(title)}</h1><p>${escapeHtml(body).replace(/\n/g, '<br>')}</p>${safeHref ? `<p><a href="${escapeHtml(safeHref)}">Open InternshipNodes</a></p>` : ''}${newsletterEmail && href?.includes('/newsletter/unsubscribe') ? `<p><a href="${escapeHtml(href)}">Unsubscribe</a></p>` : ''}`;
   try {
     const result = await sendBrevoEmail({ to: [{ email: recipientEmail, name: recipientName || undefined }], subject, htmlContent, textContent, tags: ['internshipnodes', categoryKey, ...(campaignId ? ['campaign'] : [])] });
-    if (result.accepted) { await updateEmailDelivery(db, deliveryId, { status: 'sent', provider_message_id: result.providerMessageId, delivered_at: null, last_error: null, failure_code: null, next_attempt_at: null }); return 'sent'; }
+    if (result.accepted) { await updateEmailDelivery(db, deliveryId, { status: 'sent', provider_message_id: result.providerMessageId, delivered_at: null, last_error: null, failure_code: null, next_attempt_at: null }, leaseId); return 'sent'; }
     const attemptCount = Number(claimed.attempt_count ?? 1); const retryable = result.transient && attemptCount < 5;
-    await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: result.code, last_error: result.code, next_attempt_at: retryable ? safeRetryAt(attemptCount, result.retryAfterSeconds) : null }); return 'failed';
-  } catch { const attemptCount = Number(claimed.attempt_count ?? 1); await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: 'provider_network_error', last_error: 'Email provider request failed.', next_attempt_at: attemptCount < 5 ? safeRetryAt(attemptCount, null) : null }); return 'failed'; }
+    await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: result.code, last_error: result.code, next_attempt_at: retryable ? safeRetryAt(attemptCount, result.retryAfterSeconds) : null }, leaseId); return 'failed';
+  } catch { const attemptCount = Number(claimed.attempt_count ?? 1); await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: 'provider_network_error', last_error: 'Email provider request failed.', next_attempt_at: attemptCount < 5 ? safeRetryAt(attemptCount, null) : null }, leaseId); return 'failed'; }
 }
 
 async function processEmailDeliveryBatch(ctx: Context, limit: number): Promise<Dict> {

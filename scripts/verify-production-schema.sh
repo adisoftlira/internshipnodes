@@ -495,8 +495,12 @@ begin
     select 1 from information_schema.columns
     where table_schema = 'public' and table_name = 'notification_deliveries'
       and column_name = 'processing_started_at'
+  ) or not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'notification_deliveries'
+      and column_name = 'processing_lease_id'
   ) then
-    raise exception 'Email delivery processing lease column is missing';
+    raise exception 'Email delivery processing lease columns are missing';
   end if;
   if not has_function_privilege('service_role', 'public.claim_notification_email_delivery(uuid)', 'EXECUTE') then
     raise exception 'Email delivery claim RPC is not service-role executable';

@@ -4,6 +4,8 @@ begin;
 -- remains the single queue; this only adds a bounded claim lease.
 alter table public.notification_deliveries
   add column if not exists processing_started_at timestamptz;
+alter table public.notification_deliveries
+  add column if not exists processing_lease_id uuid;
 
 create index if not exists notification_deliveries_email_processing_lease_idx
   on public.notification_deliveries (processing_started_at)
@@ -20,6 +22,7 @@ declare
 begin
   update public.notification_deliveries
   set status = 'processing',
+      processing_lease_id = gen_random_uuid(),
       attempt_count = attempt_count + 1,
       last_attempt_at = now(),
       processing_started_at = now(),
