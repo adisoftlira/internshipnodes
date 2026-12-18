@@ -8,6 +8,7 @@ const api = await readFile(new URL('supabase/functions/app-api/index.ts', root),
 const brevo = await readFile(new URL('supabase/functions/app-api/brevo.ts', root), 'utf8');
 const renderer = await readFile(new URL('supabase/functions/app-api/email-renderer.ts', root), 'utf8');
 const foundation = await readFile(new URL('supabase/migrations/20261218130000_email_system_foundation.sql', root), 'utf8');
+const hardening = await readFile(new URL('supabase/migrations/20261218210000_phase8_email_hardening.sql', root), 'utf8');
 const workflow = await readFile(new URL('.github/workflows/firebase-hosting-merge.yml', root), 'utf8');
 const migrations = await readFile(new URL('.github/workflows/apply-supabase-migrations.yml', root), 'utf8');
 const verifier = await readFile(new URL('scripts/verify-production-schema.sh', root), 'utf8');
@@ -42,8 +43,10 @@ test('production release verifies the complete email schema and migration sequen
   assert.match(verifier, /email_categories/);
   assert.match(verifier, /email_provider_events/);
   assert.match(verifier, /notification_deliveries/);
+  assert.match(verifier, /processing_lease_id/);
   assert.match(verifier, /20261218200000/);
   assert.match(verifier, /20261218210000/);
+  assert.match(migrations, /20261218210000_phase8_email_hardening\.sql/);
 });
 
 test('mandatory delivery and optional subscription boundaries remain enforced server-side', () => {
@@ -53,6 +56,9 @@ test('mandatory delivery and optional subscription boundaries remain enforced se
   assert.match(api, /email_suppressions/);
   assert.match(api, /double_opt_in_status.*confirmed/);
   assert.match(api, /processing_started_at/);
+  assert.match(api, /processing_lease_id/);
+  assert.match(api, /eq\('processing_lease_id', leaseId\)/);
+  assert.match(hardening, /processing_lease_id uuid/);
   assert.match(api, /processed_at.*null/);
   assert.match(api, /approved_by/);
   assert.match(api, /NOT_DUE/);
