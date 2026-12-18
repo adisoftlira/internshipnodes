@@ -35,7 +35,8 @@ insert into expected_migrations(version) values
   ('20261218220000'),
   ('20261218230000'),
   ('20261218240000'),
-  ('20261218250000');
+  ('20261218250000'),
+  ('20261218260000');
 
 do $$
 declare missing text;
@@ -362,6 +363,7 @@ insert into expected_objects values
   ('trigger','email_preferences_updated_at'),
   ('trigger','email_templates_updated_at'),
   ('trigger','email_campaigns_updated_at'),
+  ('trigger','validate_email_campaign_state_trigger'),
   ('trigger','integration_endpoints_updated_at'),
   ('trigger','integration_deliveries_updated_at'),
   ('trigger','data_exchange_jobs_updated_at'),

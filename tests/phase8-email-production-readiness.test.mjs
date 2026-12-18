@@ -10,6 +10,7 @@ const renderer = await readFile(new URL('supabase/functions/app-api/email-render
 const foundation = await readFile(new URL('supabase/migrations/20261218130000_email_system_foundation.sql', root), 'utf8');
 const hardening = await readFile(new URL('supabase/migrations/20261218210000_phase8_email_hardening.sql', root), 'utf8');
 const campaignUpsertConflicts = await readFile(new URL('supabase/migrations/20261218240000_campaign_delivery_upsert_conflicts.sql', root), 'utf8');
+const campaignStateConsistency = await readFile(new URL('supabase/migrations/20261218260000_email_campaign_state_consistency.sql', root), 'utf8');
 const workflow = await readFile(new URL('.github/workflows/firebase-hosting-merge.yml', root), 'utf8');
 const migrations = await readFile(new URL('.github/workflows/apply-supabase-migrations.yml', root), 'utf8');
 const verifier = await readFile(new URL('scripts/verify-production-schema.sh', root), 'utf8');
@@ -40,6 +41,7 @@ test('production release verifies the complete email schema and migration sequen
     '20261218200000_phase7_newsletter_campaigns.sql',
     '20261218210000_phase8_email_hardening.sql',
     '20261218240000_campaign_delivery_upsert_conflicts.sql',
+    '20261218260000_email_campaign_state_consistency.sql',
   ]) assert.match(migrations, new RegExp(migration.replaceAll('.', '\\.'), 'u'));
   assert.match(workflow.toString(), /Verify live migration history and required schema objects/);
   assert.match(verifier, /email_categories/);
@@ -49,6 +51,8 @@ test('production release verifies the complete email schema and migration sequen
   assert.match(verifier, /20261218200000/);
   assert.match(verifier, /20261218210000/);
   assert.match(verifier, /20261218240000/);
+  assert.match(verifier, /20261218260000/);
+  assert.match(campaignStateConsistency, /validate_email_campaign_state/);
   assert.match(migrations, /20261218210000_phase8_email_hardening\.sql/);
   assert.match(campaignUpsertConflicts, /create unique index if not exists notification_deliveries_campaign_newsletter_upsert_idx/);
   assert.match(campaignUpsertConflicts, /create unique index if not exists notification_deliveries_campaign_account_upsert_idx/);

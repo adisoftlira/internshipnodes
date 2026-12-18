@@ -7,6 +7,7 @@ const api = await readFile(new URL('supabase/functions/app-api/index.ts', root),
 const ui = await readFile(new URL('src/pages/AdminEmailManagement.tsx', root), 'utf8');
 const adminPage = await readFile(new URL('src/pages/AdminPage.tsx', root), 'utf8');
 const readActions = await readFile(new URL('src/lib/api.ts', root), 'utf8');
+const stateMigration = await readFile(new URL('supabase/migrations/20261218260000_email_campaign_state_consistency.sql', root), 'utf8');
 
 function actionBody(action) {
   const start = api.indexOf(`case '${action}'`);
@@ -78,6 +79,22 @@ test('campaign approval uses existing campaign records, allows one administrator
   assert.doesNotMatch(body, /sendBrevoEmail|processEmailDeliveryBatch|notification_deliveries/);
   assert.match(ui, /bulk campaign delivery is not part of Phase 4/i);
   assert.match(ui, /does not send or schedule email/i);
+});
+
+test('campaign launch uses canonical persisted approval state and repairs legacy mismatches without bypassing approval', () => {
+  const launch = actionBody('launchEmailCampaign');
+  const reconcile = actionBody('reconcileEmailCampaignState');
+  const configuration = actionBody('getEmailSystemConfiguration');
+  assert.match(launch, /\['approved', 'scheduled'\]/);
+  assert.match(launch, /approved_by/);
+  assert.match(configuration, /approved_by,approved_at,launched_by,launched_at,completed_at/);
+  assert.match(reconcile, /Only an approval-state mismatch can be reconciled/);
+  assert.match(reconcile, /requiresApproval/);
+  assert.match(ui, /state_mismatch/);
+  assert.match(ui, /reconcileEmailCampaignState/);
+  assert.doesNotMatch(ui, /state === 'approved'.*metadata\.reviewState/);
+  assert.match(stateMigration, /validate_email_campaign_state/);
+  assert.match(stateMigration, /approval evidence must match its delivery state/i);
 });
 
 test('template editor saves versioned drafts and renders an escaped-by-React text preview only', () => {
