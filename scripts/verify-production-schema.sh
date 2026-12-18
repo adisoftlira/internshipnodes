@@ -32,7 +32,8 @@ insert into expected_migrations(version) values
   ('20261218170000'),
   ('20261218200000'),
   ('20261218210000'),
-  ('20261218220000');
+  ('20261218220000'),
+  ('20261218230000');
 
 do $$
 declare missing text;
@@ -129,12 +130,12 @@ begin
     or not has_column_privilege('authenticated', 'public.student_cv_documents', 'title', 'INSERT')
     or not has_column_privilege('authenticated', 'public.student_cv_documents', 'content', 'INSERT')
     or not has_column_privilege('authenticated', 'public.student_cv_documents', 'title', 'UPDATE')
+    or not has_column_privilege('authenticated', 'public.student_cv_documents', 'content', 'UPDATE')
     or not has_table_privilege('authenticated', 'public.student_cv_documents', 'DELETE')
     or has_column_privilege('authenticated', 'public.student_cv_documents', 'student_id', 'INSERT')
     or has_column_privilege('authenticated', 'public.student_cv_documents', 'student_id', 'UPDATE')
-    or has_column_privilege('authenticated', 'public.student_cv_documents', 'status', 'UPDATE')
-    or has_column_privilege('authenticated', 'public.student_cv_documents', 'content', 'UPDATE') then
-    raise exception 'Student CV grants do not match owner-only, title-only update expectations';
+    or has_column_privilege('authenticated', 'public.student_cv_documents', 'status', 'UPDATE') then
+    raise exception 'Student CV grants do not match owner-only, title-and-content update expectations';
   end if;
 end $$;
 

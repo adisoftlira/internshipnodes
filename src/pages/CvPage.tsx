@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Button, Card, EmptyState, PageHeading, Tag } from '../components/ui';
+import { CvDocumentEditor } from '../components/CvDocumentEditor';
 import { useAuth } from '../lib/AuthContext';
 import {
   createMyCvDocument,
@@ -38,12 +39,14 @@ export function CvPage() {
   const navigate = useNavigate();
   const [documents, setDocuments] = useState<CvDocumentSummary[]>([]);
   const [document, setDocument] = useState<CvDocument | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [listLoading, setListLoading] = useState(false);
+  const [documentLoading, setDocumentLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [title, setTitle] = useState('My CV');
+  const [includeProfileDetails, setIncludeProfileDetails] = useState(true);
   const [renamingId, setRenamingId] = useState('');
   const [renameTitle, setRenameTitle] = useState('');
 
@@ -51,22 +54,22 @@ export function CvPage() {
   const isActiveStudent = isStudent && profile?.status === 'active';
 
   useEffect(() => {
-    if (!isActiveStudent) {
-      setDocuments([]);
+    if (!isActiveStudent || cvId) {
+      if (!isActiveStudent) setDocuments([]);
       return;
     }
     let current = true;
-    setLoading(true);
+    setListLoading(true);
     setError('');
     void listMyCvDocuments().then((result) => {
       if (current) setDocuments(result.documents);
     }).catch((cause: unknown) => {
       if (current) setError(actionError('Your CV documents could not be loaded.')(cause));
     }).finally(() => {
-      if (current) setLoading(false);
+      if (current) setListLoading(false);
     });
     return () => { current = false; };
-  }, [isActiveStudent, profile?.uid]);
+  }, [cvId, isActiveStudent, profile?.uid]);
 
   useEffect(() => {
     if (!isActiveStudent || !cvId) {
@@ -74,7 +77,8 @@ export function CvPage() {
       return;
     }
     let current = true;
-    setLoading(true);
+    setDocument(null);
+    setDocumentLoading(true);
     setError('');
     void getMyCvDocument(cvId).then((result) => {
       if (current) setDocument(result.document);
@@ -84,7 +88,7 @@ export function CvPage() {
         setError(actionError('This CV could not be opened.')(cause));
       }
     }).finally(() => {
-      if (current) setLoading(false);
+      if (current) setDocumentLoading(false);
     });
     return () => { current = false; };
   }, [cvId, isActiveStudent, profile?.uid]);
@@ -95,10 +99,11 @@ export function CvPage() {
     setError('');
     setNotice('');
     try {
-      const result = await createMyCvDocument(title.trim());
+      const result = await createMyCvDocument(title.trim(), includeProfileDetails);
       setDocuments((current) => [result.document, ...current]);
       setShowCreate(false);
       setTitle('My CV');
+      setIncludeProfileDetails(true);
       navigate(`/cv/${result.document.id}`);
     } catch (cause) {
       setError(actionError('Your CV could not be created.')(cause));
@@ -158,6 +163,11 @@ export function CvPage() {
     }
   }
 
+  function documentUpdated(updated: CvDocument) {
+    setDocument(updated);
+    setDocuments((current) => current.map((item) => item.id === updated.id ? { ...item, updatedAt: updated.updatedAt } : item));
+  }
+
   if (authLoading) return <Card><p className="form-hint" role="status">Checking your account…</p></Card>;
 
   if (!profile) return <>
@@ -182,33 +192,12 @@ export function CvPage() {
     <PageHeading
       eyebrow="CV workspace"
       title={document?.title ?? 'Your CV'}
-      description="Your saved draft is private to your account. Full section editing and export tools are planned for a later phase."
+      description="Build a private, editable draft. Your changes are saved automatically and never change your profile."
       action={<Link className="button button--secondary" to="/cv">My CVs</Link>}
     />
     {error && <p className="form-alert" role="alert">{error}</p>}
-    {loading && <Card><p className="form-hint" role="status">Loading your CV…</p></Card>}
-    {!loading && document && <>
-      <Card className="stack">
-        <div className="cluster cluster--between">
-          <div className="cluster"><Tag tone={statusTone(document.status)}>{statusLabel(document.status)}</Tag><span className="muted small">Last updated {formattedDate(document.updatedAt)}</span></div>
-          <Link className="button button--quiet button--small" to="/cv">Back to your CVs</Link>
-        </div>
-        <p className="muted">Profile details are copied into this CV when it is created. Changes here do not update your profile.</p>
-      </Card>
-      <section className="section stack" aria-labelledby="cv-sections-heading">
-        <div className="section-heading"><div><h2 id="cv-sections-heading">Saved CV information</h2><p className="muted small">Your document structure is ready for the next editing phase.</p></div></div>
-        <div className="grid cv-section-grid">
-          <Card className="stack"><h3>Personal details</h3><p>{document.content.personalDetails.fullName || 'Name not added'}</p><p className="muted small">{[document.content.personalDetails.email, document.content.personalDetails.phone, document.content.personalDetails.town, document.content.personalDetails.region].filter(Boolean).join(' · ') || 'No contact details yet'}</p></Card>
-          <Card className="stack"><h3>Professional profile</h3><p className="muted small">{document.content.professionalProfile.summary || 'A short professional summary can be added in a later phase.'}</p></Card>
-          <Card className="stack"><h3>Education</h3><p className="muted small">{document.content.education.length ? `${document.content.education.length} profile item${document.content.education.length === 1 ? '' : 's'} copied` : 'No education items yet'}</p></Card>
-          <Card className="stack"><h3>Work experience</h3><p className="muted small">{document.content.workExperience.length ? `${document.content.workExperience.length} profile item${document.content.workExperience.length === 1 ? '' : 's'} copied` : 'No experience items yet'}</p></Card>
-          <Card className="stack"><h3>Skills</h3><p className="muted small">{document.content.skills.length ? `${document.content.skills.length} skill${document.content.skills.length === 1 ? '' : 's'} copied` : 'No skills yet'}</p></Card>
-          <Card className="stack"><h3>Projects</h3><p className="muted small">{document.content.projects.length} saved</p></Card>
-          <Card className="stack"><h3>Certifications</h3><p className="muted small">{document.content.certifications.length} saved</p></Card>
-          <Card className="stack"><h3>References</h3><p className="muted small">{document.content.references.length} saved</p></Card>
-        </div>
-      </section>
-    </>}
+    {documentLoading && <Card><p className="form-hint" role="status">Loading your CV…</p></Card>}
+    {!documentLoading && document && <CvDocumentEditor key={document.id} document={document} onDocumentUpdated={documentUpdated} />}
   </>;
 
   return <>
@@ -221,19 +210,19 @@ export function CvPage() {
     {error && <p className="form-alert" role="alert">{error}</p>}
     {notice && <p className="form-success" role="status">{notice}</p>}
     {showCreate && <Card className="stack section" aria-label="Create a CV">
-      <div><p className="eyebrow">New document</p><h2>Name your CV</h2><p className="muted small">A private starter document will be created using the profile information already on your account.</p></div>
+      <div><p className="eyebrow">New document</p><h2>Name your CV</h2><p className="muted small">Your profile is only copied if you choose it below. Future edits to this CV will never change your profile.</p></div>
       <form className="form-stack" onSubmit={createDocument}>
-        <label htmlFor="new-cv-title">CV name</label>
-        <input id="new-cv-title" value={title} onChange={(event) => setTitle(event.target.value)} maxLength={120} required autoFocus />
+        <label htmlFor="new-cv-title">CV name<input id="new-cv-title" value={title} onChange={(event) => setTitle(event.target.value)} maxLength={120} required /></label>
+        <label className="checkbox-row cv-profile-copy-option"><input type="checkbox" checked={includeProfileDetails} onChange={(event) => setIncludeProfileDetails(event.target.checked)} /><span><strong>Copy available details from my profile</strong><small>Name, contact details, education, skills and biography will be copied into this CV. Nothing is changed on your profile.</small></span></label>
         <div className="cluster"><Button variant="primary" type="submit" disabled={busy || !title.trim()}>{busy ? 'Creating…' : 'Save and open CV'}</Button><Button type="button" onClick={() => setShowCreate(false)}>Cancel</Button></div>
       </form>
     </Card>}
 
     <section className="section stack" aria-labelledby="my-cvs-heading">
       <div className="section-heading"><div><h2 id="my-cvs-heading">Your CVs</h2><p className="muted small">Only you can view or manage these documents.</p></div>{documents.length > 0 && <Tag>{documents.length} saved</Tag>}</div>
-      {loading && <Card><p className="form-hint" role="status">Loading your CVs…</p></Card>}
-      {!loading && documents.length === 0 && <Card className="stack"><EmptyState title="Start with your first CV">Your profile details can seed a private draft. You can keep separate versions for different roles.</EmptyState><div className="cluster"><Button variant="primary" onClick={() => setShowCreate(true)}>Create your first CV</Button><Link className="button button--secondary" to="/profile">Review profile details</Link></div></Card>}
-      {!loading && documents.length > 0 && <div className="grid cv-document-grid">{documents.map((item) => <Card className="stack cv-document-card" key={item.id}>
+      {listLoading && <Card><p className="form-hint" role="status">Loading your CVs…</p></Card>}
+      {!listLoading && documents.length === 0 && <Card className="stack"><EmptyState title="Start with your first CV">Your profile details can seed a private draft, if you choose. You can keep separate versions for different roles.</EmptyState><div className="cluster"><Button variant="primary" onClick={() => setShowCreate(true)}>Create your first CV</Button><Link className="button button--secondary" to="/profile">Review profile details</Link></div></Card>}
+      {!listLoading && documents.length > 0 && <div className="grid cv-document-grid">{documents.map((item) => <Card className="stack cv-document-card" key={item.id}>
         {renamingId === item.id ? <form className="stack" onSubmit={(event) => void renameDocument(event, item.id)}>
           <label htmlFor={`rename-cv-${item.id}`}>CV name</label>
           <input id={`rename-cv-${item.id}`} value={renameTitle} onChange={(event) => setRenameTitle(event.target.value)} maxLength={120} required autoFocus />
