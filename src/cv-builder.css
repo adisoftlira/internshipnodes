@@ -147,3 +147,26 @@
   .cv-template-section, .cv-template-entry { break-inside: avoid; }
   @page { size: A4; margin: 16mm; }
 }
+
+.cv-final-review { min-width: 0; }
+.cv-readiness-card { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.cv-readiness-card h2 { margin: 0; }
+.cv-readiness-score { display: grid; place-items: center; min-width: 104px; min-height: 104px; padding: 12px; border: 8px solid var(--green); border-radius: 50%; background: var(--surface-alt); text-align: center; }
+.cv-readiness-score strong { font: 800 1.45rem/1 'Sora', system-ui, sans-serif; }
+.cv-readiness-score span { color: var(--muted); font-size: .7rem; }
+.cv-review-metrics .card { display: grid; gap: 4px; }
+.cv-review-metrics strong { font: 800 1.45rem/1 'Sora', system-ui, sans-serif; }
+.cv-review-metrics span { color: var(--muted); font-size: .78rem; }
+.cv-quality-issues { display: grid; gap: 9px; }
+.cv-quality-issue { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 12px; border: 1px solid var(--line); border-left: 4px solid var(--yellow); border-radius: 10px; background: var(--surface-alt); }
+.cv-quality-issue--essential { border-left-color: var(--red); }
+.cv-quality-issue strong { display: block; margin-bottom: 3px; font-size: .74rem; text-transform: uppercase; letter-spacing: .05em; }
+.cv-quality-issue p { font-weight: 700; }
+.cv-quality-issue small { display: block; margin-top: 4px; color: var(--muted); line-height: 1.45; }
+.cv-evidence-review { display: grid; gap: 7px; padding: 0; margin: 0; list-style: none; }
+.cv-evidence-review li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.cv-evidence-review span { color: var(--muted); font-size: .78rem; }
+@media (max-width: 600px) {
+  .cv-readiness-card, .cv-quality-issue, .cv-evidence-review li { align-items: flex-start; flex-direction: column; }
+  .cv-readiness-score { align-self: center; }
+}
