@@ -109,7 +109,8 @@ jobs:
           test -f supabase/migrations/20261218200000_phase7_newsletter_campaigns.sql
           test -f supabase/migrations/20261218210000_phase8_email_hardening.sql
           test -f supabase/migrations/20261218220000_student_cv_documents.sql
-          test -f supabase/migrations/20261218230000_campaign_delivery_upsert_conflicts.sql
+          test -f supabase/migrations/20261218230000_student_cv_content_edit_grant.sql
+          test -f supabase/migrations/20261218240000_campaign_delivery_upsert_conflicts.sql
 
           # The target already records these three earlier migrations. Keep local
           # placeholders so db push can reconcile history without replaying them.
@@ -152,7 +153,8 @@ jobs:
           cp supabase/migrations/20261218200000_phase7_newsletter_campaigns.sql /tmp/release-migrations/
           cp supabase/migrations/20261218210000_phase8_email_hardening.sql /tmp/release-migrations/
           cp supabase/migrations/20261218220000_student_cv_documents.sql /tmp/release-migrations/
-          cp supabase/migrations/20261218230000_campaign_delivery_upsert_conflicts.sql /tmp/release-migrations/
+          cp supabase/migrations/20261218230000_student_cv_content_edit_grant.sql /tmp/release-migrations/
+          cp supabase/migrations/20261218240000_campaign_delivery_upsert_conflicts.sql /tmp/release-migrations/
 
           mv supabase/migrations /tmp/repository-migrations
           mv /tmp/release-migrations supabase/migrations
