@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+
+const root = new URL('../', import.meta.url);
+const [quality, review, templates, editor, evidenceMigration, client] = await Promise.all([
+  readFile(new URL('src/lib/cvQuality.ts', root), 'utf8'),
+  readFile(new URL('src/components/CvFinalReview.tsx', root), 'utf8'),
+  readFile(new URL('src/components/CvTemplates.tsx', root), 'utf8'),
+  readFile(new URL('src/components/CvDocumentEditor.tsx', root), 'utf8'),
+  readFile(new URL('supabase/migrations/20261218250000_cv_evidence_attachments.sql', root), 'utf8'),
+  readFile(new URL('src/lib/cvDocuments.ts', root), 'utf8'),
+]);
+
+test('quality checker covers graduate, complete, long, optional and repeated-content cases transparently', () => {
+  for (const marker of ['essential', 'optional', 'completionPercent', 'Fresh graduates do not need work experience', 'long-description', 'repeated-copy', 'sections']) assert.match(quality, new RegExp(marker));
+  assert.match(quality, /workExperience\.length === 0/);
+  assert.match(quality, /No skills have been added/);
+  assert.match(quality, /professional profile or objective is empty/);
+});
+
+test('final review exposes issues, template confirmation, evidence-page confirmation and return-to-edit controls', () => {
+  for (const marker of ['Quality checks', 'Selected template', 'Evidence pages', 'separate evidence page confirmed', 'Review section', 'Preview final document']) assert.match(review, new RegExp(marker));
+  assert.match(editor, /Final review/);
+  assert.match(editor, /CvFinalReview/);
+  assert.match(client, /listMyCvEvidence/);
+});
+
+test('PDF and DOCX exports preserve the existing actions and add separate linked evidence pages', () => {
+  assert.match(templates, /downloadCvPdf/);
+  assert.match(templates, /downloadCvDocx/);
+  assert.match(templates, /includedEvidence/);
+  assert.match(templates, /Evidence page/);
+  assert.match(templates, /pageBreakBefore: true/);
+  assert.match(editor, /downloadCvPdf\(content, template/);
+  assert.match(editor, /downloadCvDocx\(content, template/);
+});
+
+test('evidence remains owner-scoped and private', () => {
+  assert.match(evidenceMigration, /student_id uuid not null references public\.profiles\(id\)/i);
+  assert.match(evidenceMigration, /alter table public\.student_cv_evidence enable row level security/i);
+  assert.match(evidenceMigration, /student_id = auth\.uid\(\)/i);
+  assert.match(evidenceMigration, /revoke all on public\.student_cv_evidence from anon, authenticated/i);
+});

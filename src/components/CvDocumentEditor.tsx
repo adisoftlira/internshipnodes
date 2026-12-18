@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CvDocumentPreview, TemplatePicker, downloadCvDocx, downloadCvPdf, normalizeTemplate, type CvTemplateId } from './CvTemplates';
+import { CvFinalReview } from './CvFinalReview';
 import {
   normalizeCvContent,
   updateMyCvDocumentContent,
@@ -13,6 +14,8 @@ import {
   type CvReferenceEntry,
   type CvSkillCategory,
   type CvWorkExperienceEntry,
+  listMyCvEvidence,
+  type CvEvidence,
 } from '../lib/cvDocuments';
 
 const SAVE_DELAY_MS = 700;
@@ -165,7 +168,8 @@ export function CvDocumentEditor({ document, onDocumentUpdated }: { document: Cv
   const [restoredDraft] = useState(() => readSessionDraft(document.id));
   const [content, setContent] = useState(() => normalizeCvContent(restoredDraft ?? document.content));
   const [activeSection, setActiveSection] = useState<SectionId>('personal');
-  const [mode, setMode] = useState<'edit' | 'preview'>('edit');
+  const [mode, setMode] = useState<'edit' | 'preview' | 'review'>('edit');
+  const [evidence, setEvidence] = useState<CvEvidence[]>([]);
   const [exportState, setExportState] = useState<'idle' | 'pdf' | 'docx'>('idle');
   const template = normalizeTemplate(content.template);
   const [saveState, setSaveState] = useState<'saved' | 'pending' | 'saving' | 'error'>(restoredDraft ? 'pending' : 'saved');
@@ -215,6 +219,12 @@ export function CvDocumentEditor({ document, onDocumentUpdated }: { document: Cv
   drainRef.current = drainSaves;
 
   useEffect(() => {
+    let active = true;
+    void listMyCvEvidence().then((result) => { if (active) setEvidence(result.evidence); }).catch(() => { if (active) setEvidence([]); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
     mountedRef.current = true;
     if (dirtyRef.current) {
       timerRef.current = setTimeout(() => {
@@ -248,8 +258,8 @@ export function CvDocumentEditor({ document, onDocumentUpdated }: { document: Cv
     setExportState(format);
     try {
       const base = (document.title || 'internshipnode-cv').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'internshipnode-cv';
-      if (format === 'pdf') await downloadCvPdf(content, template, `${base}-${template}.pdf`);
-      else await downloadCvDocx(content, template, `${base}-${template}.docx`);
+      if (format === 'pdf') await downloadCvPdf(content, template, `${base}-${template}.pdf`, evidence);
+      else await downloadCvDocx(content, template, `${base}-${template}.docx`, evidence);
     } finally { setExportState('idle'); }
   }
 
@@ -389,9 +399,9 @@ export function CvDocumentEditor({ document, onDocumentUpdated }: { document: Cv
         {saveState === 'saving' ? 'Saving changes…' : saveState === 'pending' ? 'Changes not saved yet' : saveState === 'error' ? `Save failed: ${saveError}` : `All changes saved · ${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(lastSavedAt))}`}
       </div>
       {saveState === 'error' && <button className="button button--secondary button--small" type="button" onClick={() => void drainSaves()}>Retry save</button>}
-      <div className="cluster"><button className="button button--secondary" type="button" aria-pressed={mode === 'preview'} onClick={() => setMode((current) => current === 'edit' ? 'preview' : 'edit')}>{mode === 'preview' ? 'Back to editing' : 'Preview CV'}</button><button className="button button--secondary" type="button" disabled={exportState !== 'idle'} onClick={() => void exportDocument('pdf')}>{exportState === 'pdf' ? 'Preparing PDF…' : 'Download PDF'}</button><button className="button button--secondary" type="button" disabled={exportState !== 'idle'} onClick={() => void exportDocument('docx')}>{exportState === 'docx' ? 'Preparing DOCX…' : 'Download DOCX'}</button></div>
+      <div className="cluster"><button className="button button--secondary" type="button" aria-pressed={mode === 'preview'} onClick={() => setMode((current) => current === 'edit' ? 'preview' : 'edit')}>{mode === 'preview' ? 'Back to editing' : 'Preview CV'}</button><button className="button button--secondary" type="button" aria-pressed={mode === 'review'} onClick={() => setMode((current) => current === 'review' ? 'edit' : 'review')}>{mode === 'review' ? 'Back to editing' : 'Final review'}</button><button className="button button--secondary" type="button" disabled={exportState !== 'idle'} onClick={() => void exportDocument('pdf')}>{exportState === 'pdf' ? 'Preparing PDF…' : 'Download PDF'}</button><button className="button button--secondary" type="button" disabled={exportState !== 'idle'} onClick={() => void exportDocument('docx')}>{exportState === 'docx' ? 'Preparing DOCX…' : 'Download DOCX'}</button></div>
     </div>
-    <div className={`cv-editor-layout${mode === 'preview' ? ' cv-editor-layout--preview' : ''}`}>
+    {mode === 'review' ? <CvFinalReview content={content} evidence={evidence} template={template} onEditSection={(section) => { setActiveSection((section === 'profile' || section === 'education' || section === 'experience' || section === 'skills' || section === 'projects' || section === 'certifications' || section === 'references') ? section : 'personal'); setMode('edit'); }} onPreview={() => setMode('preview')} /> : <div className={`cv-editor-layout${mode === 'preview' ? ' cv-editor-layout--preview' : ''}`}>
       <nav className="cv-section-navigation" aria-label="CV sections">
         <p className="eyebrow">Your CV</p>
         {sectionIds.map((section) => <button key={section} type="button" className={activeSection === section ? 'cv-section-navigation__item is-active' : 'cv-section-navigation__item'} aria-current={activeSection === section ? 'step' : undefined} onClick={() => { setMode('edit'); setActiveSection(section); }}>
@@ -406,6 +416,6 @@ export function CvDocumentEditor({ document, onDocumentUpdated }: { document: Cv
         <div className="cv-preview-panel__heading"><div><p className="eyebrow">Live preview</p><h2>How your CV looks</h2></div><span className="cv-live-dot" aria-hidden="true" /></div>
         <CvDocumentPreview content={content} template={template} />
       </aside>
-    </div>
+    </div>}
   </section>;
 }
