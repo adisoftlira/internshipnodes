@@ -33,7 +33,9 @@ export function validateBrevoEmail(input: BrevoEmail): void {
 
 function providerFailure(status: number, retryAfter: string | null): BrevoFailure {
   const transient = status === 408 || status === 425 || status === 429 || status >= 500;
-  const retryAfterSeconds = retryAfter && /^\d+$/.test(retryAfter) ? Math.min(Number(retryAfter), 3600) : null;
+  const retryAfterSeconds = retryAfter && /^\d+$/.test(retryAfter)
+    ? Math.min(Number(retryAfter), 3600)
+    : retryAfter ? Math.max(0, Math.min(3600, Math.ceil((Date.parse(retryAfter) - Date.now()) / 1000))) : null;
   return { accepted: false, transient, code: `provider_http_${status}`, retryAfterSeconds };
 }
 
@@ -44,11 +46,19 @@ export async function sendBrevoEmail(input: BrevoEmail, fetcher: typeof fetch = 
   const senderEmail = Deno.env.get('BREVO_SENDER_EMAIL')?.trim();
   if (!apiKey || !senderName || !senderEmail || !EMAIL_RE.test(senderEmail) || senderName.length > 160) throw new Error('Brevo email configuration is unavailable.');
 
-  const response = await fetcher('https://api.brevo.com/v3/smtp/email', {
-    method: 'POST',
-    headers: { accept: 'application/json', 'api-key': apiKey, 'content-type': 'application/json' },
-    body: JSON.stringify({ sender: { name: senderName, email: senderEmail }, to: input.to, subject: input.subject, htmlContent: input.htmlContent, textContent: input.textContent, tags: input.tags }),
-  });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15_000);
+  let response: Response;
+  try {
+    response = await fetcher('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: { accept: 'application/json', 'api-key': apiKey, 'content-type': 'application/json' },
+      body: JSON.stringify({ sender: { name: senderName, email: senderEmail }, to: input.to, subject: input.subject, htmlContent: input.htmlContent, textContent: input.textContent, tags: input.tags }),
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
   if (!response.ok) return providerFailure(response.status, response.headers.get('retry-after'));
   let providerMessageId: string | null = null;
   try {

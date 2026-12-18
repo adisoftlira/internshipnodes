@@ -107,6 +107,7 @@ jobs:
           test -f supabase/migrations/20261218150000_brevo_email_delivery.sql
           test -f supabase/migrations/20261218170000_event_triggered_emails.sql
           test -f supabase/migrations/20261218200000_phase7_newsletter_campaigns.sql
+          test -f supabase/migrations/20261218210000_phase8_email_hardening.sql
 
           # The target already records these three earlier migrations. Keep local
           # placeholders so db push can reconcile history without replaying them.
@@ -147,6 +148,7 @@ jobs:
           cp supabase/migrations/20261218150000_brevo_email_delivery.sql /tmp/release-migrations/
           cp supabase/migrations/20261218170000_event_triggered_emails.sql /tmp/release-migrations/
           cp supabase/migrations/20261218200000_phase7_newsletter_campaigns.sql /tmp/release-migrations/
+          cp supabase/migrations/20261218210000_phase8_email_hardening.sql /tmp/release-migrations/
 
           mv supabase/migrations /tmp/repository-migrations
           mv /tmp/release-migrations supabase/migrations
