@@ -10,6 +10,7 @@ const InternshipsPage = lazy(() => import('./pages/InternshipsPage').then((modul
 const LoginPage = lazy(() => import('./pages/LoginPage').then((module) => ({ default: module.LoginPage })));
 const SignupPage = lazy(() => import('./pages/SignupPage').then((module) => ({ default: module.SignupPage })));
 const EmailConfirmationPage = lazy(() => import('./pages/EmailConfirmationPage').then((module) => ({ default: module.EmailConfirmationPage })));
+const NewsletterPage = lazy(() => import('./pages/NewsletterPage').then((module) => ({ default: module.NewsletterPage })));
 const DashboardPage = lazy(() => import('./pages/DashboardPage').then((module) => ({ default: module.DashboardPage })));
 const OrganizationDashboardPage = lazy(() => import('./pages/OrganizationDashboardPage').then((module) => ({ default: module.OrganizationDashboardPage })));
 const LogbookPage = lazy(() => import('./pages/LogbookPage').then((module) => ({ default: module.LogbookPage })));
@@ -104,6 +105,8 @@ function AppRoutes() {
               <Route path="/terms" element={<TermsPage />} />
               <Route path="/privacy" element={<PrivacyPage />} />
               <Route path="/auth/callback" element={<EmailConfirmationPage />} />
+              <Route path="/newsletter/confirm" element={<NewsletterPage mode="confirm" />} />
+              <Route path="/newsletter/unsubscribe" element={<NewsletterPage mode="unsubscribe" />} />
               <Route path="/admin/login" element={<Navigate to="/login?modal=1" replace />} />
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/profile" element={<ProfilePage />} />

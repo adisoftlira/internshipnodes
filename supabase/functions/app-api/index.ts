@@ -8,7 +8,7 @@ import { renderNotificationEmail } from './email-renderer.ts';
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Dict = Record<string, unknown>;
 type Actor = { id: string; email: string; profile: Dict; client: SupabaseClient };
-type Context = { requestId: string; actor: Actor | null; service: () => SupabaseClient };
+type Context = { requestId: string; actor: Actor | null; service: () => SupabaseClient; webhookSignature?: string | null };
 
 const MAX_BODY_BYTES = 64 * 1024;
 const MEDIA_UPLOAD_URL_TTL_SECONDS = 120;
@@ -160,6 +160,19 @@ async function sha256Hex(value: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
+async function hmacHex(secret: string, value: string): Promise<string> {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(value));
+  return [...new Uint8Array(signature)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+function randomToken(bytes = 32): string {
+  const values = new Uint8Array(bytes); crypto.getRandomValues(values);
+  return btoa(String.fromCharCode(...values)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+async function deterministicUnsubscribeToken(address: string): Promise<string> {
+  return hmacHex(env('NEWSLETTER_UNSUBSCRIBE_SECRET', false) || env('SUPABASE_SERVICE_ROLE_KEY'), address.toLowerCase());
+}
+function publicAppUrl(): string { return (env('PUBLIC_APP_URL', false) || 'https://aditernship.web.app').replace(/\/$/, ''); }
 const parseDate = (value: unknown, name: string, optional = true): string | null => {
   if (value === '' || value === null || value === undefined) {
     if (!optional) fail(400, 'INVALID_INPUT', `${name} is required.`);
@@ -419,60 +432,67 @@ async function deliverEmailRow(ctx: Context, deliveryId: string): Promise<'sent'
   if (claimedResult.error) throw claimedResult.error;
   const claimed = Array.isArray(claimedResult.data) ? claimedResult.data[0] as Dict | undefined : claimedResult.data as Dict | null;
   if (!claimed) return 'skipped';
-  const notificationId = String(claimed.notification_id ?? '');
-  const recipientId = String(claimed.recipient_id ?? '');
-  const [{ data: notification, error: notificationError }, { data: profile, error: profileError }] = await Promise.all([
-    db.from('notifications').select('id,type,title,message,href').eq('id', notificationId).maybeSingle(),
-    db.from('profiles').select('id,email,display_name,status').eq('id', recipientId).maybeSingle(),
-  ]);
-  if (notificationError || profileError) throw notificationError ?? profileError;
-  const recipientEmail = String((profile as Dict | null)?.email ?? '').trim().toLowerCase();
-  if (!notification || !profile || String((profile as Dict).status ?? '') !== 'active' || !recipientEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipientEmail)) {
-    await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: 'invalid_recipient', last_error: 'Recipient validation failed.', next_attempt_at: null });
-    return 'failed';
+  const newsletterEmail = String(claimed.newsletter_subscription_email ?? '').trim().toLowerCase();
+  const campaignId = String(claimed.email_campaign_id ?? '').trim();
+  let recipientEmail = newsletterEmail;
+  let recipientName = '';
+  let title = '';
+  let message = '';
+  let href: string | null = null;
+  let templateKey = String(claimed.email_template_key ?? '').trim();
+  let categoryKey = String(claimed.email_category_key ?? 'account_transactional');
+  if (newsletterEmail) {
+    const { data: subscription, error } = await db.from('weekly_email_subscriptions').select('email,subscriber_name,status,double_opt_in_status').eq('email', newsletterEmail).maybeSingle();
+    if (error) throw error;
+    if (!subscription || subscription.status !== 'active' || subscription.double_opt_in_status !== 'confirmed') {
+      await updateEmailDelivery(db, deliveryId, { status: 'suppressed', failure_code: 'not_confirmed', last_error: 'Newsletter subscription is not confirmed.', next_attempt_at: null }); return 'suppressed';
+    }
+    recipientName = String(subscription.subscriber_name ?? '');
+  } else {
+    const recipientId = String(claimed.recipient_id ?? '');
+    const { data: profile, error } = await db.from('profiles').select('id,email,display_name,status').eq('id', recipientId).maybeSingle();
+    if (error) throw error;
+    recipientEmail = String(profile?.email ?? '').trim().toLowerCase(); recipientName = String(profile?.display_name ?? '');
+    if (!profile || profile.status !== 'active') { await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: 'invalid_recipient', last_error: 'Recipient validation failed.', next_attempt_at: null }); return 'failed'; }
   }
+  if (!recipientEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipientEmail)) { await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: 'invalid_recipient', last_error: 'Recipient validation failed.', next_attempt_at: null }); return 'failed'; }
   const { data: suppression, error: suppressionError } = await db.from('email_suppressions').select('id').eq('email', recipientEmail).eq('active', true).limit(1).maybeSingle();
   if (suppressionError) throw suppressionError;
-  if (suppression) {
-    await updateEmailDelivery(db, deliveryId, { status: 'suppressed', failure_code: 'active_suppression', last_error: 'Recipient is suppressed by provider or administrator.', next_attempt_at: null });
-    return 'suppressed';
+  if (suppression) { await updateEmailDelivery(db, deliveryId, { status: 'suppressed', failure_code: 'active_suppression', last_error: 'Recipient is suppressed.', next_attempt_at: null }); return 'suppressed'; }
+  let template: Dict | null = null;
+  if (campaignId) {
+    const { data: campaign, error: campaignError } = await db.from('email_campaigns').select('id,display_name,category_key,template_id,metadata').eq('id', campaignId).maybeSingle();
+    if (campaignError) throw campaignError;
+    if (!campaign) { await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: 'missing_campaign', last_error: 'Campaign not found.', next_attempt_at: null }); return 'failed'; }
+    categoryKey = String(campaign.category_key); const metadata = asDict(campaign.metadata); title = String(metadata.subject ?? campaign.display_name); message = String(metadata.textBody ?? metadata.body ?? '');
+    const templateResult = campaign.template_id ? await db.from('email_templates').select('id,template_key,subject,metadata').eq('id', campaign.template_id).eq('status', 'active').maybeSingle() : { data: null, error: null };
+    if (templateResult.error) throw templateResult.error; template = templateResult.data as Dict | null; if (template) templateKey = String(template.template_key);
+    const unsubToken = await deterministicUnsubscribeToken(recipientEmail);
+    href = `${publicAppUrl()}/newsletter/unsubscribe?email=${encodeURIComponent(recipientEmail)}&token=${encodeURIComponent(unsubToken)}`;
+  } else {
+    const notificationId = String(claimed.notification_id ?? '');
+    const { data: notification, error } = await db.from('notifications').select('id,type,title,message,href').eq('id', notificationId).maybeSingle();
+    if (error) throw error; if (!notification) { await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: 'missing_notification', last_error: 'Notification not found.', next_attempt_at: null }); return 'failed'; }
+    title = String(notification.title ?? ''); message = String(notification.message ?? ''); href = notification.href as string | null; templateKey = templateKey || String(notification.type ?? '');
   }
-  const templateKey = String(claimed.email_template_key ?? notification.type ?? '').trim();
-  const { data: template, error: templateError } = await db.from('email_templates')
-    .select('id,template_key,subject,metadata')
-    .eq('template_key', templateKey)
-    .eq('category_key', String(claimed.email_category_key ?? 'account_transactional'))
-    .eq('locale', 'en')
-    .eq('status', 'active')
-    .order('version', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (templateError) throw templateError;
   if (!template) {
-    await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: 'missing_template', last_error: 'No active email template is configured for this event.', next_attempt_at: null });
-    return 'failed';
+    const result = await db.from('email_templates').select('id,template_key,subject,metadata').eq('template_key', templateKey).eq('category_key', categoryKey).eq('locale', 'en').eq('status', 'active').order('version', { ascending: false }).limit(1).maybeSingle();
+    if (result.error) throw result.error; template = result.data as Dict | null;
   }
-  const rendered = renderNotificationEmail(template, { title: String(notification.title ?? ''), message: String(notification.message ?? ''), href: notification.href as string | null });
-  const title = String(notification.title ?? '').trim();
-  const { textContent, htmlContent } = rendered;
+  if (!template) { await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: 'missing_template', last_error: 'No active email template is configured.', next_attempt_at: null }); return 'failed'; }
+  const subject = String(template.subject ?? title).replaceAll('{{title}}', title).replaceAll('{{message}}', message);
+  const body = message.replace(/\{\{\s*first_name\s*\}\}/gi, recipientName.split(/\s+/)[0] || 'there');
+  const safeHref = href && (href.startsWith('/') || href.startsWith('https://')) ? href : '';
+  const textContent = `${title}\n\n${body}${safeHref ? `\n\nOpen InternshipNodes: ${safeHref}` : ''}`.trim();
+  const htmlContent = `<h1>${escapeHtml(title)}</h1><p>${escapeHtml(body).replace(/\n/g, '<br>')}</p>${safeHref ? `<p><a href="${escapeHtml(safeHref)}">Open InternshipNodes</a></p>` : ''}${newsletterEmail && href?.includes('/newsletter/unsubscribe') ? `<p><a href="${escapeHtml(href)}">Unsubscribe</a></p>` : ''}`;
   try {
-    const result = await sendBrevoEmail({ to: [{ email: recipientEmail, name: String((profile as Dict).display_name ?? '').trim() || undefined }], subject: rendered.subject || title, htmlContent, textContent, tags: ['internshipnodes', String(claimed.email_category_key ?? 'account_transactional')] });
-    if (result.accepted) {
-      await updateEmailDelivery(db, deliveryId, { status: 'sent', provider_message_id: result.providerMessageId, delivered_at: null, last_error: null, failure_code: null, next_attempt_at: null });
-      return 'sent';
-    }
-    const attemptCount = Number(claimed.attempt_count ?? 1);
-    const retryable = result.transient && attemptCount < 5;
-    await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: result.code, last_error: result.code, next_attempt_at: retryable ? safeRetryAt(attemptCount, result.retryAfterSeconds) : null });
-    return 'failed';
-  } catch (error) {
-    const attemptCount = Number(claimed.attempt_count ?? 1);
-    const retryable = attemptCount < 5;
-    console.warn(JSON.stringify({ event: 'brevo_send_failed', request_id: ctx.requestId, code: 'provider_network_error', retryable }));
-    await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: 'provider_network_error', last_error: 'Email provider request failed.', next_attempt_at: retryable ? safeRetryAt(attemptCount, null) : null });
-    return 'failed';
-  }
+    const result = await sendBrevoEmail({ to: [{ email: recipientEmail, name: recipientName || undefined }], subject, htmlContent, textContent, tags: ['internshipnodes', categoryKey, ...(campaignId ? ['campaign'] : [])] });
+    if (result.accepted) { await updateEmailDelivery(db, deliveryId, { status: 'sent', provider_message_id: result.providerMessageId, delivered_at: null, last_error: null, failure_code: null, next_attempt_at: null }); return 'sent'; }
+    const attemptCount = Number(claimed.attempt_count ?? 1); const retryable = result.transient && attemptCount < 5;
+    await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: result.code, last_error: result.code, next_attempt_at: retryable ? safeRetryAt(attemptCount, result.retryAfterSeconds) : null }); return 'failed';
+  } catch { const attemptCount = Number(claimed.attempt_count ?? 1); await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: 'provider_network_error', last_error: 'Email provider request failed.', next_attempt_at: attemptCount < 5 ? safeRetryAt(attemptCount, null) : null }); return 'failed'; }
 }
+
 async function processEmailDeliveryBatch(ctx: Context, limit: number): Promise<Dict> {
   const db = ctx.service();
   const now = new Date().toISOString();
@@ -486,6 +506,20 @@ async function processEmailDeliveryBatch(ctx: Context, limit: number): Promise<D
   for (const id of ids) {
     const result = await deliverEmailRow(ctx, id);
     (counts as Record<string, number>)[result] += 1;
+  }
+  const campaignRows = await db.from('notification_deliveries').select('email_campaign_id').in('id', ids).not('email_campaign_id', 'is', null).limit(limit);
+  if (campaignRows.error) throw campaignRows.error;
+  for (const campaignId of [...new Set((campaignRows.data ?? []).map((row) => String((row as Dict).email_campaign_id)))]) {
+    const remaining = await db.from('notification_deliveries').select('status').eq('email_campaign_id', campaignId).limit(5000);
+    if (remaining.error) throw remaining.error;
+    const states = (remaining.data ?? []).map((row) => String((row as Dict).status));
+    if (states.length && !states.some((state) => ['queued', 'processing'].includes(state))) {
+      const hasFailure = states.some((state) => ['failed', 'suppressed'].includes(state));
+      const finalStatus = hasFailure ? 'partially_failed' : 'completed';
+      const completedAt = new Date().toISOString();
+      const updated = await db.from('email_campaigns').update({ status: finalStatus, completed_at: completedAt }).eq('id', campaignId).eq('status', 'sending').select('id').maybeSingle();
+      if (updated.error) throw updated.error;
+    }
   }
   return counts;
 }
@@ -936,35 +970,21 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       return { profile: { ...asDict(camel(data)), name: (data as Dict).display_name, profilePictureUrl: p ? await signedDownloadUrl(r2Config(), String(p.object_key), String(p.content_type), 300) : null } };
     }
     case 'subscribeWeeklyPlacementEmail': {
-      const address = email(payload.email);
-      const now = new Date();
-      const nowIso = now.toISOString();
+      const address = email(payload.email); const subscriberName = text(payload.name ?? '', 'Name', 160, false) || null;
+      const now = new Date(); const nowIso = now.toISOString();
       const { data: suppression, error: suppressionError } = await service().from('email_suppressions').select('id').eq('email', address).eq('active', true).limit(1).maybeSingle();
-      if (suppressionError) throw suppressionError;
-      if (suppression) {
-        const suppressed = await service().from('weekly_email_subscriptions').update({ status: 'suppressed' }).eq('email', address).select('email').maybeSingle();
-        if (suppressed.error) throw suppressed.error;
-        if (suppressed.data) {
-          const event = await service().from('newsletter_subscription_events').insert({ email: address, event_type: 'suppressed', source: 'suppression_check' });
-          if (event.error) throw event.error;
-        }
-        return { confirmationRequired: true };
-      }
+      if (suppressionError) throw suppressionError; if (suppression) return { confirmationRequired: true };
+      const token = randomToken(32); const tokenHash = await sha256Hex(token); const unsubscribeToken = await deterministicUnsubscribeToken(address); const unsubscribeHash = await sha256Hex(unsubscribeToken);
       const { data: current, error: currentError } = await service().from('weekly_email_subscriptions').select('status,double_opt_in_status').eq('email', address).maybeSingle();
       if (currentError) throw currentError;
       if (!(current?.status === 'active' && current?.double_opt_in_status === 'confirmed')) {
-        const subscription = await service().from('weekly_email_subscriptions').upsert({
-          email: address, status: 'pending_confirmation', double_opt_in_status: 'pending_confirmation',
-          consent_at: nowIso, consent_version: 'weekly-placement-signup-v1', source: 'website',
-          confirmation_requested_at: nowIso, confirmation_expires_at: new Date(now.getTime() + 72 * 60 * 60 * 1000).toISOString(),
-          confirmation_token_hash: null, unsubscribe_token_hash: null, unsubscribed_at: null,
-        }, { onConflict: 'email' });
+        const subscription = await service().from('weekly_email_subscriptions').upsert({ email: address, subscriber_name: subscriberName, status: 'pending_confirmation', double_opt_in_status: 'pending_confirmation', consent_at: nowIso, consent_version: 'weekly-placement-signup-v2', source: 'website', confirmation_requested_at: nowIso, confirmation_expires_at: new Date(now.getTime() + 72 * 60 * 60 * 1000).toISOString(), confirmation_token_hash: tokenHash, unsubscribe_token_hash: unsubscribeHash, unsubscribed_at: null }, { onConflict: 'email' }).select('email').single();
         if (subscription.error) throw subscription.error;
-        const events = await service().from('newsletter_subscription_events').insert([
-          { email: address, event_type: 'consent_given', source: 'website', consent_version: 'weekly-placement-signup-v1' },
-          { email: address, event_type: 'confirmation_requested', source: 'website', consent_version: 'weekly-placement-signup-v1' },
-        ]);
-        if (events.error) throw events.error;
+        const events = await service().from('newsletter_subscription_events').insert([{ email: address, event_type: 'consent_given', source: 'website', consent_version: 'weekly-placement-signup-v2' }, { email: address, event_type: 'confirmation_requested', source: 'website', consent_version: 'weekly-placement-signup-v2' }]); if (events.error) throw events.error;
+        const confirmationUrl = `${publicAppUrl()}/newsletter/confirm?email=${encodeURIComponent(address)}&token=${encodeURIComponent(token)}`;
+        const greeting = subscriberName ? `Hello ${subscriberName},` : 'Hello,';
+        const sent = await sendBrevoEmail({ to: [{ email: address, name: subscriberName ?? undefined }], subject: 'Confirm your InternshipNodes newsletter subscription', textContent: `${greeting}\n\nConfirm your subscription to receive weekly placement updates: ${confirmationUrl}\n\nThis link expires in 72 hours.`, htmlContent: `<p>${escapeHtml(greeting)}</p><p>Confirm your subscription to receive weekly placement updates.</p><p><a href="${escapeHtml(confirmationUrl)}">Confirm subscription</a></p><p>This link expires in 72 hours.</p>`, tags: ['internshipnodes', 'newsletter', 'confirmation'] });
+        if (!sent.accepted) fail(503, 'EMAIL_PROVIDER_UNAVAILABLE', 'We recorded the request but could not send the confirmation email. Please try again later.');
       }
       return { confirmationRequired: true };
     }
@@ -992,12 +1012,13 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const token = text(payload.token, 'Unsubscribe token', 256);
       if (!/^[A-Za-z0-9_-]{32,256}$/.test(token)) return { unsubscribed: true };
       const tokenHash = await sha256Hex(token);
-      const { data: current, error: currentError } = await service().from('weekly_email_subscriptions').select('double_opt_in_status,consent_version').eq('email', address).eq('unsubscribe_token_hash', tokenHash).maybeSingle();
+      const deterministicHash = await sha256Hex(await deterministicUnsubscribeToken(address));
+      const { data: current, error: currentError } = await service().from('weekly_email_subscriptions').select('double_opt_in_status,consent_version').eq('email', address).in('unsubscribe_token_hash', [tokenHash, deterministicHash]).maybeSingle();
       if (currentError) throw currentError;
       if (!current) return { unsubscribed: true };
       const now = new Date().toISOString();
       const nextOptInStatus = current.double_opt_in_status === 'pending_confirmation' ? 'expired' : current.double_opt_in_status;
-      const update = await service().from('weekly_email_subscriptions').update({ status: 'unsubscribed', double_opt_in_status: nextOptInStatus, unsubscribed_at: now, confirmation_token_hash: null, confirmation_expires_at: null, unsubscribe_token_hash: null }).eq('email', address).eq('unsubscribe_token_hash', tokenHash).select('email').maybeSingle();
+      const update = await service().from('weekly_email_subscriptions').update({ status: 'unsubscribed', double_opt_in_status: nextOptInStatus, unsubscribed_at: now, confirmation_token_hash: null, confirmation_expires_at: null, unsubscribe_token_hash: null }).eq('email', address).in('unsubscribe_token_hash', [tokenHash, deterministicHash]).select('email').maybeSingle();
       if (update.error) throw update.error;
       if (!update.data) return { unsubscribed: true };
       const event = await service().from('newsletter_subscription_events').insert({ email: address, event_type: 'unsubscribed', source: 'public_unsubscribe', consent_version: current.consent_version ?? null });
@@ -2708,17 +2729,43 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const metadata = asDict(campaign.metadata);
       const current = String(metadata.reviewState ?? 'draft');
       const target = ({ submit: 'pending_approval', approve: 'approved', publish: 'published', return: 'draft', cancel: 'cancelled' } as Record<string, string>)[decision];
+      const nextStatus = ({ submit: 'draft', approve: 'approved', publish: 'approved', return: 'draft', cancel: 'cancelled' } as Record<string, string>)[decision];
       const allowed: Record<string, string[]> = { submit: ['draft'], approve: ['pending_approval'], publish: ['approved'], return: ['pending_approval'], cancel: ['draft', 'pending_approval', 'approved'] };
       if (!allowed[decision].includes(current)) fail(409, 'INVALID_STATE', 'This announcement is not in a state that allows that action.');
       if (decision === 'approve' && campaign.created_by === actor!.id) fail(403, 'SEPARATION_OF_DUTIES', 'A different administrator must approve the announcement.');
       if (decision === 'publish' && campaign.created_by === actor!.id) fail(403, 'SEPARATION_OF_DUTIES', 'A different administrator must publish the announcement.');
       const now = new Date().toISOString();
       const nextMetadata = { ...metadata, reviewState: target, [`${decision}By`]: actor!.id, [`${decision}At`]: now };
-      const saved = await service().from('email_campaigns').update({ metadata: nextMetadata, updated_by: actor!.id }).eq('id', campaignId).eq('status', 'draft').eq('updated_at', campaign.updated_at).select('id,campaign_key,display_name,status,metadata,updated_at').maybeSingle();
+      const saved = await service().from('email_campaigns').update({ metadata: nextMetadata, status: nextStatus, updated_by: actor!.id, ...(decision === 'approve' ? { approved_by: actor!.id, approved_at: now } : {}) }).eq('id', campaignId).eq('status', campaign.status).eq('updated_at', campaign.updated_at).select('id,campaign_key,display_name,status,metadata,updated_at').maybeSingle();
       if (saved.error) throw saved.error;
       if (!saved.data) fail(409, 'INVALID_STATE', 'The announcement changed during review. Refresh before taking another action.');
       await audit(ctx, `email_announcement_${decision}`, 'email_campaign', campaignId, { review_state: current }, { review_state: target });
       return { campaign: camel(saved.data), deliveryStarted: false };
+    }
+    case 'launchEmailCampaign': {
+      mustAdmin(); const campaignId = uuid(payload.id, 'Campaign ID');
+      const existing = await service().from('email_campaigns').select('id,status,category_key,target_roles,include_newsletter_subscribers,template_id,metadata').eq('id', campaignId).maybeSingle(); if (existing.error) throw existing.error; if (!existing.data) fail(404, 'NOT_FOUND', 'Campaign not found.');
+      if (!['approved', 'scheduled'].includes(String(existing.data.status))) fail(409, 'INVALID_STATE', 'Only approved or scheduled campaigns can be launched.');
+      const category = await service().from('email_categories').select('category_type,enabled').eq('category_key', existing.data.category_key).maybeSingle(); if (category.error) throw category.error; if (!category.data?.enabled || category.data.category_type !== 'optional') fail(409, 'INVALID_STATE', 'Campaign category is unavailable.');
+      const template = existing.data.template_id ? await service().from('email_templates').select('id,status').eq('id', existing.data.template_id).maybeSingle() : { data: null, error: null }; if (template.error) throw template.error; if (!template.data || template.data.status !== 'active') fail(409, 'INVALID_STATE', 'An active template is required before launch.');
+      const roles = Array.isArray(existing.data.target_roles) ? existing.data.target_roles : []; const rows: Dict[] = [];
+      if (roles.length) { const accounts = await service().from('profiles').select('id,email').eq('status', 'active').in('role', roles).limit(5000); if (accounts.error) throw accounts.error; for (const account of accounts.data ?? []) { const pref = await service().from('email_preferences').select('subscribed').eq('profile_id', account.id).eq('category_key', existing.data.category_key).maybeSingle(); if (pref.data?.subscribed) rows.push({ recipient_id: account.id, channel: 'email', status: 'queued', attempt_count: 0, email_category_key: existing.data.category_key, email_template_id: existing.data.template_id, email_campaign_id: campaignId }); } }
+      if (existing.data.include_newsletter_subscribers) { const subscribers = await service().from('weekly_email_subscriptions').select('email').eq('status', 'active').eq('double_opt_in_status', 'confirmed').limit(5000); if (subscribers.error) throw subscribers.error; for (const subscriber of subscribers.data ?? []) { const blocked = await service().from('email_suppressions').select('id').eq('email', subscriber.email).eq('active', true).limit(1).maybeSingle(); if (!blocked.data) rows.push({ newsletter_subscription_email: subscriber.email, channel: 'email', status: 'queued', attempt_count: 0, email_category_key: existing.data.category_key, email_template_id: existing.data.template_id, email_campaign_id: campaignId }); } }
+      const newsletterRows = rows.filter((row) => row.newsletter_subscription_email);
+      const accountRows = rows.filter((row) => row.recipient_id);
+      if (newsletterRows.length) { const inserted = await service().from('notification_deliveries').upsert(newsletterRows, { onConflict: 'email_campaign_id,newsletter_subscription_email', ignoreDuplicates: true }); if (inserted.error) throw inserted.error; }
+      if (accountRows.length) { const inserted = await service().from('notification_deliveries').upsert(accountRows, { onConflict: 'email_campaign_id,recipient_id', ignoreDuplicates: true }); if (inserted.error) throw inserted.error; }
+      const statuses = rows.length ? 'sending' : 'completed'; const updated = await service().from('email_campaigns').update({ status: statuses, launched_by: actor!.id, launched_at: new Date().toISOString(), ...(rows.length ? {} : { completed_at: new Date().toISOString() }) }).eq('id', campaignId).in('status', ['approved', 'scheduled']).select('id,status').maybeSingle(); if (updated.error) throw updated.error; if (!updated.data) fail(409, 'INVALID_STATE', 'Campaign was already launched.');
+      await audit(ctx, 'email_campaign_launched', 'email_campaign', campaignId, { status: existing.data.status }, { status: statuses, recipientCount: rows.length }); return { campaign: camel(updated.data), recipientCount: rows.length, idempotent: false };
+    }
+    case 'getEmailCampaignAnalytics': {
+      mustAdmin(); const campaignId = uuid(payload.id, 'Campaign ID'); const result = await service().from('notification_deliveries').select('status', { count: 'exact' }).eq('email_campaign_id', campaignId).limit(5000); if (result.error) throw result.error; const counts: Record<string, number> = {}; for (const row of result.data ?? []) counts[String(row.status)] = (counts[String(row.status)] ?? 0) + 1; return { campaignId, counts, total: result.count ?? 0 };
+    }
+    case 'brevoWebhook': {
+      const eventId = text(payload.eventId, 'Provider event ID', 240); const event = enumValue(payload.event, 'Provider event', ['delivered', 'hard_bounce', 'soft_bounce', 'spam', 'blocked', 'invalid']); const address = payload.email ? email(payload.email) : ''; const messageId = text(payload.messageId ?? '', 'Provider message ID', 240, false); const signed = `${eventId}:${event}:${address}:${messageId}`; const secret = env('BREVO_WEBHOOK_SECRET', false); if (!secret || !ctx.webhookSignature || (await hmacHex(secret, signed)) !== ctx.webhookSignature) fail(401, 'INVALID_WEBHOOK', 'Provider webhook signature is invalid.');
+      const inserted = await service().from('email_provider_events').insert({ provider: 'brevo', provider_event_id: eventId, event_type: event, email: address || null, provider_message_id: messageId || null, payload: { event, email: address || null, messageId: messageId || null }, processed_at: new Date().toISOString() }).select('id').maybeSingle(); if (inserted.error && inserted.error.code !== '23505') throw inserted.error; if (!inserted.data) return { accepted: true, duplicate: true };
+      if (messageId) { const nextStatus = event === 'delivered' ? 'delivered' : event === 'hard_bounce' || event === 'spam' || event === 'blocked' || event === 'invalid' ? 'failed' : 'failed'; await service().from('notification_deliveries').update({ status: nextStatus, delivered_at: event === 'delivered' ? new Date().toISOString() : null, failure_code: event === 'delivered' ? null : `provider_${event}`, last_error: event === 'delivered' ? null : `Provider event: ${event}` }).eq('provider_message_id', messageId).eq('channel', 'email'); }
+      if (address && ['hard_bounce', 'spam', 'blocked', 'invalid'].includes(event)) await service().from('email_suppressions').upsert({ email: address, reason: event === 'spam' ? 'spam_complaint' : 'hard_bounce', source: 'provider' }, { onConflict: 'email' }); return { accepted: true, duplicate: false };
     }
     case 'getEmailSystemConfiguration': {
       mustAdmin();
@@ -4166,7 +4213,7 @@ async function handle(request: Request): Promise<Response> {
     const actor = await authenticatedActor(request, url, anonKey);
     let serviceClient: SupabaseClient | null = null;
     const context: Context & { token?: string } = {
-      requestId, actor, token,
+      requestId, actor, token, webhookSignature: request.headers.get('x-brevo-signature'),
       service: () => {
         if (serviceClient) return serviceClient;
         const key = env('SUPABASE_SERVICE_ROLE_KEY');
