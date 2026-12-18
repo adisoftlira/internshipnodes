@@ -2900,22 +2900,37 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       mustAdmin();
       const campaignId = uuid(payload.id, 'Campaign ID');
       const decision = enumValue(payload.decision, 'Announcement decision', ['submit', 'approve', 'publish', 'return', 'cancel']);
-      const { data: campaign, error } = await service().from('email_campaigns').select('id,campaign_key,display_name,status,created_by,metadata,updated_at').eq('id', campaignId).maybeSingle();
+      const { data: campaign, error } = await service().from('email_campaigns').select('id,campaign_key,display_name,status,created_by,metadata,approved_by,approved_at,updated_at').eq('id', campaignId).maybeSingle();
       if (error) throw error;
       if (!campaign) fail(404, 'NOT_FOUND', 'Announcement not found.');
       const metadata = asDict(campaign.metadata);
-      const current = String(metadata.reviewState ?? 'draft');
+      const current = campaign.status === 'approved' && campaign.approved_by ? (String(metadata.reviewState ?? '') === 'published' ? 'published' : 'approved') : String(metadata.reviewState ?? 'draft');
       const target = ({ submit: 'pending_approval', approve: 'approved', publish: 'published', return: 'draft', cancel: 'cancelled' } as Record<string, string>)[decision];
       const nextStatus = ({ submit: 'draft', approve: 'approved', publish: 'approved', return: 'draft', cancel: 'cancelled' } as Record<string, string>)[decision];
       const allowed: Record<string, string[]> = { submit: ['draft'], approve: ['pending_approval'], publish: ['approved'], return: ['pending_approval'], cancel: ['draft', 'pending_approval', 'approved'] };
       if (!allowed[decision].includes(current)) fail(409, 'INVALID_STATE', 'This announcement is not in a state that allows that action.');
       const now = new Date().toISOString();
       const nextMetadata = { ...metadata, reviewState: target, [`${decision}By`]: actor!.id, [`${decision}At`]: now };
-      const saved = await service().from('email_campaigns').update({ metadata: nextMetadata, status: nextStatus, updated_by: actor!.id, ...(decision === 'approve' ? { approved_by: actor!.id, approved_at: now } : {}) }).eq('id', campaignId).eq('status', campaign.status).eq('updated_at', campaign.updated_at).select('id,campaign_key,display_name,status,metadata,updated_at').maybeSingle();
+      const saved = await service().from('email_campaigns').update({ metadata: nextMetadata, status: nextStatus, updated_by: actor!.id, ...(decision === 'approve' ? { approved_by: actor!.id, approved_at: now } : {}), ...(decision === 'return' || decision === 'cancel' ? { approved_by: null, approved_at: null, launched_by: null, launched_at: null, completed_at: null } : {}) }).eq('id', campaignId).eq('status', campaign.status).eq('updated_at', campaign.updated_at).select('id,campaign_key,display_name,status,metadata,approved_by,approved_at,updated_at').maybeSingle();
       if (saved.error) throw saved.error;
       if (!saved.data) fail(409, 'INVALID_STATE', 'The announcement changed during review. Refresh before taking another action.');
       await audit(ctx, `email_announcement_${decision}`, 'email_campaign', campaignId, { review_state: current }, { review_state: target });
       return { campaign: camel(saved.data), deliveryStarted: false };
+    }
+    case 'reconcileEmailCampaignState': {
+      mustAdmin(); const campaignId = uuid(payload.id, 'Campaign ID');
+      const current = await service().from('email_campaigns').select('id,status,metadata,approved_by,approved_at,updated_at').eq('id', campaignId).maybeSingle();
+      if (current.error) throw current.error;
+      if (!current.data) fail(404, 'NOT_FOUND', 'Campaign not found.');
+      const metadata = asDict(current.data.metadata);
+      if (current.data.status !== 'draft' || !['approved', 'published'].includes(String(metadata.reviewState ?? ''))) fail(409, 'INVALID_STATE', 'Only an approval-state mismatch can be reconciled.');
+      const hasApprovalEvidence = Boolean(current.data.approved_by && current.data.approved_at);
+      const nextMetadata = hasApprovalEvidence ? metadata : { ...metadata, reviewState: 'pending_approval', reconciledAt: new Date().toISOString() };
+      const saved = await service().from('email_campaigns').update({ status: hasApprovalEvidence ? 'approved' : 'draft', metadata: nextMetadata, approved_by: hasApprovalEvidence ? current.data.approved_by : null, approved_at: hasApprovalEvidence ? current.data.approved_at : null, updated_by: actor!.id }).eq('id', campaignId).eq('status', 'draft').eq('updated_at', current.data.updated_at).select('id,status,metadata,approved_by,approved_at,updated_at').maybeSingle();
+      if (saved.error) throw saved.error;
+      if (!saved.data) fail(409, 'INVALID_STATE', 'The campaign changed during reconciliation. Refresh before trying again.');
+      await audit(ctx, 'email_campaign_state_reconciled', 'email_campaign', campaignId, { status: 'draft', review_state: metadata.reviewState }, { status: saved.data.status, review_state: nextMetadata.reviewState });
+      return { campaign: camel(saved.data), reconciled: true, requiresApproval: !hasApprovalEvidence };
     }
     case 'launchEmailCampaign': {
       mustAdmin(); const campaignId = uuid(payload.id, 'Campaign ID');
@@ -2966,7 +2981,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const [{ data: categories, error: categoriesError }, { data: templates, error: templatesError }, { data: campaigns, error: campaignsError }] = await Promise.all([
         service().from('email_categories').select('category_key,display_name,description,category_type,eligible_roles,enabled,created_at,updated_at').order('category_key').limit(100),
         service().from('email_templates').select('id,template_key,version,category_key,locale,display_name,subject,provider_key,provider_template_id,status,metadata,created_by,created_at,updated_at').order('template_key').order('version', { ascending: false }).limit(200),
-        service().from('email_campaigns').select('id,campaign_key,display_name,category_key,template_id,target_roles,include_newsletter_subscribers,status,scheduled_at,metadata,created_by,updated_by,created_at,updated_at').order('created_at', { ascending: false }).limit(200),
+        service().from('email_campaigns').select('id,campaign_key,display_name,category_key,template_id,target_roles,include_newsletter_subscribers,status,scheduled_at,metadata,created_by,approved_by,approved_at,launched_by,launched_at,completed_at,updated_by,created_at,updated_at').order('created_at', { ascending: false }).limit(200),
       ]);
       if (categoriesError) throw categoriesError;
       if (templatesError) throw templatesError;
