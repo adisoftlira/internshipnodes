@@ -712,7 +712,12 @@ function cvDocumentDetailDto(row: Dict): Dict {
   const data = asDict(camel(row));
   return { ...cvDocumentDto(row), content: asDict(data.content) };
 }
-function starterCvContent(profile: Dict, emailAddress: string): Dict {
+function starterCvContent(profile: Dict, emailAddress: string, includeProfileDetails = true): Dict {
+  if (!includeProfileDetails) return {
+    personalDetails: { fullName: '', email: '', phone: '', town: '', region: '', linkedinUrl: '', portfolioUrl: '', githubUrl: '', otherLinks: [] },
+    professionalProfile: { summary: '', targetRole: '' },
+    education: [], workExperience: [], skills: [], projects: [], certifications: [], references: [], referencesAvailableOnRequest: false,
+  };
   const value = (key: string, max: number): string => typeof profile[key] === 'string' ? String(profile[key]).trim().slice(0, max) : '';
   const course = value('course', 180);
   const educationDetails = value('education', 3000);
@@ -723,11 +728,79 @@ function starterCvContent(profile: Dict, emailAddress: string): Dict {
   return {
     personalDetails: {
       fullName: value('display_name', 120), email: emailAddress.slice(0, 320), phone: value('phone', 40), town: value('town', 100), region: value('region', 20),
-      linkedinUrl: value('linkedin_url', 400), portfolioUrl: value('portfolio_url', 400), githubUrl: value('github_url', 400),
+      linkedinUrl: value('linkedin_url', 400), portfolioUrl: value('portfolio_url', 400), githubUrl: value('github_url', 400), otherLinks: [],
     },
     professionalProfile: { summary: value('biography', 3000), targetRole: value('preferred_internship_field', 180) },
-    education, workExperience, skills, projects: [], certifications: [], references: [],
+    education, workExperience, skills, projects: [], certifications: [], references: [], referencesAvailableOnRequest: false,
   };
+}
+
+function validatedCvContent(value: unknown): Dict {
+  const source = object(value, 'CV information');
+  const personal = object(source.personalDetails, 'Personal information');
+  const professional = object(source.professionalProfile, 'Professional profile');
+  const rows = (value: unknown, label: string, max: number): Dict[] => {
+    if (value === undefined) return [];
+    if (!Array.isArray(value) || value.length > max) fail(400, 'INVALID_INPUT', `${label} must contain no more than ${max} entries.`);
+    return value.map((entry, index) => object(entry, `${label} entry ${index + 1}`));
+  };
+  const field = (row: Dict, key: string, label: string, max: number) => text(row[key], label, max, false);
+  const idFor = (row: Dict, label: string, index: number) => field(row, 'id', `${label} ID`, 80) || crypto.randomUUID();
+  const personalLinks = rows(personal.otherLinks, 'Professional links', 20).map((row, index) => ({
+    id: idFor(row, 'Professional link', index), label: field(row, 'label', 'Link label', 80), url: field(row, 'url', 'Link URL', 400),
+  }));
+  const education = rows(source.education, 'Education', 40).map((row, index) => ({
+    id: idFor(row, 'Education', index), institution: field(row, 'institution', 'Institution', 200),
+    qualification: field(row, 'qualification', 'Qualification', 200), fieldOfStudy: field(row, 'fieldOfStudy', 'Field of study', 180),
+    startDate: field(row, 'startDate', 'Education start date', 10), endDate: field(row, 'endDate', 'Education end date', 10),
+    studyYear: field(row, 'studyYear', 'Current year of study', 40), graduationYear: field(row, 'graduationYear', 'Graduation year', 10),
+    achievements: field(row, 'achievements', 'Education achievements', 3000), description: field(row, 'description', 'Education description', 3000),
+    details: field(row, 'details', 'Legacy education details', 3000),
+  }));
+  const workExperience = rows(source.workExperience, 'Work experience', 40).map((row, index) => {
+    if (row.isCurrent !== undefined && typeof row.isCurrent !== 'boolean') fail(400, 'INVALID_INPUT', 'Current-position status must be a boolean.');
+    return {
+      id: idFor(row, 'Work experience', index), employer: field(row, 'employer', 'Employer', 180), position: field(row, 'position', 'Position', 180),
+      location: field(row, 'location', 'Work location', 180), startDate: field(row, 'startDate', 'Work start date', 10),
+      endDate: field(row, 'endDate', 'Work end date', 10), isCurrent: row.isCurrent === true,
+      description: field(row, 'description', 'Work responsibilities', 5000), achievements: field(row, 'achievements', 'Work achievements', 3000),
+    };
+  });
+  if (source.skills !== undefined && (!Array.isArray(source.skills) || source.skills.length > 100)) fail(400, 'INVALID_INPUT', 'Skills must contain no more than 100 entries.');
+  const skills = (Array.isArray(source.skills) ? source.skills : []).map((value, index) => {
+    if (typeof value === 'string') return { id: `legacy-skill-${index + 1}`, name: text(value, 'Skill', 120, false), category: 'other' };
+    const row = object(value, `Skill entry ${index + 1}`);
+    const category = row.category === undefined ? 'other' : enumValue(row.category, 'Skill category', ['technical', 'soft', 'other']);
+    return { id: idFor(row, 'Skill', index), name: field(row, 'name', 'Skill', 120), category };
+  });
+  const projects = rows(source.projects, 'Projects', 40).map((row, index) => ({
+    id: idFor(row, 'Project', index), name: field(row, 'name', 'Project name', 180), role: field(row, 'role', 'Project role', 150),
+    url: field(row, 'url', 'Project URL', 400), technologies: field(row, 'technologies', 'Project technologies', 1000),
+    description: field(row, 'description', 'Project description', 3000), achievements: field(row, 'achievements', 'Project achievements', 3000),
+  }));
+  const certifications = rows(source.certifications, 'Certifications', 40).map((row, index) => ({
+    id: idFor(row, 'Certification', index), name: field(row, 'name', 'Certification name', 180), issuer: field(row, 'issuer', 'Issuing organisation', 180),
+    issueDate: field(row, 'issueDate', 'Certification issue date', 10), expiryDate: field(row, 'expiryDate', 'Certification expiry date', 10),
+    credentialUrl: field(row, 'credentialUrl', 'Credential URL', 400),
+  }));
+  const references = rows(source.references, 'References', 40).map((row, index) => ({
+    id: idFor(row, 'Reference', index), name: field(row, 'name', 'Reference name', 180), position: field(row, 'position', 'Reference position', 180),
+    organization: field(row, 'organization', 'Reference organisation', 180), email: field(row, 'email', 'Reference email', 320), phone: field(row, 'phone', 'Reference phone', 40),
+  }));
+  if (source.referencesAvailableOnRequest !== undefined && typeof source.referencesAvailableOnRequest !== 'boolean') fail(400, 'INVALID_INPUT', 'Reference availability must be a boolean.');
+  const normalized: Dict = {
+    personalDetails: {
+      fullName: field(personal, 'fullName', 'Full name', 120), email: field(personal, 'email', 'Professional email', 320),
+      phone: field(personal, 'phone', 'Phone number', 40), town: field(personal, 'town', 'Town or city', 100), region: field(personal, 'region', 'Region', 80),
+      linkedinUrl: field(personal, 'linkedinUrl', 'LinkedIn URL', 400), portfolioUrl: field(personal, 'portfolioUrl', 'Portfolio URL', 400),
+      githubUrl: field(personal, 'githubUrl', 'GitHub URL', 400), otherLinks: personalLinks,
+    },
+    professionalProfile: { summary: field(professional, 'summary', 'Professional summary', 3000), targetRole: field(professional, 'targetRole', 'Target role', 180) },
+    education, workExperience, skills, projects, certifications, references, referencesAvailableOnRequest: source.referencesAvailableOnRequest === true,
+  };
+  const contentBytes = new TextEncoder().encode(JSON.stringify(normalized)).byteLength;
+  if (contentBytes > 48 * 1024) fail(400, 'INVALID_INPUT', 'CV information is too large to save. Shorten descriptions or remove some details, then try again.');
+  return normalized;
 }
 
 async function runAction(action: string, payload: Dict, ctx: Context): Promise<unknown> {
@@ -1123,10 +1196,21 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
     case 'createMyCvDocument': {
       active('student');
       const title = text(payload.title, 'CV name', 120);
-      const content = starterCvContent(actor!.profile, actor!.email);
+      if (payload.includeProfileDetails !== undefined && typeof payload.includeProfileDetails !== 'boolean') fail(400, 'INVALID_INPUT', 'Profile-copy preference must be a boolean.');
+      const content = starterCvContent(actor!.profile, actor!.email, payload.includeProfileDetails !== false);
       const { data, error } = await db!.from('student_cv_documents').insert({ title, content }).select('id,title,status,created_at,updated_at').single();
       if (error) throw error;
       return { document: cvDocumentDto(data as Dict) };
+    }
+    case 'updateMyCvDocumentContent': {
+      active('student');
+      const cvId = uuid(payload.cvId, 'CV document ID');
+      const content = validatedCvContent(payload.content);
+      const { data, error } = await db!.from('student_cv_documents').update({ content }).eq('id', cvId).eq('student_id', actor!.id)
+        .select('id,title,status,content,created_at,updated_at').maybeSingle();
+      if (error) throw error;
+      if (!data) fail(404, 'NOT_FOUND', 'This CV document is not available.');
+      return { document: cvDocumentDetailDto(data as Dict) };
     }
     case 'renameMyCvDocument': {
       active('student');

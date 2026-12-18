@@ -1,7 +1,9 @@
 import { callApi } from './api';
 
 export type CvDocumentStatus = 'draft' | 'ready' | 'archived';
+export type CvSkillCategory = 'technical' | 'soft' | 'other';
 
+export type CvProfessionalLink = { id: string; label: string; url: string };
 export type CvPersonalDetails = {
   fullName: string;
   email: string;
@@ -11,6 +13,7 @@ export type CvPersonalDetails = {
   linkedinUrl: string;
   portfolioUrl: string;
   githubUrl: string;
+  otherLinks: CvProfessionalLink[];
 };
 
 export type CvEducationEntry = {
@@ -18,8 +21,12 @@ export type CvEducationEntry = {
   institution: string;
   qualification: string;
   fieldOfStudy: string;
+  startDate: string;
+  endDate: string;
   studyYear: string;
   graduationYear: string;
+  achievements: string;
+  description: string;
   details: string;
 };
 
@@ -30,17 +37,21 @@ export type CvWorkExperienceEntry = {
   location: string;
   startDate: string;
   endDate: string;
+  isCurrent: boolean;
   description: string;
+  achievements: string;
 };
 
+export type CvSkillEntry = { id: string; name: string; category: CvSkillCategory };
 export type CvProjectEntry = {
   id: string;
   name: string;
   role: string;
   url: string;
+  technologies: string;
   description: string;
+  achievements: string;
 };
-
 export type CvCertificationEntry = {
   id: string;
   name: string;
@@ -49,7 +60,6 @@ export type CvCertificationEntry = {
   expiryDate: string;
   credentialUrl: string;
 };
-
 export type CvReferenceEntry = {
   id: string;
   name: string;
@@ -64,10 +74,11 @@ export type CvDocumentContent = {
   professionalProfile: { summary: string; targetRole: string };
   education: CvEducationEntry[];
   workExperience: CvWorkExperienceEntry[];
-  skills: string[];
+  skills: CvSkillEntry[];
   projects: CvProjectEntry[];
   certifications: CvCertificationEntry[];
   references: CvReferenceEntry[];
+  referencesAvailableOnRequest: boolean;
 };
 
 export type CvDocumentSummary = {
@@ -77,8 +88,100 @@ export type CvDocumentSummary = {
   createdAt: string;
   updatedAt: string;
 };
-
 export type CvDocument = CvDocumentSummary & { content: CvDocumentContent };
+
+type Dict = Record<string, unknown>;
+const record = (value: unknown): Dict => value && typeof value === 'object' && !Array.isArray(value) ? value as Dict : {};
+const stringValue = (value: unknown) => typeof value === 'string' ? value : '';
+const entryId = (value: unknown, prefix: string, index: number) => stringValue(value).trim() || `${prefix}-${index + 1}`;
+
+/** Normalize Phase 1 starter and saved records without discarding legacy profile-derived fields. */
+export function normalizeCvContent(value: unknown): CvDocumentContent {
+  const source = record(value);
+  const personal = record(source.personalDetails);
+  const professional = record(source.professionalProfile);
+  const array = (value: unknown) => Array.isArray(value) ? value : [];
+
+  const otherLinks: CvProfessionalLink[] = array(personal.otherLinks).map((value, index) => {
+    const row = record(value);
+    return { id: entryId(row.id, 'link', index), label: stringValue(row.label), url: stringValue(row.url) };
+  });
+
+  const education: CvEducationEntry[] = array(source.education).map((value, index) => {
+    const row = record(value);
+    const details = stringValue(row.details);
+    return {
+      id: entryId(row.id, 'education', index),
+      institution: stringValue(row.institution),
+      qualification: stringValue(row.qualification),
+      fieldOfStudy: stringValue(row.fieldOfStudy),
+      startDate: stringValue(row.startDate),
+      endDate: stringValue(row.endDate),
+      studyYear: stringValue(row.studyYear),
+      graduationYear: stringValue(row.graduationYear),
+      achievements: stringValue(row.achievements),
+      description: stringValue(row.description) || details,
+      details,
+    };
+  });
+
+  const workExperience: CvWorkExperienceEntry[] = array(source.workExperience).map((value, index) => {
+    const row = record(value);
+    return {
+      id: entryId(row.id, 'experience', index),
+      employer: stringValue(row.employer),
+      position: stringValue(row.position),
+      location: stringValue(row.location),
+      startDate: stringValue(row.startDate),
+      endDate: stringValue(row.endDate),
+      isCurrent: row.isCurrent === true,
+      description: stringValue(row.description),
+      achievements: stringValue(row.achievements),
+    };
+  });
+
+  const skills: CvSkillEntry[] = array(source.skills).map((value, index) => {
+    if (typeof value === 'string') return { id: `legacy-skill-${index + 1}`, name: value, category: 'other' };
+    const row = record(value);
+    const category = row.category === 'technical' || row.category === 'soft' ? row.category : 'other';
+    return { id: entryId(row.id, 'skill', index), name: stringValue(row.name), category };
+  });
+
+  const projects: CvProjectEntry[] = array(source.projects).map((value, index) => {
+    const row = record(value);
+    return {
+      id: entryId(row.id, 'project', index), name: stringValue(row.name), role: stringValue(row.role), url: stringValue(row.url),
+      technologies: stringValue(row.technologies), description: stringValue(row.description), achievements: stringValue(row.achievements),
+    };
+  });
+
+  const certifications: CvCertificationEntry[] = array(source.certifications).map((value, index) => {
+    const row = record(value);
+    return {
+      id: entryId(row.id, 'certification', index), name: stringValue(row.name), issuer: stringValue(row.issuer),
+      issueDate: stringValue(row.issueDate), expiryDate: stringValue(row.expiryDate), credentialUrl: stringValue(row.credentialUrl),
+    };
+  });
+
+  const references: CvReferenceEntry[] = array(source.references).map((value, index) => {
+    const row = record(value);
+    return {
+      id: entryId(row.id, 'reference', index), name: stringValue(row.name), position: stringValue(row.position),
+      organization: stringValue(row.organization), email: stringValue(row.email), phone: stringValue(row.phone),
+    };
+  });
+
+  return {
+    personalDetails: {
+      fullName: stringValue(personal.fullName), email: stringValue(personal.email), phone: stringValue(personal.phone),
+      town: stringValue(personal.town), region: stringValue(personal.region), linkedinUrl: stringValue(personal.linkedinUrl),
+      portfolioUrl: stringValue(personal.portfolioUrl), githubUrl: stringValue(personal.githubUrl), otherLinks,
+    },
+    professionalProfile: { summary: stringValue(professional.summary), targetRole: stringValue(professional.targetRole) },
+    education, workExperience, skills, projects, certifications, references,
+    referencesAvailableOnRequest: source.referencesAvailableOnRequest === true,
+  };
+}
 
 export async function listMyCvDocuments() {
   return callApi<{ documents: CvDocumentSummary[] }>('getMyCvDocuments');
@@ -88,8 +191,12 @@ export async function getMyCvDocument(cvId: string) {
   return callApi<{ document: CvDocument }>('getMyCvDocument', { cvId });
 }
 
-export async function createMyCvDocument(title: string) {
-  return callApi<{ document: CvDocumentSummary }>('createMyCvDocument', { title });
+export async function createMyCvDocument(title: string, includeProfileDetails = true) {
+  return callApi<{ document: CvDocumentSummary }>('createMyCvDocument', { title, includeProfileDetails });
+}
+
+export async function updateMyCvDocumentContent(cvId: string, content: CvDocumentContent) {
+  return callApi<{ document: CvDocument }>('updateMyCvDocumentContent', { cvId, content: content as unknown as Record<string, unknown> });
 }
 
 export async function renameMyCvDocument(cvId: string, title: string) {
