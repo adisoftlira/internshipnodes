@@ -310,7 +310,7 @@ async function cvEvidenceFileTarget(ctx: Context, uid: string): Promise<Dict> {
 }
 async function profilePictureFileTarget(ctx: Context, uid: string): Promise<Dict> {
   if (uid !== ctx.actor!.id) { if (ctx.actor!.profile.role !== 'platformAdmin') fail(403, 'FORBIDDEN', 'This profile picture is not available to your account.'); admin(ctx.actor!); }
-  activeRole(ctx.actor!, 'student', 'hostSupervisor', 'universityCoordinator', 'institutionAdmin');
+  activeRole(ctx.actor!, ...PROFILE_PICTURE_ROLES);
   return getProfile(ctx.service(), uid);
 }
 
@@ -3920,7 +3920,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       active();
       const kind = profileFileKind(payload.kind);
       if (kind === 'cv' || kind === 'cvEvidence') activeRole(actor!, 'student');
-      else if (kind === 'profilePicture') activeRole(actor!, 'student', 'hostSupervisor', 'universityCoordinator', 'institutionAdmin');
+      else if (kind === 'profilePicture') activeRole(actor!, ...PROFILE_PICTURE_ROLES);
       else activeRole(actor!, 'hostSupervisor', 'universityCoordinator');
       const file = fileValidation(kind, payload.fileName, payload.contentType, payload.size);
       const key = objectKey('profiles', actor!.id, crypto.randomUUID(), file.extension);
@@ -3931,7 +3931,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       active();
       const kind = profileFileKind(payload.kind);
       if (kind === 'cv' || kind === 'cvEvidence') activeRole(actor!, 'student');
-      else if (kind === 'profilePicture') activeRole(actor!, 'student', 'hostSupervisor', 'universityCoordinator', 'institutionAdmin');
+      else if (kind === 'profilePicture') activeRole(actor!, ...PROFILE_PICTURE_ROLES);
       else activeRole(actor!, 'hostSupervisor', 'universityCoordinator');
       const file = fileValidation(kind, payload.fileName, payload.contentType, payload.size);
       const key = assertR2Key(payload.path, `profiles/${actor!.id}`, file.extension);
@@ -3939,6 +3939,16 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       await verifyUploadedObject(config, key, file, kind === 'profilePicture');
       const profileId = actor!.id;
       if (kind === 'cvEvidence' && payload.evidenceId) { const evidenceId = uuid(payload.evidenceId, 'Evidence ID'); const owned = await service().from('student_cv_evidence').select('id').eq('id', evidenceId).eq('student_id', actor!.id).maybeSingle(); if (owned.error) throw owned.error; if (!owned.data) fail(403, 'FORBIDDEN', 'This evidence record is not owned by your account.'); }
+      if (kind === 'profilePicture') {
+        const rpc = await service().rpc('replace_profile_picture_metadata', { p_profile_id: profileId, p_object_key: key, p_original_name: file.fileName, p_content_type: file.contentType, p_size_bytes: file.size });
+        if (rpc.error) throw rpc.error;
+        const replacement = (rpc.data as Array<{ file_id: string; replaced_object_keys: string[] }> | null)?.[0];
+        if (!replacement?.file_id) throw new Error('Profile picture metadata was not created.');
+        let cleanupPending = false;
+        for (const oldKey of replacement.replaced_object_keys ?? []) { try { await deleteObject(config, oldKey); } catch (cause) { cleanupPending = true; console.error(JSON.stringify({ event: 'profile_picture_cleanup_failed', profileId, objectKey: oldKey, requestId: ctx.requestId, error: String(cause) })); } }
+        await audit(ctx, 'profile_file_uploaded', 'profile_file', replacement.file_id, null, { kind, size: file.size, cleanupPending });
+        return { id: replacement.file_id, kind, fileName: file.fileName, cleanupPending };
+      }
       const { error: deactivateError } = await service().from('profile_files').update({ active: false }).eq('profile_id', profileId).eq('kind', kind).eq('active', true);
       if (deactivateError) throw deactivateError;
       const { data, error } = await service().from('profile_files').insert({ profile_id: profileId, kind, object_key: key, original_name: file.fileName, content_type: file.contentType, size_bytes: file.size, active: true }).select('id').single();
@@ -3948,14 +3958,14 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       return { id: data.id, kind, fileName: file.fileName };
     }
     case 'removeProfilePicture': {
-      active('student', 'hostSupervisor', 'universityCoordinator', 'institutionAdmin');
-      const current = await service().from('profile_files').select('id,object_key').eq('profile_id', actor!.id).eq('kind', 'profilePicture').eq('active', true).maybeSingle();
-      if (current.error) throw current.error;
-      if (!current.data) return { removed: false };
-      await service().from('profile_files').update({ active: false }).eq('id', current.data.id);
-      await deleteObject(r2Config(), String(current.data.object_key));
-      await audit(ctx, 'profile_picture_removed', 'profile', actor!.id, null, null);
-      return { removed: true };
+      active(...PROFILE_PICTURE_ROLES);
+      const rpc = await service().rpc('remove_profile_picture_metadata', { p_profile_id: actor!.id });
+      if (rpc.error) throw rpc.error;
+      const objectKeys = (rpc.data as Array<{ object_keys: string[] }> | null)?.[0]?.object_keys ?? [];
+      let cleanupPending = false;
+      for (const oldKey of objectKeys) { try { await deleteObject(r2Config(), oldKey); } catch (cause) { cleanupPending = true; console.error(JSON.stringify({ event: 'profile_picture_cleanup_failed', profileId: actor!.id, objectKey: oldKey, requestId: ctx.requestId, error: String(cause) })); } }
+      await audit(ctx, 'profile_picture_removed', 'profile', actor!.id, null, { cleanupPending });
+      return { removed: objectKeys.length > 0, cleanupPending };
     }
     case 'createProfileDownload': {
       active();

@@ -33,7 +33,7 @@
     "test:phase6-email-events": "node --test tests/phase6-event-triggered-emails.test.mjs",
     "test:email-preferences": "node --test tests/email-preferences.test.mjs",
     "test:cv-builder": "node --test tests/cv-builder.test.mjs tests/cv-quality.test.mjs",
-    "test:profile-editing": "node --test tests/profile-editing.test.mjs",
+    "test:profile-editing": "node --test tests/profile-editing.test.mjs tests/profile-editing-pglite.test.mjs",
     "test:phase7-newsletter": "node --test tests/phase7-newsletter-campaigns.test.mjs",
     "test:phase8-email": "node --test tests/phase8-email-production-readiness.test.mjs",
     "test:backup-workflow": "python3 tests/test_supabase_target_validation.py && node --test tests/backup-workflow.test.mjs",

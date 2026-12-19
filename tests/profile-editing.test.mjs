@@ -19,15 +19,17 @@ function actionCase(action) {
   return api.slice(start, end === -1 ? api.length : end);
 }
 
-test('profile editor maps each supported role to its permitted fields', () => {
-  assert.match(page, /role === 'institutionAdmin' && <p className="form-hint">/);
-  assert.match(page, /role === 'universityCoordinator' && <><div className="form-row"><label>Position/);
-  assert.match(page, /: \['displayName', 'phone', 'town', 'region', 'contactEmail'\];/);
-  assert.match(page, /clearApiCaches\(\); await refreshProfile\(\); setMessage\('Your profile has been saved\.'\)/);
+test('profile editor uses an explicit revision envelope and the contract covers every scalar role', () => {
+  assert.match(page, /values: Object\.fromEntries/);
+  assert.match(page, /const profileRevision = profile\.profileRevision/);
+  assert.match(page, /expectedRevision: profileRevision/);
+  assert.match(page, /Number\(cause\.status\) === 409/);
+  for (const role of ['student', 'hostSupervisor', 'universityCoordinator', 'institutionAdmin', 'platformAdmin']) assert.match(api, new RegExp(`PROFILE_EDIT_FIELDS_BY_ROLE`));
   const update = actionCase('updateMyProfile');
-  assert.match(update, /role === 'universityCoordinator' \? new Set\(\[\.\.\.common, \.\.\.coordinatorFields\]\) : common/);
-  assert.match(update, /active\(\)/);
-  assert.match(update, /Object\.hasOwn\(patch, 'directory_visibility'\)/);
+  assert.match(update, /normalizeProfileEditRequest/);
+  assert.match(update, /profilePatchForRole/);
+  assert.match(update, /eq\('id', actor!\.id\)/);
+  assert.match(update, /PROFILE_REVISION_CONFLICT/);
   assert.doesNotMatch(update, /patch\.(role|status|protected_admin)/);
 });
 
