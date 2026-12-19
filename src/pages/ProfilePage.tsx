@@ -21,6 +21,7 @@ export function ProfilePage() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [stale, setStale] = useState(false);
   const [document, setDocument] = useState<File | null>(null);
   const [picture, setPicture] = useState<string | null>(null);
   const [pictureFile, setPictureFile] = useState<File | null>(null);
@@ -47,6 +48,7 @@ export function ProfilePage() {
 
   async function uploadPicture(file: File) { setPictureBusy(true); setError(''); try { const upload = await callApi<{ uploadUrl: string; path: string }>('createProfileUpload', { kind: 'profilePicture', fileName: file.name, contentType: file.type, size: file.size }); await putSignedFile(upload.uploadUrl, file); await callApi('completeProfileUpload', { kind: 'profilePicture', path: upload.path, fileName: file.name, contentType: file.type, size: file.size }); const result = await callApi<{ url: string }>('createProfileDownload', { kind: 'profilePicture' }); setPicture(`${result.url}&refresh=${Date.now()}`); setPictureFile(null); clearApiCaches(); await refreshProfile(); setMessage('Profile picture updated.'); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Profile picture could not be uploaded.'); } finally { setPictureBusy(false); } }
   async function removePicture() { setPictureBusy(true); setError(''); try { await callApi('removeProfilePicture'); setPicture(null); clearApiCaches(); await refreshProfile(); setMessage('Profile picture removed.'); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Profile picture could not be removed.'); } finally { setPictureBusy(false); } }
+  async function reloadLatestProfile() { setSaving(true); try { await refreshProfile(); setStale(false); setError(''); setMessage('Latest profile loaded. Your previous unsaved edits were discarded.'); } catch (cause) { setError(cause instanceof Error ? cause.message : 'The latest profile could not be loaded.'); } finally { setSaving(false); } }
 
   async function submit(event: FormEvent) {
     event.preventDefault(); setSaving(true); setMessage(''); setError('');
@@ -69,14 +71,14 @@ export function ProfilePage() {
       }
       clearApiCaches(); await refreshProfile(); setMessage('Your profile has been saved.');
     }
-    catch (cause) { setError(cause && typeof cause === 'object' && 'status' in cause && Number(cause.status) === 409 ? 'This profile changed in another session. Your unsaved edits are still here; reload the latest profile before trying again.' : cause instanceof Error ? cause.message : 'Profile could not be saved.'); }
+    catch (cause) { const conflict = cause && typeof cause === 'object' && 'status' in cause && Number(cause.status) === 409; setStale(Boolean(conflict)); setError(conflict ? 'This profile changed in another session. Your unsaved edits are still here until you choose to reload the latest profile.' : cause instanceof Error ? cause.message : 'Profile could not be saved.'); }
     finally { setSaving(false); }
   }
 
   return <>
     <PageHeading eyebrow="Account profile" title="Keep your profile up to date" description="Required information keeps your account accurate. Optional details help the programme match you with suitable opportunities." action={<Tag tone={completion === completionKeys.length ? 'success' : 'warning'}>{Math.round((completion / completionKeys.length) * 100)}% complete</Tag>} />
     <Card className="stack">
-      {message && <p className="form-success" role="status">{message}</p>}{error && <p className="form-alert" role="alert">{error}</p>}
+      {message && <p className="form-success" role="status">{message}</p>}{error && <p className="form-alert" role="alert">{error} {stale && <button className="button button--quiet button--small" type="button" onClick={() => void reloadLatestProfile()} disabled={saving}>Reload latest profile</button>}</p>}
       <form className="stack" onSubmit={submit}>
         {(role === 'institutionAdmin' || role === 'platformAdmin') && <p className="form-hint">Edit your personal contact details here. Shared institution, organisation, and protected administrator settings are managed in separate workspaces.</p>}
         <div className="form-row"><label>Full name<input required value={values.displayName || ''} onChange={(e) => set('displayName', e.target.value)} /></label><label>Phone number<input required type="tel" value={values.phone || ''} onChange={(e) => set('phone', e.target.value)} /></label></div>

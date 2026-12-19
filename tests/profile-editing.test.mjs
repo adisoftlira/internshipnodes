@@ -23,6 +23,7 @@ test('profile editor uses an explicit revision envelope and the contract covers 
   assert.match(page, /values: Object\.fromEntries/);
   assert.match(page, /const profileRevision = profile\.profileRevision/);
   assert.match(page, /expectedRevision: profileRevision/);
+  assert.match(page, /Reload latest profile/);
   assert.match(page, /Number\(cause\.status\) === 409/);
   for (const role of ['student', 'hostSupervisor', 'universityCoordinator', 'institutionAdmin', 'platformAdmin']) assert.match(api, new RegExp(`PROFILE_EDIT_FIELDS_BY_ROLE`));
   const update = actionCase('updateMyProfile');
