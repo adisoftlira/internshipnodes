@@ -23,6 +23,21 @@ test('email management is integrated into existing protected admin page and ever
   assert.match(readActions, /getEmailAdminDashboard.*listEmailAdminRecords.*getEmailSystemConfiguration/);
 });
 
+test('email provider diagnostics are admin-only and visibly render safe refresh states', () => {
+  const diagnostics = actionBody('getEmailDeliveryDiagnostics');
+  assert.match(diagnostics, /mustAdmin\(\)/);
+  assert.match(diagnostics, /getBrevoDiagnostics\(\)/);
+  assert.match(diagnostics, /deliveryCounts/);
+  assert.doesNotMatch(diagnostics, /BREVO_API_KEY|apiKey|recipient_email|newsletter_subscription_email|message_body|htmlContent/);
+  assert.match(ui, /Email Provider Diagnostics/);
+  assert.match(ui, /getEmailDeliveryDiagnostics/);
+  assert.match(ui, /Refresh diagnostics/);
+  assert.match(ui, /diagnosticsLoading/);
+  assert.match(ui, /diagnosticsError/);
+  assert.match(ui, /senderDomain/);
+  assert.match(ui, /apiReachability/);
+});
+
 test('the admin page exposes a safe self-addressed test send and queue processing controls', () => {
   assert.match(ui, /queueEmailTest/);
   assert.match(ui, /processEmailDeliveries/);

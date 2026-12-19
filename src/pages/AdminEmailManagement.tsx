@@ -8,6 +8,8 @@ type Template = { id: string; templateKey: string; version: number; categoryKey:
 type Campaign = { id: string; campaignKey: string; displayName: string; categoryKey: string; templateId?: string; targetRoles: string[]; includeNewsletterSubscribers: boolean; status: string; scheduledAt?: string | null; metadata: Record<string, unknown>; createdBy: string; approvedBy?: string | null; approvedAt?: string | null; launchedAt?: string | null; createdAt: string };
 type Listing = { records: Row[]; total: number; page: number; pageSize: number };
 type Metrics = { totalSent: number; delivered: number; failed: number; pending: number; suppressed: number };
+type ProviderDiagnostics = { configured: boolean; senderEmail: string | null; senderDomain: string | null; apiReachability: 'not_checked' | 'reachable' | 'unauthorized' | 'forbidden' | 'rate_limited' | 'provider_error' | 'network_error' };
+type Diagnostics = { generatedAt: string; provider: ProviderDiagnostics; deliveryCounts: Record<string, number> };
 const roles = ['student', 'hostSupervisor', 'universityCoordinator', 'institutionAdmin', 'platformAdmin'];
 const labelRole = (role: string) => ({ student: 'Student', hostSupervisor: 'Host supervisor', universityCoordinator: 'University coordinator', institutionAdmin: 'Institution admin', platformAdmin: 'Platform admin' }[role] ?? role);
 const asText = (value: unknown) => typeof value === 'string' ? value : '';
@@ -27,6 +29,9 @@ export function AdminEmailManagement() {
   const [templates, setTemplates] = useState<Template[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [metrics, setMetrics] = useState<Metrics | null>(null);
+  const [diagnostics, setDiagnostics] = useState<Diagnostics | null>(null);
+  const [diagnosticsLoading, setDiagnosticsLoading] = useState(false);
+  const [diagnosticsError, setDiagnosticsError] = useState('');
   const [kind, setKind] = useState<'newsletter' | 'account' | 'delivery'>('delivery');
   const [listing, setListing] = useState<Listing>({ records: [], total: 0, page: 1, pageSize: 25 });
   const [search, setSearch] = useState('');
@@ -53,10 +58,19 @@ export function AdminEmailManagement() {
       ]);
       setCategories(configuration.categories ?? []); setTemplates(configuration.templates ?? []); setCampaigns(configuration.campaigns ?? []);
       setMetrics(dashboard); setListing(records);
+      try { setDiagnostics(await callApi<Diagnostics>('getEmailDeliveryDiagnostics')); setDiagnosticsError(''); }
+      catch { setDiagnosticsError('Provider diagnostics are temporarily unavailable. Try again.'); }
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Email management could not be loaded.'); }
     finally { setLoading(false); }
   }, [kind, appliedSearch, statusFilter]);
   useEffect(() => { void load(1); }, [load]);
+
+  async function refreshDiagnostics() {
+    setDiagnosticsLoading(true); setDiagnosticsError('');
+    try { setDiagnostics(await callApi<Diagnostics>('getEmailDeliveryDiagnostics')); }
+    catch { setDiagnosticsError('Provider diagnostics are temporarily unavailable. Try again.'); }
+    finally { setDiagnosticsLoading(false); }
+  }
 
   async function perform(action: string, payload: Record<string, unknown>, success: string, reload = true) {
     setSaving(true); setError(''); setNotice('');
@@ -103,6 +117,13 @@ export function AdminEmailManagement() {
     {notice && <p role="status" className="form-hint">{notice}</p>}
     {loading && <p role="status" className="form-hint">Loading live email records…</p>}
     {metrics && <div className="grid grid--five"><MetricCard label="Total sent" value={metrics.totalSent} /><MetricCard label="Delivered" value={metrics.delivered} /><MetricCard label="Failed" value={metrics.failed} /><MetricCard label="Pending" value={metrics.pending} /><MetricCard label="Suppressed" value={metrics.suppressed} /></div>}
+
+    <Card className="stack" aria-labelledby="email-provider-diagnostics-heading">
+      <div className="cluster cluster--between"><div><h3 id="email-provider-diagnostics-heading">Email Provider Diagnostics</h3><p className="muted small">Safe provider connectivity and aggregate delivery health. Secrets, recipient addresses, message content, and raw provider responses are never displayed.</p></div><Button size="small" variant="secondary" disabled={diagnosticsLoading} onClick={() => void refreshDiagnostics()}>{diagnosticsLoading ? 'Refreshing…' : 'Refresh diagnostics'}</Button></div>
+      {diagnosticsError && <p className="form-alert" role="alert">{diagnosticsError}</p>}
+      {!diagnostics && !diagnosticsError && <p className="form-hint" role="status">Loading provider diagnostics…</p>}
+      {diagnostics && <div className="stack" data-testid="email-provider-diagnostics"><div className="grid grid--four"><MetricCard label="Configuration" value={diagnostics.provider.configured ? 'Configured' : 'Incomplete'} /><MetricCard label="API reachability" value={diagnostics.provider.apiReachability.replaceAll('_', ' ')} /><MetricCard label="Sender domain" value={diagnostics.provider.senderDomain || 'Not available'} /><MetricCard label="Last checked" value={dateLabel(diagnostics.generatedAt)} /></div><p className="muted small">Normalized sender: {diagnostics.provider.senderEmail || 'Not available'}</p><div className="table-wrap"><table><caption className="sr-only">Aggregate email delivery counts</caption><thead><tr><th>Status</th><th>Count</th></tr></thead><tbody>{Object.entries(diagnostics.deliveryCounts).map(([status, count]) => <tr key={status}><td>{status.replaceAll('_', ' ')}</td><td>{count}</td></tr>)}</tbody></table></div></div>}
+    </Card>
 
     <Card className="stack"><div className="cluster cluster--between"><div><h3>Controlled delivery test</h3><p className="muted small">Send a test only to your own verified administrator email, then process the queued delivery through Brevo. No arbitrary recipient addresses are accepted.</p></div><div className="cluster"><Button variant="secondary" disabled={saving} onClick={() => { if (window.confirm('Queue a test email to your own verified administrator email?')) void perform('queueEmailTest', {}, 'Test email queued to your verified administrator email.', false); }}>Send test email</Button><Button variant="primary" disabled={saving} onClick={() => void perform('processEmailDeliveries', { limit: 1 }, 'Queued email processing completed.', true)}>Process queued email</Button></div></div></Card>
 
