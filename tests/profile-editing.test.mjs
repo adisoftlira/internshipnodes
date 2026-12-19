@@ -19,12 +19,13 @@ function actionCase(action) {
   return api.slice(start, end === -1 ? api.length : end);
 }
 
-test('profile editor maps institution administrators to their permitted institution fields', () => {
-  assert.match(page, /const institutionRole = profile\.role === 'institutionAdmin' \|\| profile\.role === 'universityCoordinator'/);
-  assert.match(page, /institutionRole && <><div className="form-row"><label>Position/);
+test('profile editor maps each supported role to its permitted fields', () => {
+  assert.match(page, /role === 'institutionAdmin' && <p className="form-hint">/);
+  assert.match(page, /role === 'universityCoordinator' && <><div className="form-row"><label>Position/);
+  assert.match(page, /: \['displayName', 'phone', 'town', 'region', 'contactEmail'\];/);
   assert.match(page, /clearApiCaches\(\); await refreshProfile\(\); setMessage\('Your profile has been saved\.'\)/);
   const update = actionCase('updateMyProfile');
-  assert.match(update, /\['universityCoordinator', 'institutionAdmin'\]\.includes\(role\)/);
+  assert.match(update, /role === 'universityCoordinator' \? new Set\(\[\.\.\.common, \.\.\.coordinatorFields\]\) : common/);
   assert.match(update, /active\(\)/);
   assert.match(update, /Object\.hasOwn\(patch, 'directory_visibility'\)/);
   assert.doesNotMatch(update, /patch\.(role|status|protected_admin)/);

@@ -259,9 +259,13 @@ export function CvDocumentEditor({ document, onDocumentUpdated }: { document: Cv
     setExportState(format);
     setExportError('');
     try {
+      await drainRef.current();
+      if (dirtyRef.current) throw new Error('Your latest CV changes could not be saved. Retry saving before exporting.');
+      const snapshot = normalizeCvContent(contentRef.current);
+      const snapshotTemplate = normalizeTemplate(snapshot.template);
       const base = (document.title || 'internshipnode-cv').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'internshipnode-cv';
-      if (format === 'pdf') await downloadCvPdf(content, template, `${base}-${template}.pdf`, evidence);
-      else await downloadCvDocx(content, template, `${base}-${template}.docx`, evidence);
+      if (format === 'pdf') await downloadCvPdf(snapshot, snapshotTemplate, `${base}-${snapshotTemplate}.pdf`, evidence);
+      else await downloadCvDocx(snapshot, snapshotTemplate, `${base}-${snapshotTemplate}.docx`, evidence);
     } catch (cause) {
       setExportError(cause instanceof Error ? cause.message : `Your ${format.toUpperCase()} could not be generated. Try again.`);
     } finally { setExportState('idle'); }

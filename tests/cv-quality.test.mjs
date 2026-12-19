@@ -29,11 +29,14 @@ test('final review exposes issues, template confirmation, evidence-page confirma
 test('PDF and DOCX exports preserve the existing actions and add separate linked evidence pages', () => {
   assert.match(templates, /downloadCvPdf/);
   assert.match(templates, /downloadCvDocx/);
-  assert.match(templates, /includedEvidence/);
+  assert.match(templates, /createCvPdfBlob/);
+  assert.match(templates, /jsPDF/);
+  assert.doesNotMatch(templates, /@react-pdf\/renderer|WebAssembly|whiteSpace/);
   assert.match(templates, /Evidence page/);
   assert.match(templates, /pageBreakBefore: true/);
-  assert.match(editor, /downloadCvPdf\(content, template/);
-  assert.match(editor, /downloadCvDocx\(content, template/);
+  assert.match(editor, /await drainRef\.current\(\)/);
+  assert.match(editor, /downloadCvPdf\(snapshot, snapshotTemplate/);
+  assert.match(editor, /downloadCvDocx\(snapshot, snapshotTemplate/);
 });
 
 test('evidence remains owner-scoped and private', () => {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { Card, PageHeading, Tag } from '../components/ui';
 import { callApi, clearApiCaches } from '../lib/api';
 import { useAuth } from '../lib/AuthContext';
@@ -36,10 +36,13 @@ export function ProfilePage() {
 
   const set = (key: string, value: any) => setValues((current) => ({ ...current, [key]: value }));
   const role = profile.role;
-  const institutionRole = profile.role === 'institutionAdmin' || profile.role === 'universityCoordinator';
   const completionKeys = profile.role === 'student'
-    ? ['displayName', 'phone', 'town', 'region', 'course', 'studyYear', 'skillsAndInterests', 'preferredInternshipField', 'preferredInternshipLocation']
-    : ['displayName', 'phone', 'town', 'region', 'position', profile.role === 'hostSupervisor' ? 'organizationType' : 'institutionType', profile.role === 'hostSupervisor' ? 'organizationAddress' : 'institutionAddress', ...(institutionRole ? ['department'] : [])];
+    ? ['displayName', 'phone', 'town', 'region', 'contactEmail', 'course', 'studyYear', 'skillsAndInterests', 'preferredInternshipField', 'preferredInternshipLocation']
+    : profile.role === 'hostSupervisor'
+      ? ['displayName', 'phone', 'town', 'region', 'contactEmail', 'position', 'organizationType', 'organizationAddress']
+      : profile.role === 'universityCoordinator'
+        ? ['displayName', 'phone', 'town', 'region', 'contactEmail', 'position', 'institutionType', 'institutionAddress', 'department']
+        : ['displayName', 'phone', 'town', 'region', 'contactEmail'];
   const completion = completionKeys.filter((key) => values[key]).length;
   const visibility = useMemo(() => ({ displayName: true, profilePicture: true, biography: true, institution: true, course: true, education: false, skillsAndInterests: true, experience: false, interests: false, links: false, location: false, ...(values.directoryVisibility && typeof values.directoryVisibility === 'object' ? values.directoryVisibility : {}) }), [values.directoryVisibility]);
 
@@ -50,10 +53,12 @@ export function ProfilePage() {
     event.preventDefault(); setSaving(true); setMessage(''); setError('');
     try {
       const fields = role === 'student'
-        ? ['displayName', 'phone', 'town', 'region', 'course', 'studyYear', 'graduationYear', 'skillsAndInterests', 'preferredInternshipField', 'preferredInternshipLocation', 'biography', 'education', 'experience', 'linkedinUrl', 'portfolioUrl', 'githubUrl', 'directoryVisible', 'directoryVisibility']
+        ? ['displayName', 'phone', 'town', 'region', 'contactEmail', 'course', 'studyYear', 'graduationYear', 'skillsAndInterests', 'preferredInternshipField', 'preferredInternshipLocation', 'biography', 'education', 'experience', 'linkedinUrl', 'portfolioUrl', 'githubUrl', 'directoryVisible', 'directoryVisibility']
         : role === 'hostSupervisor'
-          ? ['displayName', 'phone', 'town', 'region', 'position', 'organizationType', 'organizationAddress', 'organizationDescription', 'organizationWebsite', 'organizationOfficialPhone', 'organizationRegistrationNumber']
-          : ['displayName', 'phone', 'town', 'region', 'position', 'institutionType', 'institutionAddress', 'department', 'institutionWebsite', 'officialInstitutionalEmail', 'accreditationDetails'];
+          ? ['displayName', 'phone', 'town', 'region', 'contactEmail', 'position', 'organizationType', 'organizationAddress', 'organizationDescription', 'organizationWebsite', 'organizationOfficialPhone', 'organizationRegistrationNumber']
+          : role === 'universityCoordinator'
+            ? ['displayName', 'phone', 'town', 'region', 'contactEmail', 'position', 'institutionType', 'institutionAddress', 'department', 'institutionWebsite', 'officialInstitutionalEmail', 'accreditationDetails']
+            : ['displayName', 'phone', 'town', 'region', 'contactEmail'];
       await callApi('updateMyProfile', Object.fromEntries(fields.map((field) => [field, values[field] ?? ''])));
       if (pictureFile) await uploadPicture(pictureFile);
       if (document) {
@@ -74,8 +79,10 @@ export function ProfilePage() {
     <Card className="stack">
       {message && <p className="form-success" role="status">{message}</p>}{error && <p className="form-alert" role="alert">{error}</p>}
       <form className="stack" onSubmit={submit}>
+        {role === 'institutionAdmin' && <p className="form-hint">Edit your personal contact details here. Shared institution identity and accreditation are managed in the <Link to="/institution-admin">institution configuration workspace</Link>.</p>}
         <div className="form-row"><label>Full name<input required value={values.displayName || ''} onChange={(e) => set('displayName', e.target.value)} /></label><label>Phone number<input required type="tel" value={values.phone || ''} onChange={(e) => set('phone', e.target.value)} /></label></div>
         <div className="form-row"><label>Town or city<input required value={values.town || ''} onChange={(e) => set('town', e.target.value)} /></label><label>Uganda region<select required value={values.region || ''} onChange={(e) => set('region', e.target.value)}><option value="">Choose region</option>{regions.map((item) => <option key={item}>{item}</option>)}</select></label></div>
+        <label>Contact email <span className="muted">(optional · separate from your sign-in email)</span><input type="email" value={values.contactEmail || ''} onChange={(e) => set('contactEmail', e.target.value)} placeholder="name@example.com" /></label>
         <>
           <section className="profile-picture-editor" aria-labelledby="profile-picture-title"><div><p className="eyebrow">Professional identity</p><h2 id="profile-picture-title">Profile picture</h2><p className="muted small">Your picture is public only when you consent and keep this field enabled.</p></div><div className="profile-picture-editor__body"><div className="profile-picture-preview">{picture ? <img src={picture} alt="Your current profile picture" /> : <span>{String(values.displayName || '?').slice(0, 1).toUpperCase()}</span>}</div><div className="stack"><input type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" aria-label="Choose a profile picture" onChange={(e) => setPictureFile(e.target.files?.[0] ?? null)} /><div className="cluster"><button className="button button--secondary button--small" type="button" disabled={pictureBusy || !pictureFile} onClick={() => pictureFile && void uploadPicture(pictureFile)}>{pictureBusy ? 'Working…' : 'Upload / replace'}</button>{picture && <button className="button button--quiet button--small" type="button" disabled={pictureBusy} onClick={() => void removePicture()}>Remove</button>}</div><p className="form-hint">JPEG, PNG, or WebP · maximum 8 MB.</p></div></div></section>
           {profile.role === 'student' && <>
@@ -86,7 +93,7 @@ export function ProfilePage() {
           </>}
         </>
         {profile.role === 'hostSupervisor' && <><div className="form-row"><label>Position<input required value={values.position || ''} onChange={(e) => set('position', e.target.value)} /></label><label>Organisation type<select required value={values.organizationType || ''} onChange={(e) => set('organizationType', e.target.value)}><option value="">Choose type</option>{organisationTypes.map((item) => <option key={item}>{item}</option>)}</select></label></div><label>Organisation physical address<input required value={values.organizationAddress || ''} onChange={(e) => set('organizationAddress', e.target.value)} /></label><label>Organisation description <span className="muted">(optional)</span><textarea rows={3} value={values.organizationDescription || ''} onChange={(e) => set('organizationDescription', e.target.value)} /></label><div className="form-row"><label>Organisation website <span className="muted">(optional)</span><input type="url" value={values.organizationWebsite || ''} onChange={(e) => set('organizationWebsite', e.target.value)} /></label><label>Official organisation phone <span className="muted">(optional)</span><input type="tel" value={values.organizationOfficialPhone || ''} onChange={(e) => set('organizationOfficialPhone', e.target.value)} /></label></div><label>Organisation registration number <span className="muted">(optional / where applicable)</span><input value={values.organizationRegistrationNumber || ''} onChange={(e) => set('organizationRegistrationNumber', e.target.value)} /></label><label>Supporting verification document <span className="muted">(optional / where required · PDF, JPG or PNG, max 10 MB)</span><input type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" onChange={(e) => setDocument(e.target.files?.[0] || null)} /></label></>}
-        {institutionRole && <><div className="form-row"><label>Position<input required value={values.position || ''} onChange={(e) => set('position', e.target.value)} /></label><label>Institution type<select required value={values.institutionType || ''} onChange={(e) => set('institutionType', e.target.value)}><option value="">Choose type</option>{institutionTypes.map((item) => <option key={item}>{item}</option>)}</select></label></div><label>Institution physical address<input required value={values.institutionAddress || ''} onChange={(e) => set('institutionAddress', e.target.value)} /></label><label>Department or faculty<input required value={values.department || ''} onChange={(e) => set('department', e.target.value)} /></label><div className="form-row"><label>Institution website <span className="muted">(optional)</span><input type="url" value={values.institutionWebsite || ''} onChange={(e) => set('institutionWebsite', e.target.value)} /></label><label>Official institutional email <span className="muted">(optional)</span><input type="email" value={values.officialInstitutionalEmail || ''} onChange={(e) => set('officialInstitutionalEmail', e.target.value)} /></label></div><label>Institution registration/accreditation details <span className="muted">(optional / where applicable)</span><textarea rows={3} value={values.accreditationDetails || ''} onChange={(e) => set('accreditationDetails', e.target.value)} /></label></>}
+        {role === 'universityCoordinator' && <><div className="form-row"><label>Position<input required value={values.position || ''} onChange={(e) => set('position', e.target.value)} /></label><label>Institution type<select required value={values.institutionType || ''} onChange={(e) => set('institutionType', e.target.value)}><option value="">Choose type</option>{institutionTypes.map((item) => <option key={item}>{item}</option>)}</select></label></div><label>Institution physical address<input required value={values.institutionAddress || ''} onChange={(e) => set('institutionAddress', e.target.value)} /></label><label>Department or faculty<input required value={values.department || ''} onChange={(e) => set('department', e.target.value)} /></label><div className="form-row"><label>Institution website <span className="muted">(optional)</span><input type="url" value={values.institutionWebsite || ''} onChange={(e) => set('institutionWebsite', e.target.value)} /></label><label>Official institutional email <span className="muted">(optional)</span><input type="email" value={values.officialInstitutionalEmail || ''} onChange={(e) => set('officialInstitutionalEmail', e.target.value)} /></label></div><label>Institution registration/accreditation details <span className="muted">(optional / where applicable)</span><textarea rows={3} value={values.accreditationDetails || ''} onChange={(e) => set('accreditationDetails', e.target.value)} /></label></>}
         <div className="cluster cluster--between"><p className="muted small">Optional information can be completed later; it will not block normal platform access.</p><button className="button button--primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save profile'}</button></div>
       </form>
     </Card>

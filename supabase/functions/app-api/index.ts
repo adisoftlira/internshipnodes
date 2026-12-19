@@ -853,7 +853,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const studentFields = new Set(['course', 'studyYear', 'graduationYear', 'skillsAndInterests', 'preferredInternshipField', 'preferredInternshipLocation', 'directoryVisible', 'biography', 'education', 'experience', 'linkedinUrl', 'portfolioUrl', 'githubUrl', 'directoryVisibility']);
       const hostFields = new Set(['position', 'organizationType', 'organizationAddress', 'organizationDescription', 'organizationWebsite', 'organizationOfficialPhone', 'organizationRegistrationNumber']);
       const coordinatorFields = new Set(['position', 'institutionType', 'institutionAddress', 'department', 'institutionWebsite', 'officialInstitutionalEmail', 'accreditationDetails']);
-      const allowed = role === 'student' ? new Set([...common, ...studentFields]) : role === 'hostSupervisor' ? new Set([...common, ...hostFields]) : ['universityCoordinator', 'institutionAdmin'].includes(role) ? new Set([...common, ...coordinatorFields]) : common;
+      const allowed = role === 'student' ? new Set([...common, ...studentFields]) : role === 'hostSupervisor' ? new Set([...common, ...hostFields]) : role === 'universityCoordinator' ? new Set([...common, ...coordinatorFields]) : common;
       const patch: Dict = {};
       for (const [key, value] of Object.entries(values)) {
         if (!allowed.has(key)) fail(400, 'INVALID_INPUT', `Profile field ${key} is not editable for this account.`);

@@ -1,6 +1,9 @@
 packages:
   - .
 
+allowBuilds:
+  core-js: true
+
 minimumReleaseAgeExclude:
   - '@types/react@19.3.2'
   - react-router-dom@7.18.7
