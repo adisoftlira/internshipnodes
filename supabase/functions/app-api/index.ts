@@ -4,6 +4,7 @@ import { configuredMediaMaxBytes, configuredMediaVideoMaxBytes, inspectMedia, in
 import { classifyMediaObject, cleanupUploadIntent, deleteMediaAssetLifecycle, isManagedMediaObjectKey, MEDIA_ORPHAN_GRACE_MS, MediaLifecycleStepError } from './media-lifecycle.ts';
 import { getBrevoDiagnostics, sendBrevoEmail } from './brevo.ts';
 import { renderNotificationEmail } from './email-renderer.ts';
+import { renderCampaignTemplate } from './campaign-renderer.mjs';
 import { normalizeProfileEditRequest, PROFILE_EDIT_FIELDS_BY_ROLE, PROFILE_FIELD_COLUMNS, PROFILE_FIELD_MAX_LENGTHS, PROFILE_PICTURE_ROLES, ProfileEditContractError, profileEditableFieldsForRole, profilePatchForRole } from '../_shared/profile-edit-contract.ts';
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -24,6 +25,12 @@ const DEFAULT_ORIGINS = new Set([
 ]);
 const REGIONS = new Set(['Central', 'Eastern', 'Northern', 'Western']);
 const ACCOUNT_ROLES = new Set(['student', 'hostSupervisor', 'universityCoordinator', 'institutionAdmin', 'platformAdmin']);
+const EMAIL_AUTOMATION_EVENTS = [
+  ...['email_test', 'application_submitted', 'application_received', 'institution_application_received', 'application_applied', 'application_underreview', 'application_shortlisted', 'application_accepted', 'application_rejected', 'application_withdrawn', 'placement_assigned', 'logbook_submitted', 'logbook_signed', 'logbook_returned', 'assessment_submitted', 'assessment_finalised', 'placement_request_pending', 'placement_request_review_required', 'placement_request_underreview', 'placement_request_changesrequested', 'placement_request_rejected', 'placement_request_approved', 'placement_request_published', 'supervision_update', 'verification_approved', 'verification_rejected', 'logbook_daily_records_approved', 'logbook_daily_records_returned', 'logbook_weekly_reports_approved', 'logbook_weekly_reports_returned'].map((eventKey) => ({ eventKey, categoryKey: 'account_transactional', source: 'InternshipNodes events', requiredVariables: ['title', 'message'] })),
+  { eventKey: 'auth_email_confirmation', categoryKey: 'account_security', source: 'Supabase Auth', requiredVariables: ['confirmation_url'], external: true },
+  { eventKey: 'auth_password_reset', categoryKey: 'account_security', source: 'Supabase Auth', requiredVariables: ['recovery_url'], external: true },
+  { eventKey: 'auth_email_change', categoryKey: 'account_security', source: 'Supabase Auth', requiredVariables: ['confirmation_url'], external: true },
+];
 const CONTENT_TABLES: Record<string, { table: string; fields: string[] }> = {
   events: { table: 'events', fields: ['id', 'title', 'start_at', 'venue', 'category', 'description', 'status'] },
   resources: { table: 'resources', fields: ['id', 'title', 'body', 'category', 'status'] },
@@ -424,7 +431,7 @@ async function notify(ctx: Context, recipientId: string, type: string, title: st
   }
   // Email is a mandatory transactional channel here. The optional in-app preference
   // only controls the in-app row and must never suppress account email.
-  const emailDelivery = await db.from('notification_deliveries').upsert({ notification_id: notification.id, recipient_id: recipientId, channel: 'email', status: 'queued', attempt_count: 0, email_category_key: 'account_transactional' }, { onConflict: 'notification_id,channel', ignoreDuplicates: true });
+  const emailDelivery = await db.from('notification_deliveries').upsert({ notification_id: notification.id, recipient_id: recipientId, channel: 'email', status: 'queued', attempt_count: 0, email_category_key: 'account_transactional', email_template_key: type }, { onConflict: 'notification_id,channel', ignoreDuplicates: true });
   if (emailDelivery.error) throw emailDelivery.error;
   // The ledger remains the durable source of truth and the existing worker still
   // performs all claiming, suppression, retry, and provider-state transitions.
@@ -445,12 +452,173 @@ function safeRetryAt(attemptCount: number, retryAfterSeconds: number | null): st
   const seconds = retryAfterSeconds ?? Math.min(3600, 60 * (2 ** Math.max(0, attemptCount - 1)));
   return new Date(Date.now() + seconds * 1000).toISOString();
 }
+async function runAdminSelfEmailVerification(ctx: Context): Promise<Dict> {
+  const actor = ctx.actor;
+  if (!actor) fail(401, 'UNAUTHENTICATED', 'A valid sign-in is required.');
+  const authResult = await ctx.service().auth.admin.getUserById(actor.id);
+  const verifiedAddress = String(authResult.data.user?.email ?? '').trim().toLowerCase();
+  if (authResult.error || !authResult.data.user?.email_confirmed_at || !verifiedAddress || verifiedAddress !== actor.email.toLowerCase() || verifiedAddress !== String(actor.profile.email ?? '').trim().toLowerCase()) {
+    fail(409, 'EMAIL_UNVERIFIED', 'The administrator profile must match its own verified sign-in email before a delivery test.');
+  }
+  const suppression = await ctx.service().from('email_suppressions').select('id').eq('email', verifiedAddress).eq('active', true).limit(1).maybeSingle();
+  if (suppression.error) throw suppression.error;
+  if (suppression.data) fail(409, 'SUPPRESSED', 'The verified administrator address is suppressed; no test message was sent.');
+  const template = await ctx.service().from('email_templates').select('id').eq('template_key', 'email_test').eq('category_key', 'account_transactional').eq('locale', 'en').eq('status', 'active').order('version', { ascending: false }).limit(1).maybeSingle();
+  if (template.error) throw template.error;
+  if (!template.data) fail(409, 'MISSING_TEMPLATE', 'The administrator test template is not active. No message was sent.');
+  const dedupeKey = `email-test:${actor.id}:${crypto.randomUUID()}`;
+  const notification = await ctx.service().from('notifications').insert({ recipient_id: actor.id, type: 'email_test', title: 'InternshipNodes email delivery test', message: 'This is a controlled transactional email delivery test requested by an administrator.', href: null, dedupe_key: dedupeKey }).select('id').single();
+  if (notification.error) throw notification.error;
+  const delivery = await ctx.service().from('notification_deliveries').insert({ notification_id: notification.data.id, recipient_id: actor.id, channel: 'email', status: 'queued', attempt_count: 0, email_category_key: 'account_transactional', email_template_id: template.data.id, email_template_key: 'email_test' }).select('id').single();
+  if (delivery.error) throw delivery.error;
+  const outcome = await deliverEmailRow(ctx, String(delivery.data.id));
+  const saved = await ctx.service().from('notification_deliveries').select('status,failure_code,provider_message_id,delivered_at').eq('id', delivery.data.id).maybeSingle();
+  if (saved.error) throw saved.error;
+  const status = String(saved.data?.status ?? outcome);
+  await audit(ctx, status === 'sent' || status === 'delivered' ? 'email_self_test_accepted' : 'email_self_test_failed', 'notification_delivery', String(delivery.data.id), null, { status, failure_code: saved.data?.failure_code ?? null, recipient: maskEmailAddress(verifiedAddress) });
+  return {
+    accepted: status === 'sent' || status === 'delivered', status, recipientMask: maskEmailAddress(verifiedAddress),
+    providerMessageId: saved.data?.provider_message_id ?? null,
+    failureSource: status === 'failed' ? String(saved.data?.failure_code ?? '').startsWith('provider_') ? 'provider' : 'application' : null,
+    safeFailureMessage: status === 'failed' ? status === 'failed' && String(saved.data?.failure_code ?? '').startsWith('provider_') ? 'The email provider did not accept or could not deliver the test message.' : 'The application could not complete the test delivery.' : null,
+    emailsSent: status === 'sent' || status === 'delivered' ? 1 : 0,
+  };
+}
+async function getEmailAutomationMatrix(db: SupabaseClient): Promise<Dict[]> {
+  const [templateResult, categoryResult, historyResult] = await Promise.all([
+    db.from('email_templates').select('id,template_key,version,category_key,subject,status,metadata').order('version', { ascending: false }).limit(500),
+    db.from('email_categories').select('category_key,enabled,category_type').limit(100),
+    db.from('notification_deliveries').select('email_template_key,status,queued_at,last_attempt_at,delivered_at').eq('channel', 'email').not('email_template_key', 'is', null).order('queued_at', { ascending: false }).limit(5000),
+  ]);
+  if (templateResult.error || categoryResult.error || historyResult.error) throw templateResult.error ?? categoryResult.error ?? historyResult.error;
+  const templates = templateResult.data ?? [];
+  const categories = new Map((categoryResult.data ?? []).map((row) => [String(row.category_key), row]));
+  const history = historyResult.data ?? [];
+  const now = Date.now();
+  return EMAIL_AUTOMATION_EVENTS.map((event) => {
+    const category = categories.get(event.categoryKey);
+    const matching = templates.filter((template) => template.template_key === event.eventKey && template.category_key === event.categoryKey);
+    const active = matching.filter((template) => template.status === 'active').sort((a, b) => Number(b.version) - Number(a.version))[0];
+    const eventHistory = history.filter((row) => row.email_template_key === event.eventKey);
+    const latest = eventHistory[0] ?? null;
+    const successful = eventHistory.find((row) => row.status === 'sent' || row.status === 'delivered') ?? null;
+    const failure = eventHistory.find((row) => row.status === 'failed' || row.status === 'suppressed') ?? null;
+    const latestFailureAt = failure?.last_attempt_at ?? failure?.queued_at ?? null;
+    const latestSuccessAt = successful?.delivered_at ?? successful?.last_attempt_at ?? successful?.queued_at ?? null;
+    const failedRecently = latestFailureAt && now - Date.parse(String(latestFailureAt)) < 24 * 60 * 60 * 1000 && (!latestSuccessAt || Date.parse(String(latestFailureAt)) > Date.parse(String(latestSuccessAt)));
+    const metadata = asDict(active?.metadata);
+    const validContent = Boolean(active && String(active.subject ?? '').trim() && (metadata.renderer === 'notification-v1' || typeof metadata.textBody === 'string'));
+    const status = event.external ? 'externally_managed' : !category?.enabled ? 'disabled' : !matching.length ? 'needs_template' : !active ? 'disabled' : !validContent ? 'missing_variables' : failedRecently ? 'failed_recently' : latest ? 'healthy' : 'not_tested';
+    return {
+      eventKey: event.eventKey, categoryKey: event.categoryKey, source: event.source,
+      templateKey: event.eventKey, templateExists: matching.length > 0,
+      activeVersion: active?.version ?? null, requiredVariables: event.requiredVariables,
+      enabled: Boolean(category?.enabled && (event.external || active)), status,
+      lastAttemptAt: latest?.last_attempt_at ?? latest?.queued_at ?? null,
+      lastSuccessAt: successful?.delivered_at ?? successful?.last_attempt_at ?? successful?.queued_at ?? null,
+      lastFailureAt: latestFailureAt, failureCode: failure?.status === 'failed' ? 'failed_delivery' : failure ? 'suppressed_delivery' : null,
+    };
+  });
+}
 async function updateEmailDelivery(db: SupabaseClient, id: string, patch: Dict, leaseId: string): Promise<void> {
   const { data, error } = await db.from('notification_deliveries').update({ ...patch, processing_started_at: null, processing_lease_id: null }).eq('id', id).eq('channel', 'email').eq('status', 'processing').eq('processing_lease_id', leaseId).select('id').maybeSingle();
   if (error) throw error;
   if (!data) throw new Error('Email delivery state changed before finalization.');
 }
-async function deliverEmailRow(ctx: Context, deliveryId: string): Promise<'sent' | 'failed' | 'suppressed' | 'skipped'> {
+function renderCampaignEmail(template: Dict, title: string, campaignMessage: string, recipientName: string, href: string | null, includeUnsubscribe: boolean) {
+  const templateBody = asDict(template.metadata).textBody;
+  const content = renderCampaignTemplate({ templateSubject: template.subject, templateBody: typeof templateBody === 'string' ? templateBody : '', title, campaignMessage, firstName: recipientName });
+  const rendered = renderNotificationEmail({ id: String(template.id ?? ''), template_key: String(template.template_key ?? 'campaign'), subject: content.subject }, { title, message: content.bodyText, href });
+  if (includeUnsubscribe && href?.includes('/newsletter/unsubscribe')) rendered.htmlContent += `<p><a href="${escapeHtml(href)}">Unsubscribe</a></p>`;
+  return { ...rendered, subject: content.subject, bodyText: content.bodyText };
+}
+async function reconcilePendingBrevoEventsForMessage(db: SupabaseClient, providerMessageId: string): Promise<number> {
+  if (!providerMessageId) return 0;
+  const pending = await db.from('email_provider_events').select('id,event_type').eq('provider', 'brevo').eq('provider_message_id', providerMessageId).is('processed_at', null).order('received_at', { ascending: true }).limit(100);
+  if (pending.error) throw pending.error;
+  let reconciled = 0;
+  for (const event of pending.data ?? []) {
+    const delivered = event.event_type === 'delivered';
+    const status = delivered ? 'delivered' : 'failed';
+    const failureCode = delivered ? null : `provider_${String(event.event_type)}`;
+    const safeError = delivered ? null : `Provider event: ${String(event.event_type)}`;
+    const [delivery, oneOff] = await Promise.all([
+      db.from('notification_deliveries').update({ status, delivered_at: delivered ? new Date().toISOString() : null, failure_code: failureCode, last_error: safeError, processing_started_at: null, processing_lease_id: null }).eq('provider_message_id', providerMessageId).eq('channel', 'email').select('id,email_campaign_id'),
+      db.from('email_one_off_messages').update({ status, delivered_at: delivered ? new Date().toISOString() : null, failure_code: failureCode, safe_failure_message: delivered ? null : 'The email provider reported a delivery problem.' }).eq('provider_message_id', providerMessageId).select('id'),
+    ]);
+    if (delivery.error || oneOff.error) throw delivery.error ?? oneOff.error;
+    if (!(delivery.data?.length || oneOff.data?.length)) continue;
+    for (const campaignId of new Set((delivery.data ?? []).map((row) => String((row as Dict).email_campaign_id ?? '')).filter(Boolean))) await finalizeEmailCampaignIfSettled(db, campaignId);
+    const processed = await db.from('email_provider_events').update({ processed_at: new Date().toISOString() }).eq('id', event.id).is('processed_at', null);
+    if (processed.error) throw processed.error;
+    reconciled += 1;
+  }
+  return reconciled;
+}
+async function finalizeEmailCampaignIfSettled(db: SupabaseClient, campaignId: string): Promise<void> {
+  const { error } = await db.rpc('finalize_email_campaign_if_settled', { p_campaign_id: campaignId });
+  if (error) throw error;
+}
+async function emailCampaignAudienceRows(db: SupabaseClient, campaign: Dict, campaignId: string): Promise<Dict[]> {
+  const categoryKey = String(campaign.category_key ?? '');
+  const campaignKey = String(campaign.campaign_key ?? '');
+  const roles = Array.isArray(campaign.target_roles) ? campaign.target_roles.map(String) : [];
+  const includeNewsletter = campaign.include_newsletter_subscribers === true;
+  if (includeNewsletter && categoryKey !== 'weekly_placement_updates') fail(409, 'INVALID_STATE', 'Weekly newsletter consent can only be used for weekly placement updates.');
+  const rows: Dict[] = [];
+  const seenAddresses = new Set<string>();
+  if (roles.length) {
+    const count = await db.from('profiles').select('id', { count: 'exact', head: true }).eq('status', 'active').in('role', roles);
+    if (count.error) throw count.error;
+    if ((count.count ?? 0) > 5000) fail(409, 'AUDIENCE_TOO_LARGE', 'This audience exceeds the safe 5,000-account preview limit. Narrow the approved roles or use a saved segment.');
+    const accounts = await db.from('profiles').select('id,email').eq('status', 'active').in('role', roles).order('id').limit(5000);
+    if (accounts.error) throw accounts.error;
+    const accountRows = accounts.data ?? [];
+    for (let offset = 0; offset < accountRows.length; offset += 200) {
+      const batch = accountRows.slice(offset, offset + 200);
+      const addresses = batch.map((account) => String(account.email ?? '').trim().toLowerCase()).filter((address) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address));
+      const ids = batch.map((account) => String(account.id));
+      const [preferences, notificationPrefs, suppressions] = await Promise.all([
+        db.from('email_preferences').select('profile_id,subscribed').eq('category_key', categoryKey).in('profile_id', ids),
+        db.from('notification_preferences').select('profile_id,email_enabled,event_preferences').in('profile_id', ids),
+        addresses.length ? db.from('email_suppressions').select('email').eq('active', true).in('email', addresses) : Promise.resolve({ data: [], error: null }),
+      ]);
+      if (preferences.error || notificationPrefs.error || suppressions.error) throw preferences.error ?? notificationPrefs.error ?? suppressions.error;
+      const consented = new Set((preferences.data ?? []).filter((pref) => pref.subscribed).map((pref) => String(pref.profile_id)));
+      const disabled = new Set((notificationPrefs.data ?? []).filter((pref) => {
+        const choices = asDict(pref.event_preferences);
+        return pref.email_enabled === false || choices[categoryKey] === false || choices[campaignKey] === false || choices[`campaign:${campaignKey}`] === false;
+      }).map((pref) => String(pref.profile_id)));
+      const suppressed = new Set((suppressions.data ?? []).map((item) => String(item.email).toLowerCase()));
+      for (const account of batch) {
+        const address = String(account.email ?? '').trim().toLowerCase();
+        if (!consented.has(String(account.id)) || disabled.has(String(account.id)) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address) || suppressed.has(address) || seenAddresses.has(address)) continue;
+        seenAddresses.add(address);
+        rows.push({ recipient_id: account.id, channel: 'email', status: 'queued', attempt_count: 0, email_category_key: categoryKey, email_template_id: campaign.template_id, email_campaign_id: campaignId });
+      }
+    }
+  }
+  if (includeNewsletter) {
+    const count = await db.from('weekly_email_subscriptions').select('email', { count: 'exact', head: true }).eq('status', 'active').eq('double_opt_in_status', 'confirmed');
+    if (count.error) throw count.error;
+    if ((count.count ?? 0) > 5000) fail(409, 'AUDIENCE_TOO_LARGE', 'This newsletter audience exceeds the safe 5,000-subscriber preview limit. Narrow the audience before launching.');
+    const subscribers = await db.from('weekly_email_subscriptions').select('email').eq('status', 'active').eq('double_opt_in_status', 'confirmed').order('email').limit(5000);
+    if (subscribers.error) throw subscribers.error;
+    const addresses = (subscribers.data ?? []).map((subscriber) => String(subscriber.email).toLowerCase());
+    const suppressionResult = addresses.length ? await db.from('email_suppressions').select('email').eq('active', true).in('email', addresses) : { data: [], error: null };
+    if (suppressionResult.error) throw suppressionResult.error;
+    const suppressed = new Set((suppressionResult.data ?? []).map((item) => String(item.email).toLowerCase()));
+    for (const subscriber of subscribers.data ?? []) {
+      const address = String(subscriber.email).toLowerCase();
+      if (suppressed.has(address) || seenAddresses.has(address)) continue;
+      seenAddresses.add(address);
+      rows.push({ newsletter_subscription_email: address, channel: 'email', status: 'queued', attempt_count: 0, email_category_key: categoryKey, email_template_id: campaign.template_id, email_campaign_id: campaignId });
+    }
+  }
+  if (rows.length > 5000) fail(409, 'AUDIENCE_TOO_LARGE', 'The combined campaign audience exceeds the safe 5,000-recipient limit. Narrow the approved roles or newsletter audience.');
+  return rows;
+}
+async function deliverEmailRow(ctx: Context, deliveryId: string): Promise<'sent' | 'failed' | 'suppressed' | 'skipped' | 'uncertain'> {
   const db = ctx.service();
   const claimedResult = await db.rpc('claim_notification_email_delivery', { p_delivery_id: deliveryId });
   if (claimedResult.error) throw claimedResult.error;
@@ -467,6 +635,18 @@ async function deliverEmailRow(ctx: Context, deliveryId: string): Promise<'sent'
   let href: string | null = null;
   let templateKey = String(claimed.email_template_key ?? '').trim();
   let categoryKey = String(claimed.email_category_key ?? 'account_transactional');
+  let campaign: Dict | null = null;
+  if (campaignId) {
+    const campaignResult = await db.from('email_campaigns').select('id,campaign_key,display_name,category_key,template_id,metadata,status').eq('id', campaignId).maybeSingle();
+    if (campaignResult.error) throw campaignResult.error;
+    campaign = campaignResult.data as Dict | null;
+    if (!campaign) { await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: 'missing_campaign', last_error: 'Campaign not found.', next_attempt_at: null }, leaseId); return 'failed'; }
+    if (campaign.status !== 'sending') {
+      await updateEmailDelivery(db, deliveryId, { status: 'suppressed', failure_code: 'campaign_not_sending', last_error: 'Campaign is not in an active sending state.', next_attempt_at: null }, leaseId);
+      return 'suppressed';
+    }
+    categoryKey = String(campaign.category_key);
+  }
   if (newsletterEmail) {
     const { data: subscription, error } = await db.from('weekly_email_subscriptions').select('email,subscriber_name,status,double_opt_in_status').eq('email', newsletterEmail).maybeSingle();
     if (error) throw error;
@@ -491,11 +671,22 @@ async function deliverEmailRow(ctx: Context, deliveryId: string): Promise<'sent'
   }
   let template: Dict | null = null;
   if (campaignId) {
-    const { data: campaign, error: campaignError } = await db.from('email_campaigns').select('id,display_name,category_key,template_id,metadata').eq('id', campaignId).maybeSingle();
-    if (campaignError) throw campaignError;
-    if (!campaign) { await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: 'missing_campaign', last_error: 'Campaign not found.', next_attempt_at: null }, leaseId); return 'failed'; }
     categoryKey = String(campaign.category_key); const metadata = asDict(campaign.metadata); title = String(metadata.subject ?? campaign.display_name); message = String(metadata.textBody ?? metadata.body ?? '');
-    const templateResult = campaign.template_id ? await db.from('email_templates').select('id,template_key,subject,metadata').eq('id', campaign.template_id).eq('status', 'active').maybeSingle() : { data: null, error: null };
+    if (!newsletterEmail) {
+      const campaignKey = String(campaign.campaign_key ?? '');
+      const recipientId = String(claimed.recipient_id ?? '');
+      const [consent, preferences] = await Promise.all([
+        db.from('email_preferences').select('subscribed').eq('profile_id', recipientId).eq('category_key', categoryKey).maybeSingle(),
+        db.from('notification_preferences').select('email_enabled,event_preferences').eq('profile_id', recipientId).maybeSingle(),
+      ]);
+      if (consent.error || preferences.error) throw consent.error ?? preferences.error;
+      const choices = asDict(preferences.data?.event_preferences);
+      if (categoryResult.data?.category_type !== 'optional' || consent.data?.subscribed !== true || preferences.data?.email_enabled === false || choices[categoryKey] === false || choices[campaignKey] === false || choices[`campaign:${campaignKey}`] === false) {
+        await updateEmailDelivery(db, deliveryId, { status: 'suppressed', failure_code: 'consent_withdrawn', last_error: 'Campaign consent is no longer active.', next_attempt_at: null }, leaseId);
+        return 'suppressed';
+      }
+    }
+    const templateResult = campaign.template_id ? await db.from('email_templates').select('id,template_key,subject,metadata').eq('id', campaign.template_id).maybeSingle() : { data: null, error: null };
     if (templateResult.error) throw templateResult.error; template = templateResult.data as Dict | null; if (template) templateKey = String(template.template_key);
     const unsubToken = await deterministicUnsubscribeToken(recipientEmail);
     href = `${publicAppUrl()}/newsletter/unsubscribe?email=${encodeURIComponent(recipientEmail)}&token=${encodeURIComponent(unsubToken)}`;
@@ -510,17 +701,22 @@ async function deliverEmailRow(ctx: Context, deliveryId: string): Promise<'sent'
     if (result.error) throw result.error; template = result.data as Dict | null;
   }
   if (!template) { await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: 'missing_template', last_error: 'No active email template is configured.', next_attempt_at: null }, leaseId); return 'failed'; }
-  const subject = String(template.subject ?? title).replaceAll('{{title}}', title).replaceAll('{{message}}', message);
-  const body = message.replace(/\{\{\s*first_name\s*\}\}/gi, recipientName.split(/\s+/)[0] || 'there');
-  const safeHref = href && (href.startsWith('/') || href.startsWith('https://')) ? href : '';
-  const textContent = `${title}\n\n${body}${safeHref ? `\n\nOpen InternshipNodes: ${safeHref}` : ''}`.trim();
-  const htmlContent = `<h1>${escapeHtml(title)}</h1><p>${escapeHtml(body).replace(/\n/g, '<br>')}</p>${safeHref ? `<p><a href="${escapeHtml(safeHref)}">Open InternshipNodes</a></p>` : ''}${newsletterEmail && href?.includes('/newsletter/unsubscribe') ? `<p><a href="${escapeHtml(href)}">Unsubscribe</a></p>` : ''}`;
+  const rendered = campaign
+    ? renderCampaignEmail(template, title, message, recipientName, href, newsletterEmail)
+    : renderNotificationEmail({ id: String(template.id ?? ''), template_key: String(template.template_key ?? templateKey), subject: String(template.subject ?? title) }, { title, message: message.replace(/\{\{\s*first_name\s*\}\}/gi, recipientName.split(/\s+/)[0] || 'there'), href });
   try {
-    const result = await sendBrevoEmail({ to: [{ email: recipientEmail, name: recipientName || undefined }], subject, htmlContent, textContent, tags: ['internshipnodes', categoryKey, ...(campaignId ? ['campaign'] : [])] });
-    if (result.accepted) { await updateEmailDelivery(db, deliveryId, { status: 'sent', provider_message_id: result.providerMessageId, delivered_at: null, last_error: null, failure_code: null, next_attempt_at: null }, leaseId); return 'sent'; }
+    const result = await sendBrevoEmail({ to: [{ email: recipientEmail, name: recipientName || undefined }], subject: rendered.subject, htmlContent: rendered.htmlContent, textContent: rendered.textContent, tags: ['internshipnodes', categoryKey, ...(campaignId ? ['campaign'] : [])] });
+    if (result.accepted) {
+      await updateEmailDelivery(db, deliveryId, { status: 'sent', provider_message_id: result.providerMessageId, delivered_at: null, last_error: null, failure_code: null, next_attempt_at: null }, leaseId);
+      if (result.providerMessageId) { try { await reconcilePendingBrevoEventsForMessage(db, result.providerMessageId); } catch { /* Keep provider-accepted activity intact; pending events remain available for reconciliation. */ } }
+      return 'sent';
+    }
     const attemptCount = Number(claimed.attempt_count ?? 1); const retryable = result.transient && attemptCount < 5;
     await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: result.code, last_error: result.code, next_attempt_at: retryable ? safeRetryAt(attemptCount, result.retryAfterSeconds) : null }, leaseId); return 'failed';
-  } catch { const attemptCount = Number(claimed.attempt_count ?? 1); await updateEmailDelivery(db, deliveryId, { status: 'failed', failure_code: 'provider_network_error', last_error: 'Email provider request failed.', next_attempt_at: attemptCount < 5 ? safeRetryAt(attemptCount, null) : null }, leaseId); return 'failed'; }
+  } catch {
+    await updateEmailDelivery(db, deliveryId, { status: 'processing', failure_code: 'provider_outcome_unknown', last_error: 'Provider acceptance could not be confirmed; verify provider logs before requesting a retry.', next_attempt_at: null }, leaseId);
+    return 'uncertain';
+  }
 }
 
 async function processEmailDeliveryBatch(ctx: Context, limit: number): Promise<Dict> {
@@ -532,25 +728,14 @@ async function processEmailDeliveryBatch(ctx: Context, limit: number): Promise<D
   ]);
   if (queued.error || retryable.error) throw queued.error ?? retryable.error;
   const ids = [...new Set([...(queued.data ?? []), ...(retryable.data ?? [])].map((row) => String((row as Dict).id)))].slice(0, limit);
-  const counts = { selected: ids.length, sent: 0, failed: 0, suppressed: 0, skipped: 0 };
+  const counts = { selected: ids.length, sent: 0, failed: 0, suppressed: 0, skipped: 0, uncertain: 0 };
   for (const id of ids) {
     const result = await deliverEmailRow(ctx, id);
     (counts as Record<string, number>)[result] += 1;
   }
   const campaignRows = await db.from('notification_deliveries').select('email_campaign_id').in('id', ids).not('email_campaign_id', 'is', null).limit(limit);
   if (campaignRows.error) throw campaignRows.error;
-  for (const campaignId of [...new Set((campaignRows.data ?? []).map((row) => String((row as Dict).email_campaign_id)))]) {
-    const remaining = await db.from('notification_deliveries').select('status').eq('email_campaign_id', campaignId).limit(5000);
-    if (remaining.error) throw remaining.error;
-    const states = (remaining.data ?? []).map((row) => String((row as Dict).status));
-    if (states.length && !states.some((state) => ['queued', 'processing'].includes(state))) {
-      const hasFailure = states.some((state) => ['failed', 'suppressed'].includes(state));
-      const finalStatus = hasFailure ? 'partially_failed' : 'completed';
-      const completedAt = new Date().toISOString();
-      const updated = await db.from('email_campaigns').update({ status: finalStatus, completed_at: completedAt }).eq('id', campaignId).eq('status', 'sending').select('id').maybeSingle();
-      if (updated.error) throw updated.error;
-    }
-  }
+  for (const campaignId of [...new Set((campaignRows.data ?? []).map((row) => String((row as Dict).email_campaign_id)))]) await finalizeEmailCampaignIfSettled(db, campaignId);
   return counts;
 }
 
@@ -1672,9 +1857,11 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
     }
     case 'queueEmailTest': {
       mustAdmin();
-      const dedupeKey = `email-test:${actor!.id}:${new Date().toISOString().slice(0, 10)}`;
-      await notify(ctx, actor!.id, 'email_test', 'InternshipNodes email delivery test', 'This is a controlled transactional email delivery test requested by an administrator.', undefined, dedupeKey);
-      return { queued: true, recipient: 'authenticated administrator account', dedupeKey };
+      return runAdminSelfEmailVerification(ctx);
+    }
+    case 'verifyOwnEmailDelivery': {
+      mustAdmin();
+      return runAdminSelfEmailVerification(ctx);
     }
     case 'processEmailDeliveries': {
       mustAdmin();
@@ -2822,9 +3009,19 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const message = oneOffMessage(payload.message);
       const idempotencyKey = oneOffIdempotencyKey(payload.idempotencyKey);
       const db = service();
-      const existing = await db.from('email_one_off_messages').select('id,status,recipient_mask,requested_at,provider_message_id,safe_failure_message').eq('idempotency_key', idempotencyKey).maybeSingle();
+      const existing = await db.from('email_one_off_messages').select('id,status,recipient_mask,requested_at,safe_failure_message,failure_code').eq('idempotency_key', idempotencyKey).maybeSingle();
       if (existing.error) throw existing.error;
-      if (existing.data) return { idempotent: true, activity: camel(existing.data) };
+      const replayResult = (row: Dict) => {
+        const persistedStatus = String(row.status);
+        return { idempotent: true, accepted: ['sent', 'delivered'].includes(persistedStatus), pendingReconciliation: persistedStatus === 'sending', activity: camel(row) };
+      };
+      if (existing.data) return replayResult(existing.data as Dict);
+      const pendingForRecipient = await db.from('email_one_off_messages').select('id').eq('recipient_email', recipientEmail).eq('status', 'sending').limit(1).maybeSingle();
+      if (pendingForRecipient.error) throw pendingForRecipient.error;
+      if (pendingForRecipient.data) fail(409, 'OUTCOME_UNCERTAIN', 'A previous message to this address still has an uncertain provider outcome. Review its masked activity and provider records before starting another send.');
+      const suppression = await db.from('email_suppressions').select('id').eq('email', recipientEmail).eq('active', true).limit(1).maybeSingle();
+      if (suppression.error) throw suppression.error;
+      if (suppression.data) fail(409, 'SUPPRESSED', 'This recipient is suppressed and cannot receive administrator email.');
       const recent = await db.from('email_one_off_messages').select('id', { count: 'exact', head: true }).eq('requested_by', actor!.id).gte('requested_at', new Date(Date.now() - 60_000).toISOString());
       if (recent.error) throw recent.error;
       if ((recent.count ?? 0) >= 5) fail(429, 'RATE_LIMITED', 'You have reached the one-off email limit. Please wait a minute and try again.');
@@ -2841,40 +3038,86 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
         finalMessage = String(metadata.textBody ?? message).replaceAll('{{message}}', message).replaceAll('{{title}}', subject);
       }
       const inserted = await db.from('email_one_off_messages').insert({ idempotency_key: idempotencyKey, recipient_email: recipientEmail, recipient_mask: maskEmailAddress(recipientEmail), subject: finalSubject, message_body: finalMessage, template_id: templateId, status: 'sending', requested_by: actor!.id }).select('id,status,recipient_mask,requested_at').single();
-      if (inserted.error) { if (inserted.error.code === '23505') return { idempotent: true, activity: { idempotencyKey, status: 'sending' } }; throw inserted.error; }
+      if (inserted.error) {
+        if (inserted.error.code !== '23505') throw inserted.error;
+        const raced = await db.from('email_one_off_messages').select('id,status,recipient_mask,requested_at,safe_failure_message,failure_code').eq('idempotency_key', idempotencyKey).maybeSingle();
+        if (raced.error) throw raced.error;
+        if (!raced.data) throw inserted.error;
+        return replayResult(raced.data as Dict);
+      }
       const activityId = String((inserted.data as Dict).id);
+      let providerRequestStarted = false;
       try {
         const rendered = renderNotificationEmail({ id: activityId, template_key: 'one_off', subject: finalSubject }, { title: finalSubject, message: finalMessage });
+        providerRequestStarted = true;
         const result = await sendBrevoEmail({ to: [{ email: recipientEmail }], subject: rendered.subject, htmlContent: rendered.htmlContent, textContent: rendered.textContent, tags: ['internshipnodes', 'one-off'] });
         if (result.accepted) {
-          const saved = await db.from('email_one_off_messages').update({ status: 'sent', sent_at: new Date().toISOString(), provider_message_id: result.providerMessageId }).eq('id', activityId).select('id,status,recipient_mask,requested_at,sent_at,provider_message_id').single();
-          if (saved.error) throw saved.error;
-          await audit(ctx, 'email_one_off_sent', 'email_one_off_message', activityId, null, { status: 'sent', recipient: maskEmailAddress(recipientEmail), provider_message_id: result.providerMessageId });
-          return { idempotent: false, accepted: true, activity: camel(saved.data) };
+          const saved = await db.from('email_one_off_messages').update({ status: 'sent', sent_at: new Date().toISOString(), provider_message_id: result.providerMessageId, failure_code: null, safe_failure_message: null }).eq('id', activityId).eq('status', 'sending').select('id,status,recipient_mask,requested_at,sent_at,safe_failure_message').maybeSingle();
+          if (saved.error || !saved.data) {
+            return { idempotent: false, accepted: true, pendingReconciliation: true, activity: { id: activityId, status: 'sending', recipientMask: maskEmailAddress(recipientEmail), safeFailureMessage: 'The provider accepted the request, but its activity record is still reconciling. Do not create a new send.' } };
+          }
+          try { await audit(ctx, 'email_one_off_sent', 'email_one_off_message', activityId, null, { status: 'sent', recipient: maskEmailAddress(recipientEmail), provider_message_id: result.providerMessageId }); } catch { /* Provider acceptance is durable; an audit error must not downgrade it. */ }
+          if (result.providerMessageId) { try { await reconcilePendingBrevoEventsForMessage(db, result.providerMessageId); } catch { /* The provider event remains pending for later reconciliation. */ } }
+          return { idempotent: false, accepted: true, pendingReconciliation: false, activity: camel(saved.data) };
         }
-        const failure = { status: 'failed', failure_code: result.code, safe_failure_message: result.transient ? 'The provider is temporarily unavailable. Retry from Email activity.' : 'The provider rejected this message. Review the recipient and content, then try again.' };
+        const failure = { status: 'failed', failure_code: result.code, safe_failure_message: result.transient ? 'The provider is temporarily unavailable. Check delivery activity before creating a new message to avoid duplicates.' : 'The provider rejected this message. Review the recipient and content, then try again.' };
         const saved = await db.from('email_one_off_messages').update(failure).eq('id', activityId).select('id,status,recipient_mask,requested_at,failure_code,safe_failure_message').single();
-        if (saved.error) throw saved.error;
-        await audit(ctx, 'email_one_off_failed', 'email_one_off_message', activityId, null, { status: 'failed', failure_code: result.code, recipient: maskEmailAddress(recipientEmail) });
-        return { idempotent: false, accepted: false, activity: camel(saved.data) };
+        if (saved.error) return { idempotent: false, accepted: false, pendingReconciliation: true, activity: { id: activityId, status: 'sending', recipientMask: maskEmailAddress(recipientEmail), safeFailureMessage: 'The provider response could not be recorded. Check activity before creating another send.' } };
+        try { await audit(ctx, 'email_one_off_failed', 'email_one_off_message', activityId, null, { status: 'failed', failure_code: result.code, recipient: maskEmailAddress(recipientEmail) }); } catch { /* Keep the known provider rejection status. */ }
+        return { idempotent: false, accepted: false, pendingReconciliation: false, activity: camel(saved.data) };
       } catch (cause) {
-        await db.from('email_one_off_messages').update({ status: 'failed', failure_code: 'application_error', safe_failure_message: 'The message could not be sent. No provider response or message content is exposed.' }).eq('id', activityId);
+        if (providerRequestStarted) {
+          const safeMessage = 'The provider outcome could not be confirmed. This request will not be resent automatically; check its activity and provider records before retrying.';
+          try { await db.from('email_one_off_messages').update({ failure_code: 'provider_outcome_unknown', safe_failure_message: safeMessage }).eq('id', activityId).eq('status', 'sending'); } catch { /* Keep the durable sending state if even reconciliation metadata cannot be written. */ }
+          return { idempotent: false, accepted: false, pendingReconciliation: true, activity: { id: activityId, status: 'sending', recipientMask: maskEmailAddress(recipientEmail), safeFailureMessage: safeMessage } };
+        }
+        await db.from('email_one_off_messages').update({ status: 'failed', failure_code: 'application_error', safe_failure_message: 'The message could not be sent. No provider response or message content is exposed.' }).eq('id', activityId).eq('status', 'sending');
         if (cause instanceof ApiError) throw cause;
-        return { idempotent: false, accepted: false, activity: { id: activityId, status: 'failed', recipientMask: maskEmailAddress(recipientEmail), safeFailureMessage: 'The message could not be sent. No provider response or message content is exposed.' } };
+        return { idempotent: false, accepted: false, pendingReconciliation: false, activity: { id: activityId, status: 'failed', recipientMask: maskEmailAddress(recipientEmail), safeFailureMessage: 'The message could not be sent. No provider response or message content is exposed.' } };
       }
     }
     case 'listEmailActivity': {
       mustAdmin();
-      const page = integer(payload.page ?? 1, 'Page', 1, 100000);
       const pageSize = Math.min(integer(payload.pageSize ?? 25, 'Page size', 1, 50), 50);
+      const page = integer(payload.page ?? 1, 'Page', 1, Math.ceil(10000 / pageSize));
       const from = (page - 1) * pageSize;
-      const allowed = ['', 'sending', 'sent', 'delivered', 'failed', 'suppressed'];
+      const allowed = ['', 'sending', 'processing', 'sent', 'delivered', 'failed', 'suppressed'];
       const status = payload.status ? enumValue(payload.status, 'Status filter', allowed.slice(1)) : '';
-      let query = service().from('email_one_off_messages').select('id,recipient_mask,subject,status,failure_code,safe_failure_message,requested_at,sent_at,delivered_at', { count: 'exact' }).order('requested_at', { ascending: false }).range(from, from + pageSize - 1);
-      if (status) query = query.eq('status', status);
-      const result = await query;
-      if (result.error) throw result.error;
-      return { records: (result.data ?? []).map(camel), total: result.count ?? 0, page, pageSize };
+      const candidateLimit = Math.min(from + pageSize, 5000);
+      let oneOffQuery = service().from('email_one_off_messages').select('id,recipient_mask,subject,status,failure_code,safe_failure_message,requested_at,sent_at,delivered_at', { count: 'exact' }).order('requested_at', { ascending: false }).limit(candidateLimit);
+      let deliveryQuery = service().from('notification_deliveries').select('id,recipient_id,newsletter_subscription_email,email_campaign_id,email_template_key,email_category_key,status,failure_code,queued_at,last_attempt_at,processing_started_at,delivered_at', { count: 'exact' }).eq('channel', 'email').order('queued_at', { ascending: false }).limit(candidateLimit);
+      if (status) { oneOffQuery = oneOffQuery.eq('status', status); deliveryQuery = deliveryQuery.eq('status', status); }
+      const [oneOffResult, deliveryResult] = await Promise.all([oneOffQuery, deliveryQuery]);
+      if (oneOffResult.error || deliveryResult.error) throw oneOffResult.error ?? deliveryResult.error;
+      const deliveries = deliveryResult.data ?? [];
+      const recipientIds = [...new Set(deliveries.map((row) => row.recipient_id).filter(Boolean).map(String))];
+      const campaignIds = [...new Set(deliveries.map((row) => row.email_campaign_id).filter(Boolean).map(String))];
+      const [profileResult, campaignResult] = await Promise.all([
+        recipientIds.length ? service().from('profiles').select('id,email').in('id', recipientIds) : Promise.resolve({ data: [], error: null }),
+        campaignIds.length ? service().from('email_campaigns').select('id,display_name').in('id', campaignIds) : Promise.resolve({ data: [], error: null }),
+      ]);
+      if (profileResult.error || campaignResult.error) throw profileResult.error ?? campaignResult.error;
+      const profileEmails = new Map((profileResult.data ?? []).map((row) => [String(row.id), String(row.email ?? '')]));
+      const campaignNames = new Map((campaignResult.data ?? []).map((row) => [String(row.id), String(row.display_name)]));
+      const safeFailure = (code: unknown) => ({ missing_template: 'Automation setup needs attention.', invalid_recipient: 'The recipient address could not be validated.', active_suppression: 'The recipient is suppressed.', not_confirmed: 'The newsletter address is not confirmed.', provider_network_error: 'The email provider could not be reached.', provider_rejected: 'The provider did not accept the message.' }[String(code ?? '')] ?? 'Delivery was not completed. Review the safe delivery status in Advanced delivery operations.');
+      const oneOffRecords = (oneOffResult.data ?? []).map((row) => ({ ...camel(row), source: 'one_off', label: 'One-off email', timestamp: row.requested_at, recipientMask: row.recipient_mask, safeFailureMessage: row.safe_failure_message ?? (row.status === 'failed' ? safeFailure(row.failure_code) : null), staleProcessing: row.status === 'sending' && Date.now() - Date.parse(String(row.requested_at)) >= 15 * 60 * 1000 }));
+      const deliveryRecords = deliveries.map((row) => {
+        const address = row.newsletter_subscription_email ? String(row.newsletter_subscription_email) : profileEmails.get(String(row.recipient_id ?? '')) ?? '';
+        return {
+          id: `delivery:${row.id}`, status: row.status, source: row.email_campaign_id ? 'campaign' : 'automated',
+          label: row.email_campaign_id ? campaignNames.get(String(row.email_campaign_id)) ?? 'Email campaign' : row.email_template_key ?? row.email_category_key ?? 'Automated email',
+          recipientMask: address ? maskEmailAddress(address) : 'Recipient unavailable', failureCode: row.failure_code,
+          safeFailureMessage: ['failed', 'suppressed'].includes(String(row.status)) ? safeFailure(row.failure_code) : null,
+          timestamp: row.queued_at, requestedAt: row.queued_at, lastAttemptAt: row.last_attempt_at, processingStartedAt: row.processing_started_at,
+          staleProcessing: row.status === 'processing' && Date.now() - Date.parse(String(row.processing_started_at ?? row.last_attempt_at ?? row.queued_at)) >= 15 * 60 * 1000,
+          deliveredAt: row.delivered_at,
+        };
+      });
+      const records = [...oneOffRecords, ...deliveryRecords].sort((a, b) => Date.parse(String(b.timestamp ?? '')) - Date.parse(String(a.timestamp ?? '')));
+      const exactTotal = (oneOffResult.count ?? 0) + (deliveryResult.count ?? 0);
+      const total = Math.min(oneOffResult.count ?? 0, 5000) + Math.min(deliveryResult.count ?? 0, 5000);
+      const visibleRecords = records.slice(from, from + pageSize);
+      return { records: visibleRecords, total, totalAvailable: exactTotal, page, pageSize, hasMore: from + visibleRecords.length < total, windowLimited: exactTotal > total };
     }
     case 'getEmailProviderStatus': {
       mustAdmin();
@@ -2886,6 +3129,38 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const result = await service().from('email_templates').select('id,template_key,version,category_key,locale,display_name,subject,status,updated_at').order('template_key').order('version', { ascending: false }).limit(200);
       if (result.error) throw result.error;
       return { templates: (result.data ?? []).map(camel) };
+    }
+    case 'getEmailAutomationHealth': {
+      mustAdmin();
+      return { events: await getEmailAutomationMatrix(service()), generatedAt: new Date().toISOString() };
+    }
+    case 'validateEmailAutomationSetup': {
+      mustAdmin();
+      const [events, diagnostics] = await Promise.all([getEmailAutomationMatrix(service()), getBrevoDiagnostics()]);
+      const providerStatus = diagnostics.configured && diagnostics.apiReachability === 'reachable' ? 'connected' : 'needs_attention';
+      const failed = events.filter((event) => ['needs_template', 'missing_variables', 'disabled'].includes(String(event.status)));
+      const external = events.filter((event) => event.status === 'externally_managed');
+      return {
+        dryRun: true, emailsSent: 0, checkedAt: new Date().toISOString(),
+        summary: { totalEvents: events.length, passed: events.length - failed.length - external.length, needsAttention: failed.length, externallyManaged: external.length },
+        provider: { status: providerStatus, senderEmail: diagnostics.senderEmail ?? null },
+        checks: events,
+        queuePath: { status: 'configured', description: 'Existing notification delivery ledger and service-only worker' },
+        recipientRules: { status: 'configured', description: 'Role, consent, confirmation, suppression, and address checks are applied before delivery' },
+      };
+    }
+    case 'previewEmailTemplate': {
+      mustAdmin();
+      const templateId = uuid(payload.id, 'Template ID');
+      const result = await service().from('email_templates').select('template_key,version,subject,metadata,status').eq('id', templateId).maybeSingle();
+      if (result.error) throw result.error;
+      if (!result.data) fail(404, 'NOT_FOUND', 'Email template not found.');
+      const sampleTitle = text(payload.sampleTitle ?? 'Sample email title', 'Sample title', 180);
+      const sampleMessage = text(payload.sampleMessage ?? 'This is sample content. No email will be sent.', 'Sample message', 4000);
+      const metadata = asDict(result.data.metadata);
+      const bodyText = String(metadata.textBody ?? sampleMessage).replaceAll('{{title}}', sampleTitle).replaceAll('{{message}}', sampleMessage);
+      const subject = String(result.data.subject).replaceAll('{{title}}', sampleTitle).replaceAll('{{message}}', sampleMessage);
+      return { previewOnly: true, emailsSent: 0, templateKey: result.data.template_key, version: result.data.version, status: result.data.status, subject, bodyText };
     }
     case 'getEmailAdminDashboard': {
       mustAdmin();
@@ -2965,12 +3240,46 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const { data: suppression, error: suppressionError } = await service().from('email_suppressions').select('id').eq('email', recipientEmail.toLowerCase()).eq('active', true).limit(1).maybeSingle();
       if (suppressionError) throw suppressionError;
       if (suppression) fail(409, 'SUPPRESSED', 'This recipient is suppressed and cannot be retried.');
-      const now = new Date().toISOString();
-      const { data, error } = await service().from('notification_deliveries').update({ status: 'queued', next_attempt_at: now, last_error: null, failure_code: null, updated_at: now }).eq('id', deliveryId).eq('channel', 'email').eq('status', 'failed').lt('attempt_count', 5).select('id,status,attempt_count,next_attempt_at').maybeSingle();
-      if (error) throw error;
-      if (!data) fail(409, 'INVALID_STATE', 'The delivery state changed before retry could be requested. Refresh and review the record.');
+      const retry = await service().rpc('request_email_delivery_retry_atomic', { p_delivery_id: deliveryId, p_actor_id: actor!.id });
+      if (retry.error) throw retry.error;
+      const data = asDict(retry.data);
       await audit(ctx, 'email_delivery_retry_requested', 'notification_delivery', deliveryId, { status: 'failed' }, { status: 'queued', attempt_count: data.attempt_count });
       return { delivery: camel(data), queued: true };
+    }
+    case 'resolveStaleEmailDelivery': {
+      mustAdmin();
+      if (payload.confirmProviderDidNotAccept !== true) fail(400, 'CONFIRMATION_REQUIRED', 'Confirm that provider logs show this delivery was not accepted before recovery.');
+      const deliveryId = uuid(payload.deliveryId, 'Delivery ID');
+      const existing = await service().from('notification_deliveries').select('id,status,attempt_count,processing_started_at,last_attempt_at,queued_at,email_campaign_id').eq('id', deliveryId).eq('channel', 'email').maybeSingle();
+      if (existing.error) throw existing.error;
+      if (!existing.data || existing.data.status !== 'processing') fail(409, 'INVALID_STATE', 'Only a currently processing delivery can be reviewed.');
+      const startedAt = String(existing.data.processing_started_at ?? existing.data.last_attempt_at ?? existing.data.queued_at ?? '');
+      if (!startedAt || !Number.isFinite(Date.parse(startedAt)) || Date.now() - Date.parse(startedAt) < 15 * 60 * 1000) fail(409, 'NOT_STALE', 'This delivery has not been processing long enough for manual recovery.');
+      let update = service().from('notification_deliveries').update({ status: 'failed', processing_started_at: null, processing_lease_id: null, next_attempt_at: null, failure_code: 'stale_processing_manual_review', last_error: 'Administrator confirmed provider did not accept this stale delivery; retry only after provider verification.', updated_at: new Date().toISOString() }).eq('id', deliveryId).eq('channel', 'email').eq('status', 'processing');
+      if (existing.data.processing_started_at) update = update.eq('processing_started_at', existing.data.processing_started_at);
+      else update = update.is('processing_started_at', null).eq('last_attempt_at', existing.data.last_attempt_at);
+      const { data, error } = await update.select('id,status,attempt_count,failure_code,updated_at').maybeSingle();
+      if (error) throw error;
+      if (!data) fail(409, 'INVALID_STATE', 'The delivery state changed before recovery. Refresh and review it again.');
+      if (existing.data.email_campaign_id) await finalizeEmailCampaignIfSettled(service(), String(existing.data.email_campaign_id));
+      await audit(ctx, 'email_stale_delivery_reconciled', 'notification_delivery', deliveryId, { status: 'processing' }, { status: 'failed', attempt_count: data.attempt_count, provider_not_accepted_confirmed: true });
+      return { delivery: camel(data), requiresProviderVerificationBeforeRetry: true };
+    }
+    case 'resolveStaleOneOffEmail': {
+      mustAdmin();
+      if (payload.confirmProviderDidNotAccept !== true) fail(400, 'CONFIRMATION_REQUIRED', 'Confirm that provider logs show this one-off message was not accepted before recovery.');
+      const messageId = uuid(payload.id, 'One-off email ID');
+      const existing = await service().from('email_one_off_messages').select('id,status,recipient_mask,requested_at').eq('id', messageId).maybeSingle();
+      if (existing.error) throw existing.error;
+      if (!existing.data || existing.data.status !== 'sending') fail(409, 'INVALID_STATE', 'Only an uncertain one-off request can be reconciled.');
+      const requestedAt = String(existing.data.requested_at ?? '');
+      if (!requestedAt || !Number.isFinite(Date.parse(requestedAt)) || Date.now() - Date.parse(requestedAt) < 15 * 60 * 1000) fail(409, 'NOT_STALE', 'This one-off request has not been pending long enough for manual recovery.');
+      const safeMessage = 'Administrator confirmed provider logs show no acceptance. A new send remains a separate action.';
+      const resolved = await service().from('email_one_off_messages').update({ status: 'failed', failure_code: 'stale_processing_manual_review', safe_failure_message: safeMessage }).eq('id', messageId).eq('status', 'sending').eq('requested_at', requestedAt).select('id,status,recipient_mask,requested_at,failure_code,safe_failure_message').maybeSingle();
+      if (resolved.error) throw resolved.error;
+      if (!resolved.data) fail(409, 'INVALID_STATE', 'The one-off request changed during review. Refresh and inspect it again.');
+      await audit(ctx, 'email_one_off_stale_reconciled', 'email_one_off_message', messageId, { status: 'sending' }, { status: 'failed', recipient: existing.data.recipient_mask, provider_not_accepted_confirmed: true });
+      return { activity: camel(resolved.data), requiresProviderVerificationBeforeRetry: true };
     }
     case 'manageEmailSubscriber': {
       mustAdmin();
@@ -3018,6 +3327,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const target = ({ submit: 'pending_approval', approve: 'approved', publish: 'published', return: 'draft', cancel: 'cancelled' } as Record<string, string>)[decision];
       const nextStatus = ({ submit: 'draft', approve: 'approved', publish: 'approved', return: 'draft', cancel: 'cancelled' } as Record<string, string>)[decision];
       const allowed: Record<string, string[]> = { submit: ['draft'], approve: ['pending_approval'], publish: ['approved'], return: ['pending_approval'], cancel: ['draft', 'pending_approval', 'approved'] };
+      if (decision === 'cancel' && campaign.status === 'sending') fail(409, 'CAMPAIGN_ALREADY_SENDING', 'Delivery has started; this campaign can no longer be cancelled safely.');
       if (!allowed[decision].includes(current)) fail(409, 'INVALID_STATE', 'This announcement is not in a state that allows that action.');
       const now = new Date().toISOString();
       const nextMetadata = { ...metadata, reviewState: target, [`${decision}By`]: actor!.id, [`${decision}At`]: now };
@@ -3042,24 +3352,50 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       await audit(ctx, 'email_campaign_state_reconciled', 'email_campaign', campaignId, { status: 'draft', review_state: metadata.reviewState }, { status: saved.data.status, review_state: nextMetadata.reviewState });
       return { campaign: camel(saved.data), reconciled: true, requiresApproval: !hasApprovalEvidence };
     }
+    case 'previewEmailCampaign': {
+      mustAdmin(); const campaignId = uuid(payload.id, 'Campaign ID');
+      const campaignResult = await service().from('email_campaigns').select('id,campaign_key,display_name,status,category_key,target_roles,include_newsletter_subscribers,template_id,metadata').eq('id', campaignId).maybeSingle();
+      if (campaignResult.error) throw campaignResult.error;
+      if (!campaignResult.data) fail(404, 'NOT_FOUND', 'Campaign not found.');
+      if (campaignResult.data.status === 'cancelled') fail(409, 'INVALID_STATE', 'Cancelled campaigns cannot be previewed for launch.');
+      const category = await service().from('email_categories').select('enabled,category_type').eq('category_key', campaignResult.data.category_key).maybeSingle();
+      if (category.error) throw category.error;
+      if (!category.data?.enabled || category.data.category_type !== 'optional') fail(409, 'INVALID_STATE', 'Campaign category is unavailable.');
+      const template = campaignResult.data.template_id ? await service().from('email_templates').select('id,template_key,status,subject,metadata').eq('id', campaignResult.data.template_id).maybeSingle() : { data: null, error: null };
+      if (template.error) throw template.error;
+      if (!template.data || template.data.status !== 'active') fail(409, 'INVALID_STATE', 'An active template is required before campaign preview.');
+      const rows = await emailCampaignAudienceRows(service(), campaignResult.data, campaignId);
+      const metadata = asDict(campaignResult.data.metadata);
+      const sampleTitle = String(metadata.subject ?? campaignResult.data.display_name);
+      const sampleMessage = String(metadata.textBody ?? metadata.body ?? '');
+      const rendered = renderCampaignEmail(template.data as Dict, sampleTitle, sampleMessage, 'there', null, false);
+      return {
+        previewOnly: true, emailsSent: 0, campaignId, recipientCount: rows.length,
+        audience: { accountRecipients: rows.filter((row) => row.recipient_id).length, confirmedNewsletterRecipients: rows.filter((row) => row.newsletter_subscription_email).length },
+        subject: rendered.subject,
+        bodyText: rendered.bodyText,
+        campaign: { name: campaignResult.data.display_name, status: campaignResult.data.status, category: campaignResult.data.category_key },
+      };
+    }
     case 'launchEmailCampaign': {
       mustAdmin(); const campaignId = uuid(payload.id, 'Campaign ID');
-      const existing = await service().from('email_campaigns').select('id,status,category_key,target_roles,include_newsletter_subscribers,template_id,metadata,created_by,approved_by,scheduled_at').eq('id', campaignId).maybeSingle(); if (existing.error) throw existing.error; if (!existing.data) fail(404, 'NOT_FOUND', 'Campaign not found.');
+      const existing = await service().from('email_campaigns').select('id,campaign_key,status,category_key,target_roles,include_newsletter_subscribers,template_id,metadata,created_by,approved_by,scheduled_at').eq('id', campaignId).maybeSingle(); if (existing.error) throw existing.error; if (!existing.data) fail(404, 'NOT_FOUND', 'Campaign not found.');
       if (!['approved', 'scheduled'].includes(String(existing.data.status))) fail(409, 'INVALID_STATE', 'Only approved or scheduled campaigns can be launched.');
       const existingMetadata = asDict(existing.data.metadata);
       if (!['approved', 'published'].includes(String(existingMetadata.reviewState ?? '')) || !existing.data.approved_by) fail(403, 'APPROVAL_REQUIRED', 'A campaign requires administrator approval before launch.');
-      if (existing.data.status === 'scheduled' && (!existing.data.scheduled_at || Date.parse(String(existing.data.scheduled_at)) > Date.now())) fail(409, 'NOT_DUE', 'This campaign is scheduled for a future time.');
+      if (existing.data.scheduled_at && Date.parse(String(existing.data.scheduled_at)) > Date.now()) fail(409, 'NOT_DUE', 'This campaign is scheduled for a future time.');
       const category = await service().from('email_categories').select('category_type,enabled').eq('category_key', existing.data.category_key).maybeSingle(); if (category.error) throw category.error; if (!category.data?.enabled || category.data.category_type !== 'optional') fail(409, 'INVALID_STATE', 'Campaign category is unavailable.');
       const template = existing.data.template_id ? await service().from('email_templates').select('id,status').eq('id', existing.data.template_id).maybeSingle() : { data: null, error: null }; if (template.error) throw template.error; if (!template.data || template.data.status !== 'active') fail(409, 'INVALID_STATE', 'An active template is required before launch.');
-      const roles = Array.isArray(existing.data.target_roles) ? existing.data.target_roles : []; const rows: Dict[] = [];
-      if (roles.length) { const accounts = await service().from('profiles').select('id,email').eq('status', 'active').in('role', roles).limit(5000); if (accounts.error) throw accounts.error; for (const account of accounts.data ?? []) { const pref = await service().from('email_preferences').select('subscribed').eq('profile_id', account.id).eq('category_key', existing.data.category_key).maybeSingle(); if (pref.data?.subscribed) rows.push({ recipient_id: account.id, channel: 'email', status: 'queued', attempt_count: 0, email_category_key: existing.data.category_key, email_template_id: existing.data.template_id, email_campaign_id: campaignId }); } }
-      if (existing.data.include_newsletter_subscribers) { const subscribers = await service().from('weekly_email_subscriptions').select('email').eq('status', 'active').eq('double_opt_in_status', 'confirmed').limit(5000); if (subscribers.error) throw subscribers.error; for (const subscriber of subscribers.data ?? []) { const blocked = await service().from('email_suppressions').select('id').eq('email', subscriber.email).eq('active', true).limit(1).maybeSingle(); if (!blocked.data) rows.push({ newsletter_subscription_email: subscriber.email, channel: 'email', status: 'queued', attempt_count: 0, email_category_key: existing.data.category_key, email_template_id: existing.data.template_id, email_campaign_id: campaignId }); } }
-      const newsletterRows = rows.filter((row) => row.newsletter_subscription_email);
-      const accountRows = rows.filter((row) => row.recipient_id);
-      if (newsletterRows.length) { const inserted = await service().from('notification_deliveries').upsert(newsletterRows, { onConflict: 'email_campaign_id,newsletter_subscription_email', ignoreDuplicates: true }); if (inserted.error) throw inserted.error; }
-      if (accountRows.length) { const inserted = await service().from('notification_deliveries').upsert(accountRows, { onConflict: 'email_campaign_id,recipient_id', ignoreDuplicates: true }); if (inserted.error) throw inserted.error; }
-      const statuses = rows.length ? 'sending' : 'completed'; const updated = await service().from('email_campaigns').update({ status: statuses, launched_by: actor!.id, launched_at: new Date().toISOString(), ...(rows.length ? {} : { completed_at: new Date().toISOString() }) }).eq('id', campaignId).in('status', ['approved', 'scheduled']).select('id,status').maybeSingle(); if (updated.error) throw updated.error; if (!updated.data) fail(409, 'INVALID_STATE', 'Campaign was already launched.');
-      await audit(ctx, 'email_campaign_launched', 'email_campaign', campaignId, { status: existing.data.status }, { status: statuses, recipientCount: rows.length }); return { campaign: camel(updated.data), recipientCount: rows.length, idempotent: false };
+      const expectedRecipientCount = integer(payload.expectedRecipientCount, 'Expected recipient count', 0, 5000);
+      const rows = await emailCampaignAudienceRows(service(), existing.data, campaignId);
+      if (rows.length !== expectedRecipientCount) fail(409, 'AUDIENCE_CHANGED', 'The eligible audience changed since preview. Review the updated recipient count and confirm again.');
+      const launched = await service().rpc('launch_email_campaign_with_deliveries', { p_campaign_id: campaignId, p_actor_id: actor!.id, p_deliveries: rows });
+      if (launched.error) throw launched.error;
+      const launchedCampaign = asDict(launched.data);
+      const status = String(launchedCampaign.status ?? 'sending');
+      const recipientCount = Number(launchedCampaign.recipient_count ?? rows.length);
+      await audit(ctx, 'email_campaign_launched', 'email_campaign', campaignId, { status: existing.data.status }, { status, recipientCount });
+      return { campaign: { id: campaignId, status }, recipientCount, idempotent: false };
     }
     case 'getEmailCampaignAnalytics': {
       mustAdmin(); const campaignId = uuid(payload.id, 'Campaign ID'); const result = await service().from('notification_deliveries').select('status', { count: 'exact' }).eq('email_campaign_id', campaignId).limit(5000); if (result.error) throw result.error; const counts: Record<string, number> = {}; for (const row of result.data ?? []) counts[String(row.status)] = (counts[String(row.status)] ?? 0) + 1; return { campaignId, counts, total: result.count ?? 0 };
@@ -3074,16 +3410,25 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
         if (existing.error) throw existing.error;
         if (existing.data?.processed_at) return { accepted: true, duplicate: true };
       }
-      if (messageId) {
-        const deliveryUpdate = await service().from('notification_deliveries').update({ status: event === 'delivered' ? 'delivered' : 'failed', delivered_at: event === 'delivered' ? new Date().toISOString() : null, failure_code: event === 'delivered' ? null : `provider_${event}`, last_error: event === 'delivered' ? null : `Provider event: ${event}`, processing_started_at: null }).eq('provider_message_id', messageId).eq('channel', 'email').in('status', ['processing', 'sent']).select('id');
-        if (deliveryUpdate.error) throw deliveryUpdate.error;
-      }
       if (address && ['hard_bounce', 'spam', 'blocked', 'invalid'].includes(event)) {
-        const suppression = await service().from('email_suppressions').upsert({ email: address, reason: event === 'spam' ? 'spam_complaint' : 'hard_bounce', source: 'provider' }, { onConflict: 'email' });
-        if (suppression.error) throw suppression.error;
+        const current = await service().from('email_suppressions').select('id').eq('email', address).eq('active', true).limit(1).maybeSingle();
+        if (current.error) throw current.error;
+        if (!current.data) {
+          const suppression = await service().from('email_suppressions').insert({ email: address, reason: event === 'spam' ? 'spam_complaint' : 'hard_bounce', source: 'provider' }).select('id').maybeSingle();
+          if (suppression.error && suppression.error.code !== '23505') throw suppression.error;
+          if (suppression.error?.code === '23505') {
+            const raced = await service().from('email_suppressions').select('id').eq('email', address).eq('active', true).limit(1).maybeSingle();
+            if (raced.error || !raced.data) throw raced.error ?? new Error('Provider suppression could not be recorded.');
+          }
+        }
       }
-      const processed = await service().from('email_provider_events').update({ processed_at: new Date().toISOString() }).eq('provider', 'brevo').eq('provider_event_id', eventId).is('processed_at', null);
-      if (processed.error) throw processed.error;
+      if (messageId) {
+        const reconciled = await reconcilePendingBrevoEventsForMessage(service(), messageId);
+        if (!reconciled) return { accepted: true, duplicate: false, pendingReconciliation: true };
+      } else {
+        const processed = await service().from('email_provider_events').update({ processed_at: new Date().toISOString() }).eq('provider', 'brevo').eq('provider_event_id', eventId).is('processed_at', null);
+        if (processed.error) throw processed.error;
+      }
       return { accepted: true, duplicate: false };
     }
     case 'getEmailSystemConfiguration': {
@@ -3129,8 +3474,9 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const category = await service().from('email_categories').select('category_type').eq('category_key', categoryKey).maybeSingle();
       if (category.error) throw category.error;
       if (!category.data) fail(404, 'NOT_FOUND', 'Email category not found.');
-      const existing = await service().from('email_templates').select('created_by').eq('template_key', templateKey).eq('version', version).maybeSingle();
+      const existing = await service().from('email_templates').select('id').eq('template_key', templateKey).eq('version', version).maybeSingle();
       if (existing.error) throw existing.error;
+      if (existing.data) fail(409, 'TEMPLATE_VERSION_IMMUTABLE', 'This template version already exists. Create a new version to change content; use the status controls to activate or archive it.');
       const providerKey = text(payload.providerKey ?? '', 'Provider key', 40, false).toLowerCase() || null;
       if (providerKey && !/^[a-z][a-z0-9_.-]{1,39}$/.test(providerKey)) fail(400, 'INVALID_INPUT', 'Provider key is invalid.');
       const providerTemplateId = text(payload.providerTemplateId ?? '', 'Provider template ID', 160, false) || null;
@@ -3141,7 +3487,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
         display_name: text(payload.displayName, 'Template name', 160),
         subject: text(payload.subject, 'Email subject', 180), provider_key: providerKey,
         provider_template_id: providerTemplateId, status, metadata: emailMetadata(payload.metadata, 'Template metadata'),
-        created_by: existing.data?.created_by ?? actor!.id,
+        created_by: actor!.id,
       }, { onConflict: 'template_key,version' }).select('id,template_key,version,category_key,locale,display_name,subject,provider_key,provider_template_id,status,metadata,created_by,created_at,updated_at').single();
       if (saved.error) throw saved.error;
       await audit(ctx, 'email_template_metadata_updated', 'email_template', String((saved.data as Dict).id), null, { template_key: templateKey, version, category_key: categoryKey });
@@ -3177,6 +3523,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       if (targetRoles.some((role) => !eligibleRoles.includes(role))) fail(400, 'INVALID_INPUT', 'Campaign target roles must be eligible for the selected email category.');
       const includeNewsletterSubscribers = payload.includeNewsletterSubscribers ?? false;
       if (typeof includeNewsletterSubscribers !== 'boolean') fail(400, 'INVALID_INPUT', 'includeNewsletterSubscribers must be boolean.');
+      if (includeNewsletterSubscribers && categoryKey !== 'weekly_placement_updates') fail(400, 'INVALID_INPUT', 'Confirmed weekly newsletter consent may only be used for weekly placement updates.');
       if (targetRoles.length === 0 && !includeNewsletterSubscribers) fail(400, 'INVALID_INPUT', 'Campaign metadata must identify at least one eligible audience.');
       const status = enumValue(payload.status ?? 'draft', 'Campaign status', ['draft', 'scheduled', 'cancelled']);
       let scheduledAt: string | null = null;

@@ -28,6 +28,7 @@ const READ_ACTIONS = new Set([
   'getMyPlacementChangeRequests', 'getMyAssessments', 'getMySupervisionWorkspace', 'getInstitutionConfiguration',
   'getInstitutionAnalytics', 'getInstitutionGovernance', 'dashboard', 'getAdminOperationalHealth', 'getAdminSitePages', 'getAdminWebsiteImageSlots', 'adminQueryRecords',
   'adminOperationalQuery', 'adminAuditQuery', 'getEmailAdminDashboard', 'listEmailAdminRecords', 'getEmailSystemConfiguration', 'listEmailActivity', 'getEmailProviderStatus', 'listAutomatedEmailTemplates',
+  'getEmailAutomationHealth', 'validateEmailAutomationSetup', 'previewEmailTemplate', 'previewEmailCampaign',
   'listMediaAssets', 'listIncompleteMediaUploads', 'listOrphanedMediaObjects', 'getMediaAssetDownload',
 ]);
 const PUBLIC_CACHE_ACTIONS = new Set([
