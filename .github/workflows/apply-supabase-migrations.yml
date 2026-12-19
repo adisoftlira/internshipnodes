@@ -113,6 +113,7 @@ jobs:
           test -f supabase/migrations/20261218240000_campaign_delivery_upsert_conflicts.sql
           test -f supabase/migrations/20261218250000_cv_evidence_attachments.sql
           test -f supabase/migrations/20261218260000_email_campaign_state_consistency.sql
+          test -f supabase/migrations/20261219090000_email_one_off_messages.sql
           test -f supabase/migrations/20261219093000_profile_editable_fields.sql
           test -f supabase/migrations/20261219093500_profile_edit_concurrency_and_picture_atomicity.sql
 
@@ -161,6 +162,7 @@ jobs:
           cp supabase/migrations/20261218240000_campaign_delivery_upsert_conflicts.sql /tmp/release-migrations/
           cp supabase/migrations/20261218250000_cv_evidence_attachments.sql /tmp/release-migrations/
           cp supabase/migrations/20261218260000_email_campaign_state_consistency.sql /tmp/release-migrations/
+          cp supabase/migrations/20261219090000_email_one_off_messages.sql /tmp/release-migrations/
           cp supabase/migrations/20261219093000_profile_editable_fields.sql /tmp/release-migrations/
           cp supabase/migrations/20261219093500_profile_edit_concurrency_and_picture_atomicity.sql /tmp/release-migrations/
 

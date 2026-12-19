@@ -30,6 +30,7 @@
     "test:phase4": "node --test tests/phase4-production-readiness.test.mjs",
     "test:email-foundation": "node --test tests/email-system-foundation.test.mjs",
     "test:email-admin": "node --test tests/email-admin-management.test.mjs",
+    "test:email-one-off": "node --test tests/email-one-off-admin.test.mjs",
     "test:phase6-email-events": "node --test tests/phase6-event-triggered-emails.test.mjs",
     "test:email-preferences": "node --test tests/email-preferences.test.mjs",
     "test:cv-builder": "node --test tests/cv-builder.test.mjs tests/cv-quality.test.mjs",
@@ -37,7 +38,7 @@
     "test:phase7-newsletter": "node --test tests/phase7-newsletter-campaigns.test.mjs",
     "test:phase8-email": "node --test tests/phase8-email-production-readiness.test.mjs",
     "test:backup-workflow": "python3 tests/test_supabase_target_validation.py && node --test tests/backup-workflow.test.mjs",
-    "test:all": "pnpm typecheck && pnpm build && pnpm lint && pnpm test:database-schema && pnpm test:cv-builder && pnpm test:profile-editing && pnpm test:email-foundation && pnpm test:email-admin && pnpm test:brevo && pnpm test:email-preferences && pnpm test:phase6-email-events && pnpm test:phase7-newsletter && pnpm test:phase8-email && pnpm test:phase1-admin-integrity && pnpm test:admin-approvals && pnpm test:phase1-db-media-security && pnpm test:sec001-organization-update && pnpm test:sec003-student-directory && pnpm test:phase2-1-oversight && pnpm test:phase2-supervision && pnpm test:phase2-admin-operations && pnpm test:skills-workflow && pnpm test:phase3-institution && pnpm test:phase3-admin-bulk && pnpm test:phase3-health && pnpm test:media && pnpm test:phase4 && pnpm test:backup-workflow && pnpm test:api-efficiency && pnpm test:security-bundle",
+    "test:all": "pnpm typecheck && pnpm build && pnpm lint && pnpm test:database-schema && pnpm test:cv-builder && pnpm test:profile-editing && pnpm test:email-foundation && pnpm test:email-admin && pnpm test:email-one-off && pnpm test:brevo && pnpm test:email-preferences && pnpm test:phase6-email-events && pnpm test:phase7-newsletter && pnpm test:phase8-email && pnpm test:phase1-admin-integrity && pnpm test:admin-approvals && pnpm test:phase1-db-media-security && pnpm test:sec001-organization-update && pnpm test:sec003-student-directory && pnpm test:phase2-1-oversight && pnpm test:phase2-supervision && pnpm test:phase2-admin-operations && pnpm test:skills-workflow && pnpm test:phase3-institution && pnpm test:phase3-admin-bulk && pnpm test:phase3-health && pnpm test:media && pnpm test:phase4 && pnpm test:backup-workflow && pnpm test:api-efficiency && pnpm test:security-bundle",
     "test:brevo": "node --test tests/brevo-email-delivery.test.mjs"
   },
   "dependencies": {

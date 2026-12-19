@@ -126,6 +126,22 @@ const email = (value: unknown, name = 'Email'): string => {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(result)) fail(400, 'INVALID_INPUT', `${name} is invalid.`);
   return result;
 };
+function maskEmailAddress(address: string): string {
+  const [local, domain] = address.split('@');
+  if (!local || !domain) return '***';
+  const visible = local.length <= 2 ? local.slice(0, 1) : local.slice(0, 2);
+  return `${visible}${'*'.repeat(Math.max(1, Math.min(8, local.length - visible.length)))}@${domain}`;
+}
+function oneOffIdempotencyKey(value: unknown): string {
+  const key = text(value, 'Idempotency key', 160);
+  if (!/^[A-Za-z0-9._:-]{8,160}$/.test(key)) fail(400, 'INVALID_INPUT', 'Idempotency key is invalid.');
+  return key;
+}
+function oneOffMessage(value: unknown): string {
+  const result = text(value, 'Message', 100000);
+  if ([...result].some((character) => character.charCodeAt(0) < 32 && !['\n', '\r', '\t'].includes(character))) fail(400, 'INVALID_INPUT', 'Message contains unsupported control characters.');
+  return result;
+}
 function emailRoleList(value: unknown, name: string, allowEmpty = true): string[] {
   if (value === undefined && allowEmpty) return [];
   if (!Array.isArray(value) || value.length > ACCOUNT_ROLES.size || (!allowEmpty && value.length === 0)) fail(400, 'INVALID_INPUT', `${name} must be a list of supported account roles.`);
@@ -2796,6 +2812,80 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
     }
     case 'getInstitutionGovernance': {
       mustInstitutionManager(); const institutionId = institutionScope(); const limit = Math.min(integer(payload.limit ?? 100, 'Audit limit', 1, 200), 200); let query = service().from('audit_logs').select('*').order('created_at', { ascending: false }).limit(limit); query = query.eq('institution_id', institutionId); const { data, error } = await query; if (error) throw error; return { entries: (data ?? []).map(camel), scope: institutionId, generatedAt: new Date().toISOString() };
+    }
+    case 'sendOneOffEmail': {
+      mustAdmin();
+      const recipientEmail = email(payload.recipientEmail, 'Recipient email');
+      if (Array.isArray(payload.recipients) || payload.cc !== undefined || payload.bcc !== undefined) fail(400, 'INVALID_INPUT', 'One-off email accepts exactly one recipient and does not support CC or BCC.');
+      const subject = text(payload.subject, 'Subject', 180);
+      if (/[\r\n]/.test(subject)) fail(400, 'INVALID_INPUT', 'Subject must be a single line.');
+      const message = oneOffMessage(payload.message);
+      const idempotencyKey = oneOffIdempotencyKey(payload.idempotencyKey);
+      const db = service();
+      const existing = await db.from('email_one_off_messages').select('id,status,recipient_mask,requested_at,provider_message_id,safe_failure_message').eq('idempotency_key', idempotencyKey).maybeSingle();
+      if (existing.error) throw existing.error;
+      if (existing.data) return { idempotent: true, activity: camel(existing.data) };
+      const recent = await db.from('email_one_off_messages').select('id', { count: 'exact', head: true }).eq('requested_by', actor!.id).gte('requested_at', new Date(Date.now() - 60_000).toISOString());
+      if (recent.error) throw recent.error;
+      if ((recent.count ?? 0) >= 5) fail(429, 'RATE_LIMITED', 'You have reached the one-off email limit. Please wait a minute and try again.');
+      let finalSubject = subject;
+      let finalMessage = message;
+      let templateId: string | null = null;
+      if (payload.templateId) {
+        templateId = uuid(payload.templateId, 'Template ID');
+        const template = await db.from('email_templates').select('id,subject,metadata,status').eq('id', templateId).maybeSingle();
+        if (template.error) throw template.error;
+        if (!template.data || template.data.status !== 'active') fail(409, 'INVALID_STATE', 'The selected template is not active.');
+        const metadata = asDict(template.data.metadata);
+        finalSubject = String(template.data.subject).replaceAll('{{message}}', message).replaceAll('{{title}}', subject).trim();
+        finalMessage = String(metadata.textBody ?? message).replaceAll('{{message}}', message).replaceAll('{{title}}', subject);
+      }
+      const inserted = await db.from('email_one_off_messages').insert({ idempotency_key: idempotencyKey, recipient_email: recipientEmail, recipient_mask: maskEmailAddress(recipientEmail), subject: finalSubject, message_body: finalMessage, template_id: templateId, status: 'sending', requested_by: actor!.id }).select('id,status,recipient_mask,requested_at').single();
+      if (inserted.error) { if (inserted.error.code === '23505') return { idempotent: true, activity: { idempotencyKey, status: 'sending' } }; throw inserted.error; }
+      const activityId = String((inserted.data as Dict).id);
+      try {
+        const rendered = renderNotificationEmail({ id: activityId, template_key: 'one_off', subject: finalSubject }, { title: finalSubject, message: finalMessage });
+        const result = await sendBrevoEmail({ to: [{ email: recipientEmail }], subject: rendered.subject, htmlContent: rendered.htmlContent, textContent: rendered.textContent, tags: ['internshipnodes', 'one-off'] });
+        if (result.accepted) {
+          const saved = await db.from('email_one_off_messages').update({ status: 'sent', sent_at: new Date().toISOString(), provider_message_id: result.providerMessageId }).eq('id', activityId).select('id,status,recipient_mask,requested_at,sent_at,provider_message_id').single();
+          if (saved.error) throw saved.error;
+          await audit(ctx, 'email_one_off_sent', 'email_one_off_message', activityId, null, { status: 'sent', recipient: maskEmailAddress(recipientEmail), provider_message_id: result.providerMessageId });
+          return { idempotent: false, accepted: true, activity: camel(saved.data) };
+        }
+        const failure = { status: 'failed', failure_code: result.code, safe_failure_message: result.transient ? 'The provider is temporarily unavailable. Retry from Email activity.' : 'The provider rejected this message. Review the recipient and content, then try again.' };
+        const saved = await db.from('email_one_off_messages').update(failure).eq('id', activityId).select('id,status,recipient_mask,requested_at,failure_code,safe_failure_message').single();
+        if (saved.error) throw saved.error;
+        await audit(ctx, 'email_one_off_failed', 'email_one_off_message', activityId, null, { status: 'failed', failure_code: result.code, recipient: maskEmailAddress(recipientEmail) });
+        return { idempotent: false, accepted: false, activity: camel(saved.data) };
+      } catch (cause) {
+        await db.from('email_one_off_messages').update({ status: 'failed', failure_code: 'application_error', safe_failure_message: 'The message could not be sent. No provider response or message content is exposed.' }).eq('id', activityId);
+        if (cause instanceof ApiError) throw cause;
+        return { idempotent: false, accepted: false, activity: { id: activityId, status: 'failed', recipientMask: maskEmailAddress(recipientEmail), safeFailureMessage: 'The message could not be sent. No provider response or message content is exposed.' } };
+      }
+    }
+    case 'listEmailActivity': {
+      mustAdmin();
+      const page = integer(payload.page ?? 1, 'Page', 1, 100000);
+      const pageSize = Math.min(integer(payload.pageSize ?? 25, 'Page size', 1, 50), 50);
+      const from = (page - 1) * pageSize;
+      const allowed = ['', 'sending', 'sent', 'delivered', 'failed', 'suppressed'];
+      const status = payload.status ? enumValue(payload.status, 'Status filter', allowed.slice(1)) : '';
+      let query = service().from('email_one_off_messages').select('id,recipient_mask,subject,status,failure_code,safe_failure_message,requested_at,sent_at,delivered_at', { count: 'exact' }).order('requested_at', { ascending: false }).range(from, from + pageSize - 1);
+      if (status) query = query.eq('status', status);
+      const result = await query;
+      if (result.error) throw result.error;
+      return { records: (result.data ?? []).map(camel), total: result.count ?? 0, page, pageSize };
+    }
+    case 'getEmailProviderStatus': {
+      mustAdmin();
+      const provider = await getBrevoDiagnostics();
+      return { status: provider.configured && provider.apiReachability === 'reachable' ? 'connected' : 'needs_attention', senderEmail: provider.senderEmail, lastCheckedAt: new Date().toISOString() };
+    }
+    case 'listAutomatedEmailTemplates': {
+      mustAdmin();
+      const result = await service().from('email_templates').select('id,template_key,version,category_key,locale,display_name,subject,status,updated_at').order('template_key').order('version', { ascending: false }).limit(200);
+      if (result.error) throw result.error;
+      return { templates: (result.data ?? []).map(camel) };
     }
     case 'getEmailAdminDashboard': {
       mustAdmin();
