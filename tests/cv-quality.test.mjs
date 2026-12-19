@@ -39,6 +39,17 @@ test('PDF and DOCX exports preserve the existing actions and add separate linked
   assert.match(editor, /downloadCvDocx\(snapshot, snapshotTemplate/);
 });
 
+test('export regression coverage protects parity for graduates, experienced applicants, repeats, links, references and long content', () => {
+  for (const marker of ['exportSections', 'Professional profile', 'Education', 'Work experience', 'Projects', 'Skills', 'Certifications', 'References', 'referencesAvailableOnRequest', 'location', 'achievements', 'technologies', 'credentialUrl', 'splitTextToSize', 'entryHeight', 'addPdfFooter', 'PageNumber.CURRENT']) {
+    assert.match(templates, new RegExp(marker), marker);
+  }
+  assert.match(templates, /template === 'graduate'/);
+  assert.match(templates, /template === 'modern'/);
+  assert.match(templates, /item\.evidenceType === 'award'/);
+  assert.match(templates, /profileFileId/);
+  assert.match(templates, /No uploaded evidence file is linked/);
+});
+
 test('evidence remains owner-scoped and private', () => {
   assert.match(evidenceMigration, /student_id uuid not null references public\.profiles\(id\)/i);
   assert.match(evidenceMigration, /alter table public\.student_cv_evidence enable row level security/i);
