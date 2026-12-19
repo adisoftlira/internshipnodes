@@ -75,9 +75,11 @@ test('mandatory delivery and optional subscription boundaries remain enforced se
 });
 
 test('campaign administration, public newsletter flows, and webhook controls remain integrated', () => {
-  assert.match(adminPage, /reviewEmailCampaign/);
-  assert.match(adminPage, /launchEmailCampaign/);
-  assert.match(adminPage, /getEmailCampaignAnalytics/);
+  assert.doesNotMatch(adminPage, /reviewEmailCampaign|launchEmailCampaign|getEmailCampaignAnalytics/);
+  assert.match(adminPage, /Advanced operations/);
+  assert.match(api, /reviewEmailCampaign/);
+  assert.match(api, /launchEmailCampaign/);
+  assert.match(api, /getEmailCampaignAnalytics/);
   assert.match(newsletterPage, /confirmWeeklyPlacementEmail/);
   assert.match(newsletterPage, /unsubscribeWeeklyPlacementEmail/);
   assert.match(api, /BREVO_WEBHOOK_SECRET/);

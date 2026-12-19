@@ -37,6 +37,7 @@ insert into expected_migrations(version) values
   ('20261218240000'),
   ('20261218250000'),
   ('20261218260000'),
+  ('20261219090000'),
   ('20261219093000');
 
 do $$
@@ -64,7 +65,7 @@ insert into expected_tables(name) values
   ('student_skills'), ('skill_endorsements'), ('media_collections'),
   ('media_collection_assets'), ('website_image_collection_mappings'),
   ('student_cv_documents'), ('student_cv_evidence'), ('email_categories'), ('email_preferences'), ('email_preference_events'),
-  ('email_suppressions'), ('newsletter_subscription_events'), ('email_templates'), ('email_campaigns'), ('email_provider_events');
+  ('email_suppressions'), ('newsletter_subscription_events'), ('email_templates'), ('email_campaigns'), ('email_provider_events'), ('email_one_off_messages');
 
 do $$
 declare missing text;
