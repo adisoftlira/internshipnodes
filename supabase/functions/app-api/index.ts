@@ -4,6 +4,7 @@ import { configuredMediaMaxBytes, configuredMediaVideoMaxBytes, inspectMedia, in
 import { classifyMediaObject, cleanupUploadIntent, deleteMediaAssetLifecycle, isManagedMediaObjectKey, MEDIA_ORPHAN_GRACE_MS, MediaLifecycleStepError } from './media-lifecycle.ts';
 import { sendBrevoEmail } from './brevo.ts';
 import { renderNotificationEmail } from './email-renderer.ts';
+import { normalizeProfileEditRequest, PROFILE_EDIT_FIELDS_BY_ROLE, PROFILE_FIELD_COLUMNS, PROFILE_FIELD_MAX_LENGTHS, PROFILE_PICTURE_ROLES, ProfileEditContractError, profileEditableFieldsForRole, profilePatchForRole } from '../_shared/profile-edit-contract.ts';
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Dict = Record<string, unknown>;
@@ -23,16 +24,6 @@ const DEFAULT_ORIGINS = new Set([
 ]);
 const REGIONS = new Set(['Central', 'Eastern', 'Northern', 'Western']);
 const ACCOUNT_ROLES = new Set(['student', 'hostSupervisor', 'universityCoordinator', 'institutionAdmin', 'platformAdmin']);
-const PROFILE_FIELDS: Record<string, string> = {
-  displayName: 'display_name', phone: 'phone', town: 'town', region: 'region', position: 'position', contactEmail: 'contact_email',
-  course: 'course', studyYear: 'study_year', graduationYear: 'graduation_year', skillsAndInterests: 'skills_and_interests',
-  preferredInternshipField: 'preferred_internship_field', preferredInternshipLocation: 'preferred_internship_location', directoryVisible: 'directory_visible',
-  biography: 'biography', education: 'education', experience: 'experience', linkedinUrl: 'linkedin_url', portfolioUrl: 'portfolio_url', githubUrl: 'github_url', directoryVisibility: 'directory_visibility',
-  organizationType: 'organization_type', organizationAddress: 'organization_address', organizationDescription: 'organization_description',
-  organizationWebsite: 'organization_website', organizationOfficialPhone: 'organization_official_phone', organizationRegistrationNumber: 'organization_registration_number',
-  institutionType: 'institution_type', institutionAddress: 'institution_address', department: 'department', institutionWebsite: 'institution_website',
-  officialInstitutionalEmail: 'official_institutional_email', accreditationDetails: 'accreditation_details',
-};
 const CONTENT_TABLES: Record<string, { table: string; fields: string[] }> = {
   events: { table: 'events', fields: ['id', 'title', 'start_at', 'venue', 'category', 'description', 'status'] },
   resources: { table: 'resources', fields: ['id', 'title', 'body', 'category', 'status'] },
@@ -319,7 +310,7 @@ async function cvEvidenceFileTarget(ctx: Context, uid: string): Promise<Dict> {
 }
 async function profilePictureFileTarget(ctx: Context, uid: string): Promise<Dict> {
   if (uid !== ctx.actor!.id) { if (ctx.actor!.profile.role !== 'platformAdmin') fail(403, 'FORBIDDEN', 'This profile picture is not available to your account.'); admin(ctx.actor!); }
-  activeRole(ctx.actor!, 'student', 'hostSupervisor', 'universityCoordinator', 'institutionAdmin');
+  activeRole(ctx.actor!, ...PROFILE_PICTURE_ROLES);
   return getProfile(ctx.service(), uid);
 }
 
@@ -377,7 +368,7 @@ function profileDto(row: Dict): Dict {
     preferredInternshipLocation: p.preferredInternshipLocation, biography: p.biography, education: p.education, experience: p.experience,
     linkedinUrl: p.linkedinUrl, portfolioUrl: p.portfolioUrl, githubUrl: p.githubUrl, directoryVisible: Boolean(p.directoryVisible),
     directoryVisibility: p.directoryVisibility ?? {}, role: p.role, status: p.status,
-    protectedAdmin: p.protectedAdmin, createdAt: p.createdAt ?? null,
+    protectedAdmin: p.protectedAdmin, createdAt: p.createdAt ?? null, profileRevision: p.profileRevision,
     termsAccepted: Boolean(p.termsAcceptedAt), privacyAccepted: Boolean(p.privacyAcceptedAt),
   };
 }
@@ -847,20 +838,24 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
     }
     case 'updateMyProfile': {
       active();
-      const values = object(payload.values ?? payload.data ?? payload, 'Profile values');
       const role = String(actor!.profile.role);
-      const common = new Set(['displayName', 'phone', 'town', 'region', 'contactEmail']);
-      const studentFields = new Set(['course', 'studyYear', 'graduationYear', 'skillsAndInterests', 'preferredInternshipField', 'preferredInternshipLocation', 'directoryVisible', 'biography', 'education', 'experience', 'linkedinUrl', 'portfolioUrl', 'githubUrl', 'directoryVisibility']);
-      const hostFields = new Set(['position', 'organizationType', 'organizationAddress', 'organizationDescription', 'organizationWebsite', 'organizationOfficialPhone', 'organizationRegistrationNumber']);
-      const coordinatorFields = new Set(['position', 'institutionType', 'institutionAddress', 'department', 'institutionWebsite', 'officialInstitutionalEmail', 'accreditationDetails']);
-      const allowed = role === 'student' ? new Set([...common, ...studentFields]) : role === 'hostSupervisor' ? new Set([...common, ...hostFields]) : role === 'universityCoordinator' ? new Set([...common, ...coordinatorFields]) : common;
-      const patch: Dict = {};
-      for (const [key, value] of Object.entries(values)) {
-        if (!allowed.has(key)) fail(400, 'INVALID_INPUT', `Profile field ${key} is not editable for this account.`);
-        const column = PROFILE_FIELDS[key]; if (column) patch[column] = value;
+      let request: ReturnType<typeof normalizeProfileEditRequest>;
+      let patch: Dict;
+      try {
+        request = normalizeProfileEditRequest(payload);
+        patch = profilePatchForRole(role, request.values);
+      } catch (cause) {
+        if (cause instanceof ProfileEditContractError) fail(400, 'INVALID_INPUT', cause.message);
+        throw cause;
       }
-      const lengths: Record<string, number> = { display_name: 120, phone: 40, town: 100, contact_email: 320, course: 180, study_year: 40, graduation_year: 10, skills_and_interests: 2000, preferred_internship_field: 180, preferred_internship_location: 180, biography: 3000, education: 3000, experience: 5000, linkedin_url: 400, portfolio_url: 400, github_url: 400, position: 120, organization_type: 80, organization_address: 300, organization_description: 2000, organization_website: 400, organization_official_phone: 40, organization_registration_number: 120, institution_type: 80, institution_address: 300, department: 180, institution_website: 400, official_institutional_email: 320, accreditation_details: 2000 };
-      for (const [column, max] of Object.entries(lengths)) if (Object.hasOwn(patch, column)) patch[column] = text(patch[column], column.replaceAll('_', ' '), max, column === 'display_name') || null;
+      const expectedRevision = request.expectedRevision === undefined ? undefined : integer(request.expectedRevision, 'Profile revision', 1, Number.MAX_SAFE_INTEGER);
+      for (const [field, max] of Object.entries(PROFILE_FIELD_MAX_LENGTHS)) {
+        const column = PROFILE_FIELD_COLUMNS[field as keyof typeof PROFILE_FIELD_COLUMNS];
+        if (Object.hasOwn(request.values, field)) {
+          const normalized = text(request.values[field], field.replaceAll(/([A-Z])/g, ' $1').toLowerCase(), Number(max), field === 'displayName');
+          patch[column] = field === 'displayName' ? normalized : normalized || null;
+        }
+      }
       if (Object.hasOwn(patch, 'region') && patch.region && !REGIONS.has(String(patch.region))) fail(400, 'INVALID_INPUT', 'Region is invalid.');
       for (const column of ['contact_email', 'official_institutional_email']) if (patch[column]) patch[column] = email(patch[column], column.replaceAll('_', ' '));
       if (Object.hasOwn(patch, 'directory_visibility')) patch.directory_visibility = directoryVisibility(patch.directory_visibility);
@@ -868,8 +863,12 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       for (const column of ['organization_website', 'institution_website']) if (patch[column] && !/^https:\/\//i.test(String(patch[column]))) fail(400, 'INVALID_INPUT', 'Organisation and institution websites must use HTTPS.');
       if (Object.hasOwn(patch, 'directory_visible') && (role !== 'student' || typeof patch.directory_visible !== 'boolean')) fail(400, 'INVALID_INPUT', 'Directory visibility must be a student boolean preference.');
       if (!Object.keys(patch).length) fail(400, 'INVALID_INPUT', 'No editable profile values were provided.');
-      const { data, error } = await db!.from('profiles').update(patch).eq('id', actor!.id).select('*').single();
+      let query = db!.from('profiles').update(patch).eq('id', actor!.id);
+      if (expectedRevision !== undefined) query = query.eq('profile_revision', expectedRevision);
+      const { data, error } = await query.select('*').maybeSingle();
       if (error) throw error;
+      if (!data && expectedRevision !== undefined) fail(409, 'PROFILE_REVISION_CONFLICT', 'This profile changed elsewhere. Your edits were not saved; reload the latest profile before trying again.');
+      if (!data) fail(404, 'NOT_FOUND', 'Your profile is no longer available. Sign in again or contact support.');
       return { profile: profileDto(data as Dict) };
     }
     case 'getPublicInternshipListings': {
@@ -3921,7 +3920,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       active();
       const kind = profileFileKind(payload.kind);
       if (kind === 'cv' || kind === 'cvEvidence') activeRole(actor!, 'student');
-      else if (kind === 'profilePicture') activeRole(actor!, 'student', 'hostSupervisor', 'universityCoordinator', 'institutionAdmin');
+      else if (kind === 'profilePicture') activeRole(actor!, ...PROFILE_PICTURE_ROLES);
       else activeRole(actor!, 'hostSupervisor', 'universityCoordinator');
       const file = fileValidation(kind, payload.fileName, payload.contentType, payload.size);
       const key = objectKey('profiles', actor!.id, crypto.randomUUID(), file.extension);
@@ -3932,7 +3931,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       active();
       const kind = profileFileKind(payload.kind);
       if (kind === 'cv' || kind === 'cvEvidence') activeRole(actor!, 'student');
-      else if (kind === 'profilePicture') activeRole(actor!, 'student', 'hostSupervisor', 'universityCoordinator', 'institutionAdmin');
+      else if (kind === 'profilePicture') activeRole(actor!, ...PROFILE_PICTURE_ROLES);
       else activeRole(actor!, 'hostSupervisor', 'universityCoordinator');
       const file = fileValidation(kind, payload.fileName, payload.contentType, payload.size);
       const key = assertR2Key(payload.path, `profiles/${actor!.id}`, file.extension);
@@ -3940,6 +3939,16 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       await verifyUploadedObject(config, key, file, kind === 'profilePicture');
       const profileId = actor!.id;
       if (kind === 'cvEvidence' && payload.evidenceId) { const evidenceId = uuid(payload.evidenceId, 'Evidence ID'); const owned = await service().from('student_cv_evidence').select('id').eq('id', evidenceId).eq('student_id', actor!.id).maybeSingle(); if (owned.error) throw owned.error; if (!owned.data) fail(403, 'FORBIDDEN', 'This evidence record is not owned by your account.'); }
+      if (kind === 'profilePicture') {
+        const rpc = await service().rpc('replace_profile_picture_metadata', { p_profile_id: profileId, p_object_key: key, p_original_name: file.fileName, p_content_type: file.contentType, p_size_bytes: file.size });
+        if (rpc.error) throw rpc.error;
+        const replacement = (rpc.data as Array<{ file_id: string; replaced_object_keys: string[] }> | null)?.[0];
+        if (!replacement?.file_id) throw new Error('Profile picture metadata was not created.');
+        let cleanupPending = false;
+        for (const oldKey of replacement.replaced_object_keys ?? []) { try { await deleteObject(config, oldKey); } catch (cause) { cleanupPending = true; console.error(JSON.stringify({ event: 'profile_picture_cleanup_failed', profileId, objectKey: oldKey, requestId: ctx.requestId, error: String(cause) })); } }
+        await audit(ctx, 'profile_file_uploaded', 'profile_file', replacement.file_id, null, { kind, size: file.size, cleanupPending });
+        return { id: replacement.file_id, kind, fileName: file.fileName, cleanupPending };
+      }
       const { error: deactivateError } = await service().from('profile_files').update({ active: false }).eq('profile_id', profileId).eq('kind', kind).eq('active', true);
       if (deactivateError) throw deactivateError;
       const { data, error } = await service().from('profile_files').insert({ profile_id: profileId, kind, object_key: key, original_name: file.fileName, content_type: file.contentType, size_bytes: file.size, active: true }).select('id').single();
@@ -3949,14 +3958,14 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       return { id: data.id, kind, fileName: file.fileName };
     }
     case 'removeProfilePicture': {
-      active('student', 'hostSupervisor', 'universityCoordinator', 'institutionAdmin');
-      const current = await service().from('profile_files').select('id,object_key').eq('profile_id', actor!.id).eq('kind', 'profilePicture').eq('active', true).maybeSingle();
-      if (current.error) throw current.error;
-      if (!current.data) return { removed: false };
-      await service().from('profile_files').update({ active: false }).eq('id', current.data.id);
-      await deleteObject(r2Config(), String(current.data.object_key));
-      await audit(ctx, 'profile_picture_removed', 'profile', actor!.id, null, null);
-      return { removed: true };
+      active(...PROFILE_PICTURE_ROLES);
+      const rpc = await service().rpc('remove_profile_picture_metadata', { p_profile_id: actor!.id });
+      if (rpc.error) throw rpc.error;
+      const objectKeys = (rpc.data as Array<{ object_keys: string[] }> | null)?.[0]?.object_keys ?? [];
+      let cleanupPending = false;
+      for (const oldKey of objectKeys) { try { await deleteObject(r2Config(), oldKey); } catch (cause) { cleanupPending = true; console.error(JSON.stringify({ event: 'profile_picture_cleanup_failed', profileId: actor!.id, objectKey: oldKey, requestId: ctx.requestId, error: String(cause) })); } }
+      await audit(ctx, 'profile_picture_removed', 'profile', actor!.id, null, { cleanupPending });
+      return { removed: objectKeys.length > 0, cleanupPending };
     }
     case 'createProfileDownload': {
       active();

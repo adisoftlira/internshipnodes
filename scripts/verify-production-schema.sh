@@ -161,6 +161,31 @@ begin
   end if;
 end $$;
 
+do $$
+begin
+  if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'profiles' and column_name = 'profile_revision' and data_type = 'bigint') then
+    raise exception 'Profile revision column is missing';
+  end if;
+  if not exists (select 1 from pg_trigger where tgname = 'profiles_profile_revision_before_update' and tgrelid = 'public.profiles'::regclass and not tgisinternal) then
+    raise exception 'Profile revision trigger is missing';
+  end if;
+  if not exists (select 1 from pg_indexes where schemaname = 'public' and indexname = 'profile_files_one_active_picture_per_profile_idx') then
+    raise exception 'Active profile picture uniqueness index is missing';
+  end if;
+  if not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'replace_profile_picture_metadata' and p.prosecdef and pg_get_functiondef(p.oid) ilike '%search_path%') then
+    raise exception 'Atomic profile picture replacement RPC is missing or insecure';
+  end if;
+  if not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'remove_profile_picture_metadata' and p.prosecdef and pg_get_functiondef(p.oid) ilike '%search_path%') then
+    raise exception 'Atomic profile picture removal RPC is missing or insecure';
+  end if;
+  if not has_function_privilege('service_role', 'public.replace_profile_picture_metadata(uuid,text,text,text,bigint)', 'EXECUTE')
+    or not has_function_privilege('service_role', 'public.remove_profile_picture_metadata(uuid)', 'EXECUTE')
+    or has_function_privilege('authenticated', 'public.replace_profile_picture_metadata(uuid,text,text,text,bigint)', 'EXECUTE')
+    or has_function_privilege('authenticated', 'public.remove_profile_picture_metadata(uuid)', 'EXECUTE') then
+    raise exception 'Profile picture RPC privileges are not service-only';
+  end if;
+end $$;
+
 create temporary table expected_skill_columns(column_name text primary key, data_type text not null);
 insert into expected_skill_columns values
   ('category', 'text'), ('description', 'text'), ('evidence_url', 'text'), ('status', 'text'),

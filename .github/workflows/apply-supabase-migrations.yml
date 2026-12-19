@@ -114,6 +114,7 @@ jobs:
           test -f supabase/migrations/20261218250000_cv_evidence_attachments.sql
           test -f supabase/migrations/20261218260000_email_campaign_state_consistency.sql
           test -f supabase/migrations/20261219093000_profile_editable_fields.sql
+          test -f supabase/migrations/20261219093500_profile_edit_concurrency_and_picture_atomicity.sql
 
           # The target already records these three earlier migrations. Keep local
           # placeholders so db push can reconcile history without replaying them.
@@ -161,6 +162,7 @@ jobs:
           cp supabase/migrations/20261218250000_cv_evidence_attachments.sql /tmp/release-migrations/
           cp supabase/migrations/20261218260000_email_campaign_state_consistency.sql /tmp/release-migrations/
           cp supabase/migrations/20261219093000_profile_editable_fields.sql /tmp/release-migrations/
+          cp supabase/migrations/20261219093500_profile_edit_concurrency_and_picture_atomicity.sql /tmp/release-migrations/
 
           mv supabase/migrations /tmp/repository-migrations
           mv /tmp/release-migrations supabase/migrations

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Link, Navigate, useLocation } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 import { Card, PageHeading, Tag } from '../components/ui';
 import { callApi, clearApiCaches } from '../lib/api';
 import { useAuth } from '../lib/AuthContext';
@@ -32,8 +32,7 @@ export function ProfilePage() {
 
   if (loading) return <Card><p className="form-hint">Loading your profile…</p></Card>;
   if (!profile) return <Navigate to="/login?modal=1" replace state={{ backgroundLocation: { ...location, pathname: '/', search: '', hash: '', state: null }, from: `${location.pathname}${location.search}${location.hash}` }} />;
-  if (profile.role === 'platformAdmin') return <Navigate to="/admin" replace />;
-
+  const profileRevision = profile.profileRevision;
   const set = (key: string, value: any) => setValues((current) => ({ ...current, [key]: value }));
   const role = profile.role;
   const completionKeys = profile.role === 'student'
@@ -46,8 +45,8 @@ export function ProfilePage() {
   const completion = completionKeys.filter((key) => values[key]).length;
   const visibility = useMemo(() => ({ displayName: true, profilePicture: true, biography: true, institution: true, course: true, education: false, skillsAndInterests: true, experience: false, interests: false, links: false, location: false, ...(values.directoryVisibility && typeof values.directoryVisibility === 'object' ? values.directoryVisibility : {}) }), [values.directoryVisibility]);
 
-  async function uploadPicture(file: File) { setPictureBusy(true); setError(''); try { const upload = await callApi<{ uploadUrl: string; path: string }>('createProfileUpload', { kind: 'profilePicture', fileName: file.name, contentType: file.type, size: file.size }); await putSignedFile(upload.uploadUrl, file); await callApi('completeProfileUpload', { kind: 'profilePicture', path: upload.path, fileName: file.name, contentType: file.type, size: file.size }); const result = await callApi<{ url: string }>('createProfileDownload', { kind: 'profilePicture' }); setPicture(`${result.url}&refresh=${Date.now()}`); setPictureFile(null); setMessage('Profile picture updated.'); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Profile picture could not be uploaded.'); } finally { setPictureBusy(false); } }
-  async function removePicture() { setPictureBusy(true); setError(''); try { await callApi('removeProfilePicture'); setPicture(null); await refreshProfile(); setMessage('Profile picture removed.'); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Profile picture could not be removed.'); } finally { setPictureBusy(false); } }
+  async function uploadPicture(file: File) { setPictureBusy(true); setError(''); try { const upload = await callApi<{ uploadUrl: string; path: string }>('createProfileUpload', { kind: 'profilePicture', fileName: file.name, contentType: file.type, size: file.size }); await putSignedFile(upload.uploadUrl, file); await callApi('completeProfileUpload', { kind: 'profilePicture', path: upload.path, fileName: file.name, contentType: file.type, size: file.size }); const result = await callApi<{ url: string }>('createProfileDownload', { kind: 'profilePicture' }); setPicture(`${result.url}&refresh=${Date.now()}`); setPictureFile(null); clearApiCaches(); await refreshProfile(); setMessage('Profile picture updated.'); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Profile picture could not be uploaded.'); } finally { setPictureBusy(false); } }
+  async function removePicture() { setPictureBusy(true); setError(''); try { await callApi('removeProfilePicture'); setPicture(null); clearApiCaches(); await refreshProfile(); setMessage('Profile picture removed.'); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Profile picture could not be removed.'); } finally { setPictureBusy(false); } }
 
   async function submit(event: FormEvent) {
     event.preventDefault(); setSaving(true); setMessage(''); setError('');
@@ -59,7 +58,7 @@ export function ProfilePage() {
           : role === 'universityCoordinator'
             ? ['displayName', 'phone', 'town', 'region', 'contactEmail', 'position', 'institutionType', 'institutionAddress', 'department', 'institutionWebsite', 'officialInstitutionalEmail', 'accreditationDetails']
             : ['displayName', 'phone', 'town', 'region', 'contactEmail'];
-      await callApi('updateMyProfile', Object.fromEntries(fields.map((field) => [field, values[field] ?? ''])));
+      await callApi('updateMyProfile', { values: Object.fromEntries(fields.map((field) => [field, values[field] ?? ''])), expectedRevision: profileRevision });
       if (pictureFile) await uploadPicture(pictureFile);
       if (document) {
         const kind = role === 'student' ? 'cv' : 'verificationDocument';
@@ -70,7 +69,7 @@ export function ProfilePage() {
       }
       clearApiCaches(); await refreshProfile(); setMessage('Your profile has been saved.');
     }
-    catch (cause) { setError(cause instanceof Error ? cause.message : 'Profile could not be saved.'); }
+    catch (cause) { setError(cause && typeof cause === 'object' && 'status' in cause && Number(cause.status) === 409 ? 'This profile changed in another session. Your unsaved edits are still here; reload the latest profile before trying again.' : cause instanceof Error ? cause.message : 'Profile could not be saved.'); }
     finally { setSaving(false); }
   }
 
@@ -79,7 +78,7 @@ export function ProfilePage() {
     <Card className="stack">
       {message && <p className="form-success" role="status">{message}</p>}{error && <p className="form-alert" role="alert">{error}</p>}
       <form className="stack" onSubmit={submit}>
-        {role === 'institutionAdmin' && <p className="form-hint">Edit your personal contact details here. Shared institution identity and accreditation are managed in the <Link to="/institution-admin">institution configuration workspace</Link>.</p>}
+        {(role === 'institutionAdmin' || role === 'platformAdmin') && <p className="form-hint">Edit your personal contact details here. Shared institution, organisation, and protected administrator settings are managed in separate workspaces.</p>}
         <div className="form-row"><label>Full name<input required value={values.displayName || ''} onChange={(e) => set('displayName', e.target.value)} /></label><label>Phone number<input required type="tel" value={values.phone || ''} onChange={(e) => set('phone', e.target.value)} /></label></div>
         <div className="form-row"><label>Town or city<input required value={values.town || ''} onChange={(e) => set('town', e.target.value)} /></label><label>Uganda region<select required value={values.region || ''} onChange={(e) => set('region', e.target.value)}><option value="">Choose region</option>{regions.map((item) => <option key={item}>{item}</option>)}</select></label></div>
         <label>Contact email <span className="muted">(optional · separate from your sign-in email)</span><input type="email" value={values.contactEmail || ''} onChange={(e) => set('contactEmail', e.target.value)} placeholder="name@example.com" /></label>

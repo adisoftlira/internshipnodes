@@ -57,6 +57,7 @@ export type UserProfile = {
   protectedAdmin?: boolean;
   role: AccountRole;
   status: AccountStatus;
+  profileRevision?: number;
   createdAt?: string | null;
 };
 
