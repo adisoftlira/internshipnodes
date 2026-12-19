@@ -2,7 +2,7 @@ import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { deleteObject, headObject, isMissingR2ObjectError, listMediaR2Objects, objectKey, readObjectBytes, signedDownloadUrl, signedUploadUrl, validateFileMetadata, type FileKind, type R2Config } from './r2.ts';
 import { configuredMediaMaxBytes, configuredMediaVideoMaxBytes, inspectMedia, inspectMediaImage, MediaValidationError, validateMediaMetadata } from './media-validation.ts';
 import { classifyMediaObject, cleanupUploadIntent, deleteMediaAssetLifecycle, isManagedMediaObjectKey, MEDIA_ORPHAN_GRACE_MS, MediaLifecycleStepError } from './media-lifecycle.ts';
-import { sendBrevoEmail } from './brevo.ts';
+import { getBrevoDiagnostics, sendBrevoEmail } from './brevo.ts';
 import { renderNotificationEmail } from './email-renderer.ts';
 import { normalizeProfileEditRequest, PROFILE_EDIT_FIELDS_BY_ROLE, PROFILE_FIELD_COLUMNS, PROFILE_FIELD_MAX_LENGTHS, PROFILE_PICTURE_ROLES, ProfileEditContractError, profileEditableFieldsForRole, profilePatchForRole } from '../_shared/profile-edit-contract.ts';
 
@@ -410,6 +410,17 @@ async function notify(ctx: Context, recipientId: string, type: string, title: st
   // only controls the in-app row and must never suppress account email.
   const emailDelivery = await db.from('notification_deliveries').upsert({ notification_id: notification.id, recipient_id: recipientId, channel: 'email', status: 'queued', attempt_count: 0, email_category_key: 'account_transactional' }, { onConflict: 'notification_id,channel', ignoreDuplicates: true });
   if (emailDelivery.error) throw emailDelivery.error;
+  // The ledger remains the durable source of truth and the existing worker still
+  // performs all claiming, suppression, retry, and provider-state transitions.
+  // Kick one bounded batch here so ordinary event notifications do not remain
+  // queued indefinitely when no external scheduler is configured. Provider or
+  // configuration failures are recorded by the worker and do not roll back the
+  // originating business action.
+  try {
+    await processEmailDeliveryBatch(ctx, 1);
+  } catch (error) {
+    console.error(JSON.stringify({ event: 'email_delivery_worker_error', requestId: ctx.requestId, code: error instanceof Error ? error.name : 'UNKNOWN' }));
+  }
   if (preference?.in_app_enabled === false || eventPreferences[type] === false) return;
   const delivery = await db.from('notification_deliveries').upsert({ notification_id: notification.id, recipient_id: recipientId, channel: 'in_app', status: 'delivered', attempt_count: 1, delivered_at: new Date().toISOString() }, { onConflict: 'notification_id,channel' });
   if (delivery.error) throw delivery.error;
@@ -2797,6 +2808,16 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
         count('queued'), count('processing'), count('sent'), count('delivered'), count('failed'), count('suppressed'),
       ]);
       return { generatedAt: new Date().toISOString(), totalSent: sent + delivered, delivered, failed, pending: queued + processing, suppressed };
+    }
+    case 'getEmailDeliveryDiagnostics': {
+      mustAdmin();
+      const statuses = ['queued', 'processing', 'sent', 'delivered', 'failed', 'suppressed'];
+      const counts = await Promise.all(statuses.map(async (status) => {
+        const { count, error } = await service().from('notification_deliveries').select('id', { count: 'exact', head: true }).eq('channel', 'email').eq('status', status);
+        if (error) throw error;
+        return [status, count ?? 0] as const;
+      }));
+      return { generatedAt: new Date().toISOString(), provider: await getBrevoDiagnostics(), deliveryCounts: Object.fromEntries(counts) };
     }
     case 'listEmailAdminRecords': {
       mustAdmin();

@@ -13,6 +13,12 @@ export type BrevoFailure = {
   code: string;
   retryAfterSeconds: number | null;
 };
+export type BrevoDiagnostics = {
+  configured: boolean;
+  senderEmail: string | null;
+  senderDomain: string | null;
+  apiReachability: 'not_checked' | 'reachable' | 'unauthorized' | 'forbidden' | 'rate_limited' | 'provider_error' | 'network_error';
+};
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_SUBJECT_LENGTH = 180;
@@ -37,6 +43,27 @@ function providerFailure(status: number, retryAfter: string | null): BrevoFailur
     ? Math.min(Number(retryAfter), 3600)
     : retryAfter ? Math.max(0, Math.min(3600, Math.ceil((Date.parse(retryAfter) - Date.now()) / 1000))) : null;
   return { accepted: false, transient, code: `provider_http_${status}`, retryAfterSeconds };
+}
+
+export async function getBrevoDiagnostics(fetcher: typeof fetch = fetch): Promise<BrevoDiagnostics> {
+  const apiKey = Deno.env.get('BREVO_API_KEY')?.trim() ?? '';
+  const senderName = Deno.env.get('BREVO_SENDER_NAME')?.trim() ?? '';
+  const senderEmail = Deno.env.get('BREVO_SENDER_EMAIL')?.trim().toLowerCase() ?? '';
+  const configured = Boolean(apiKey && senderName && senderEmail && EMAIL_RE.test(senderEmail) && senderName.length <= 160);
+  const safeSenderEmail = senderEmail && EMAIL_RE.test(senderEmail) ? senderEmail : null;
+  const senderDomain = safeSenderEmail?.split('@')[1] ?? null;
+  if (!configured) return { configured: false, senderEmail: safeSenderEmail, senderDomain, apiReachability: 'not_checked' };
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10_000);
+  try {
+    const response = await fetcher('https://api.brevo.com/v3/account', { headers: { accept: 'application/json', 'api-key': apiKey }, signal: controller.signal });
+    const apiReachability = response.status === 401 ? 'unauthorized' : response.status === 403 ? 'forbidden' : response.status === 429 ? 'rate_limited' : response.ok ? 'reachable' : 'provider_error';
+    return { configured: true, senderEmail: safeSenderEmail, senderDomain, apiReachability };
+  } catch {
+    return { configured: true, senderEmail: safeSenderEmail, senderDomain, apiReachability: 'network_error' };
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 export async function sendBrevoEmail(input: BrevoEmail, fetcher: typeof fetch = fetch): Promise<BrevoSendResult | BrevoFailure> {

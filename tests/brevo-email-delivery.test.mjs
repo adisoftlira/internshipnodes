@@ -46,6 +46,22 @@ test('shared notification helper queues mandatory email before optional in-app s
   assert.match(helper, /notification_id: notification\.id/);
 });
 
+test('transactional notification enqueue kicks the existing leased worker without creating another queue', () => {
+  const helper = api.slice(api.indexOf('async function notify'), api.indexOf('function escapeEmailHtml'));
+  assert.match(helper, /processEmailDeliveryBatch\(ctx, 1\)/);
+  assert.match(helper, /email_delivery_worker_error/);
+  assert.match(helper, /does not roll back|do not roll back/);
+  assert.doesNotMatch(helper, /create table|email_outbox|new queue/i);
+});
+
+test('email diagnostics are admin-only and expose only safe provider and aggregate state', () => {
+  const diagnostics = block('getEmailDeliveryDiagnostics');
+  assert.match(diagnostics, /mustAdmin\(\)/);
+  assert.match(diagnostics, /getBrevoDiagnostics\(\)/);
+  assert.match(diagnostics, /deliveryCounts/);
+  assert.doesNotMatch(diagnostics, /BREVO_API_KEY|recipient_email|newsletter_subscription_email/);
+});
+
 test('delivery migration uses the existing ledger with atomic service-only claiming and bounded retries', () => {
   assert.doesNotMatch(migration, /create table(?: if not exists)? public\.email_outbox/i);
   assert.match(migration, /status in \('queued', 'processing', 'sent', 'delivered', 'failed', 'suppressed'\)/);
