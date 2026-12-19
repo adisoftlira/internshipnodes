@@ -50,6 +50,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",
+    "@electric-sql/pglite": "0.6.3",
     "@playwright/test": "^1.66.0",
     "@types/react": "19.3.2",
     "@types/react-dom": "19.3.0",
