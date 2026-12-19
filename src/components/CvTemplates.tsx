@@ -1,43 +1,31 @@
-import { AlignmentType, Document as DocxDocument, HeadingLevel, Packer, Paragraph, TextRun } from 'docx';
+import { AlignmentType, Document as DocxDocument, Footer, HeadingLevel, Packer, PageNumber, Paragraph, TextRun } from 'docx';
 import { jsPDF } from 'jspdf';
 import type { ReactNode } from 'react';
 import type { CvDocumentContent, CvEvidence } from '../lib/cvDocuments';
 
 export type CvTemplateId = 'classic' | 'modern' | 'graduate';
 export type CvTemplate = { id: CvTemplateId; name: string; description: string };
-
 export const CV_TEMPLATES: CvTemplate[] = [
   { id: 'classic', name: 'Classic Professional', description: 'Traditional, clean and suitable for general job applications.' },
   { id: 'modern', name: 'Modern Professional', description: 'Contemporary hierarchy with restrained styling for technology and business roles.' },
   { id: 'graduate', name: 'Graduate CV', description: 'Puts education, projects, skills and certifications first for students and fresh graduates.' },
 ];
+export function templateLabel(id: CvTemplateId) { return CV_TEMPLATES.find((template) => template.id === id)?.name ?? CV_TEMPLATES[0].name; }
+export function normalizeTemplate(value: unknown): CvTemplateId { return value === 'modern' || value === 'graduate' ? value : 'classic'; }
 
-export function templateLabel(id: CvTemplateId) {
-  return CV_TEMPLATES.find((template) => template.id === id)?.name ?? CV_TEMPLATES[0].name;
-}
+function hasValue(values: Array<string | boolean | undefined>) { return values.some((value) => typeof value === 'string' ? Boolean(value.trim()) : value === true); }
+function monthLabel(value: string) { if (!/^\d{4}-\d{2}$/.test(value)) return value; const [year, month] = value.split('-'); return new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${year}-${month}-01T00:00:00Z`)); }
+function dateRange(start: string, end: string, current = false) { return [monthLabel(start), current ? 'Present' : monthLabel(end)].filter(Boolean).join(' – '); }
+function joinLines(values: Array<string | undefined>) { return values.filter((value) => Boolean(value?.trim())).join('\n'); }
+function joinInline(values: Array<string | undefined>) { return values.filter((value) => Boolean(value?.trim())).join(' · '); }
 
-export function normalizeTemplate(value: unknown): CvTemplateId {
-  return value === 'modern' || value === 'graduate' ? value : 'classic';
-}
-
-function hasValue(values: Array<string | boolean | undefined>) {
-  return values.some((value) => typeof value === 'string' ? Boolean(value.trim()) : value === true);
-}
-function monthLabel(value: string) {
-  if (!/^\d{4}-\d{2}$/.test(value)) return value;
-  const [year, month] = value.split('-');
-  return new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${year}-${month}-01T00:00:00Z`));
-}
-function dateRange(start: string, end: string, current = false) {
-  return [monthLabel(start), current ? 'Present' : monthLabel(end)].filter(Boolean).join(' – ');
-}
 function visible(content: CvDocumentContent) {
   const personal = content.personalDetails;
   return {
     personal,
     contacts: [personal.email, personal.phone, [personal.town, personal.region].filter(Boolean).join(', ')].filter(Boolean),
     links: [['LinkedIn', personal.linkedinUrl], ['Portfolio', personal.portfolioUrl], ['GitHub', personal.githubUrl], ...personal.otherLinks.map((link) => [link.label, link.url] as [string, string])].filter((item): item is [string, string] => Boolean(item[0].trim() && item[1].trim())),
-    education: content.education.filter((item) => hasValue([item.institution, item.qualification, item.fieldOfStudy, item.description, item.achievements, item.startDate, item.endDate, item.studyYear, item.graduationYear])),
+    education: content.education.filter((item) => hasValue([item.institution, item.qualification, item.fieldOfStudy, item.description, item.details, item.achievements, item.startDate, item.endDate, item.studyYear, item.graduationYear])),
     experience: content.workExperience.filter((item) => hasValue([item.employer, item.position, item.location, item.startDate, item.endDate, item.isCurrent, item.description, item.achievements])),
     skills: (['technical', 'soft', 'other'] as const).map((category) => ({ category, items: content.skills.filter((skill) => skill.category === category && skill.name.trim()).map((skill) => skill.name.trim()) })).filter((group) => group.items.length),
     projects: content.projects.filter((item) => hasValue([item.name, item.role, item.url, item.technologies, item.description, item.achievements])),
@@ -45,112 +33,46 @@ function visible(content: CvDocumentContent) {
     references: content.references.filter((item) => hasValue([item.name, item.position, item.organization, item.email, item.phone])),
   };
 }
+type ExportEntry = { heading: string; date?: string; subheading?: string; body?: string; links?: string[] };
+type ExportSection = { title: string; entries: ExportEntry[] };
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="cv-template-section"><h3>{title}</h3>{children}</section>;
-}
-
-export function CvDocumentPreview({ content, template = 'classic' }: { content: CvDocumentContent; template?: CvTemplateId }) {
+function exportSections(content: CvDocumentContent, template: CvTemplateId): ExportSection[] {
   const data = visible(content);
-  const profileVisible = hasValue([content.professionalProfile.targetRole, content.professionalProfile.summary]);
-  const graduate = template === 'graduate';
-  const sections = [
-    graduate ? 'education' : 'profile', graduate ? 'projects' : 'education', graduate ? 'skills' : 'experience',
-    ...(graduate ? ['experience', 'certifications', 'references'] : ['skills', 'projects', 'certifications', 'references']),
-  ];
-  const renderSection = (section: string) => {
-    if (section === 'profile' && profileVisible) return <Section title="Professional profile"><p className="cv-template-prewrap">{content.professionalProfile.summary}</p></Section>;
-    if (section === 'education' && data.education.length) return <Section title="Education">{data.education.map((item) => <div className="cv-template-entry" key={item.id}><div className="cv-template-entry__top"><strong>{item.qualification || item.fieldOfStudy || item.institution}</strong><span>{dateRange(item.startDate, item.endDate)}</span></div>{item.institution && <p>{item.institution}</p>}{item.fieldOfStudy && item.qualification && <p className="cv-template-muted">{item.fieldOfStudy}</p>}{!item.startDate && item.studyYear && <p className="cv-template-muted">{item.studyYear}{item.graduationYear ? ` · Expected ${item.graduationYear}` : ''}</p>}{(item.description || item.achievements) && <p className="cv-template-prewrap">{[item.description, item.achievements].filter(Boolean).join('\n')}</p>}</div>)}</Section>;
-    if (section === 'experience' && data.experience.length) return <Section title="Work experience">{data.experience.map((item) => <div className="cv-template-entry" key={item.id}><div className="cv-template-entry__top"><strong>{item.position || item.employer}</strong><span>{dateRange(item.startDate, item.endDate, item.isCurrent)}</span></div>{(item.employer || item.location) && <p className="cv-template-muted">{[item.employer, item.location].filter(Boolean).join(' · ')}</p>}{(item.description || item.achievements) && <p className="cv-template-prewrap">{[item.description, item.achievements].filter(Boolean).join('\n')}</p>}</div>)}</Section>;
-    if (section === 'skills' && data.skills.length) return <Section title="Skills">{data.skills.map(({ category, items }) => <p className="cv-template-skill" key={category}><strong>{category === 'technical' ? 'Technical' : category === 'soft' ? 'Soft skills' : 'Other competencies'}:</strong> {items.join(' · ')}</p>)}</Section>;
-    if (section === 'projects' && data.projects.length) return <Section title="Projects">{data.projects.map((item) => <div className="cv-template-entry" key={item.id}><div className="cv-template-entry__top"><strong>{item.name || item.role}</strong>{item.role && item.name && <span>{item.role}</span>}</div>{item.url && <a href={item.url} target="_blank" rel="noreferrer">{item.url}</a>}{item.technologies && <p className="cv-template-muted">{item.technologies}</p>}{(item.description || item.achievements) && <p className="cv-template-prewrap">{[item.description, item.achievements].filter(Boolean).join('\n')}</p>}</div>)}</Section>;
-    if (section === 'certifications' && data.certifications.length) return <Section title="Certifications">{data.certifications.map((item) => <div className="cv-template-entry" key={item.id}><div className="cv-template-entry__top"><strong>{item.name || item.issuer}</strong><span>{item.issueDate && monthLabel(item.issueDate)}{item.expiryDate ? ` – ${monthLabel(item.expiryDate)}` : ''}</span></div>{item.issuer && <p className="cv-template-muted">{item.issuer}</p>}{item.credentialUrl && <a href={item.credentialUrl} target="_blank" rel="noreferrer">{item.credentialUrl}</a>}</div>)}</Section>;
-    if (section === 'references' && (data.references.length || content.referencesAvailableOnRequest)) return <Section title="References">{data.references.map((item) => <div className="cv-template-entry" key={item.id}><strong>{item.name || item.position}</strong>{(item.position || item.organization) && <p className="cv-template-muted">{[item.position, item.organization].filter(Boolean).join(' · ')}</p>}{[item.email, item.phone].filter(Boolean).length > 0 && <p>{[item.email, item.phone].filter(Boolean).join(' · ')}</p>}</div>)}{content.referencesAvailableOnRequest && <p>References available upon request.</p>}</Section>;
-    return null;
-  };
-  return <article className={`cv-preview-paper cv-template--${template}`} aria-label="Live CV preview">
-    <header className="cv-template-header"><h2>{data.personal.fullName.trim() || 'Your name'}</h2>{content.professionalProfile.targetRole.trim() && <p className="cv-template-target">{content.professionalProfile.targetRole}</p>}<div className="cv-template-contact">{data.contacts.map((item) => <span key={item}>{item}</span>)}{data.links.map(([label, url]) => <a key={`${label}-${url}`} href={url} target="_blank" rel="noreferrer">{label}</a>)}</div></header>
-    {sections.map(renderSection)}
-    {!profileVisible && !data.education.length && !data.experience.length && !data.skills.length && !data.projects.length && !data.certifications.length && !data.references.length && !content.referencesAvailableOnRequest && <p className="cv-preview-empty">Add information in the editor to build your CV preview. Optional sections remain hidden until you add content.</p>}
-  </article>;
-}
-
-export function TemplatePicker({ value, onChange }: { value: CvTemplateId; onChange: (value: CvTemplateId) => void }) {
-  return <fieldset className="cv-template-picker"><legend>CV template</legend><p className="muted small">Choose a layout. Your CV information stays intact when you switch.</p><div className="cv-template-options">{CV_TEMPLATES.map((template) => <label className={`cv-template-option${value === template.id ? ' is-selected' : ''}`} key={template.id}><input type="radio" name="cv-template" value={template.id} checked={value === template.id} onChange={() => onChange(template.id)} /><span><strong>{template.name}</strong><small>{template.description}</small></span></label>)}</div></fieldset>;
-}
-
-async function downloadBlob(blob: Blob, filename: string, kind: 'pdf' | 'docx') {
-  if (!blob || blob.size < 16) throw new Error(`The generated ${kind.toUpperCase()} file was empty.`);
-  const signature = String.fromCharCode(...new Uint8Array(await blob.slice(0, 4).arrayBuffer()));
-  if ((kind === 'pdf' && signature !== '%PDF') || (kind === 'docx' && signature !== 'PK\u0003\u0004')) throw new Error(`The generated ${kind.toUpperCase()} file was invalid. Please retry.`);
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-function addPdfText(doc: jsPDF, text: string, x: number, y: number, maxWidth: number, lineHeight = 5): number {
-  if (!text.trim()) return y;
-  const lines = doc.splitTextToSize(text, maxWidth) as string[];
-  const pageHeight = doc.internal.pageSize.getHeight();
-  for (const line of lines) {
-    if (y > pageHeight - 18) { doc.addPage(); y = 18; }
-    doc.text(line, x, y); y += lineHeight;
-  }
-  return y;
-}
-function addPdfSection(doc: jsPDF, title: string, entries: Array<{ heading: string; date?: string; subheading?: string; body?: string }>, y: number): number {
-  if (!entries.length) return y;
-  const width = doc.internal.pageSize.getWidth() - 28;
-  if (y > doc.internal.pageSize.getHeight() - 28) { doc.addPage(); y = 18; }
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(49, 91, 69); doc.text(title.toUpperCase(), 14, y); y += 6;
-  for (const entry of entries) {
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(37, 37, 37); y = addPdfText(doc, entry.heading, 14, y, width, 4.5);
-    if (entry.date) { doc.setFont('helvetica', 'normal'); doc.setTextColor(95, 95, 95); y = addPdfText(doc, entry.date, 14, y, width, 4.5); }
-    if (entry.subheading) { doc.setFont('helvetica', 'normal'); doc.setTextColor(95, 95, 95); y = addPdfText(doc, entry.subheading, 14, y, width, 4.5); }
-    if (entry.body) { doc.setTextColor(37, 37, 37); y = addPdfText(doc, entry.body, 14, y, width, 4.5); }
-    y += 3;
-  }
-  return y;
-}
-export async function createCvPdfBlob(content: CvDocumentContent, template: CvTemplateId, evidence: CvEvidence[] = []) {
-  const data = visible(content);
-  const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
-  const width = doc.internal.pageSize.getWidth();
-  let y = 18;
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(22); doc.setTextColor(33, 60, 46); doc.text(data.personal.fullName.trim() || 'Your name', 14, y); y += 8;
-  if (content.professionalProfile.targetRole.trim()) { doc.setFont('helvetica', 'normal'); doc.setFontSize(11); doc.setTextColor(76, 76, 76); y = addPdfText(doc, content.professionalProfile.targetRole, 14, y, width - 28, 5); }
-  doc.setFontSize(8); doc.setTextColor(85, 85, 85); y = addPdfText(doc, [...data.contacts, ...data.links.map(([label, url]) => `${label}: ${url}`)].join('  ·  '), 14, y + 2, width - 28, 4);
-  doc.setDrawColor(49, 91, 69); doc.line(14, y + 2, width - 14, y + 2); y += 10;
-  const graduate = template === 'graduate';
-  const groups: Array<[string, Array<{ heading: string; date?: string; subheading?: string; body?: string }>]> = [];
-  if (!graduate && content.professionalProfile.summary.trim()) groups.push(['Professional profile', [{ heading: '', body: content.professionalProfile.summary }]]);
-  const education = data.education.map((item) => ({ heading: item.qualification || item.fieldOfStudy || item.institution, date: dateRange(item.startDate, item.endDate) || [item.studyYear, item.graduationYear ? `Expected ${item.graduationYear}` : ''].filter(Boolean).join(' · '), subheading: item.institution, body: [item.description, item.details, item.achievements].filter(Boolean).join('\n') }));
-  const experience = data.experience.map((item) => ({ heading: item.position || item.employer, date: dateRange(item.startDate, item.endDate, item.isCurrent), subheading: [item.employer, item.location].filter(Boolean).join(' · '), body: [item.description, item.achievements].filter(Boolean).join('\n') }));
-  const projects = data.projects.map((item) => ({ heading: item.name || item.role, date: item.role, subheading: [item.technologies, item.url].filter(Boolean).join(' · '), body: [item.description, item.achievements].filter(Boolean).join('\n') }));
+  const profile = content.professionalProfile.summary.trim() ? [{ heading: 'Profile summary', body: content.professionalProfile.summary }] : [];
+  const education = data.education.map((item) => ({ heading: item.qualification || item.fieldOfStudy || item.institution, date: dateRange(item.startDate, item.endDate) || joinInline([item.studyYear, item.graduationYear ? `Expected ${item.graduationYear}` : '']), subheading: joinInline([item.institution, item.fieldOfStudy && item.qualification ? item.fieldOfStudy : undefined]), body: joinLines([item.description || item.details, item.achievements]) }));
+  const experience = data.experience.map((item) => ({ heading: item.position || item.employer, date: dateRange(item.startDate, item.endDate, item.isCurrent), subheading: joinInline([item.employer, item.location]), body: joinLines([item.description, item.achievements]) }));
+  const projects = data.projects.map((item) => ({ heading: item.name || item.role, date: item.role, subheading: item.technologies, body: joinLines([item.description, item.achievements]), links: item.url ? [item.url] : [] }));
   const skills = data.skills.map((group) => ({ heading: group.category === 'technical' ? 'Technical skills' : group.category === 'soft' ? 'Soft skills' : 'Other competencies', body: group.items.join(' · ') }));
-  const certifications = data.certifications.map((item) => ({ heading: item.name || item.issuer, date: [item.issueDate, item.expiryDate].filter(Boolean).map(monthLabel).join(' – '), subheading: item.issuer, body: [item.credentialUrl ? `Credential: ${item.credentialUrl}` : ''].filter(Boolean).join('\n') }));
-  const references = data.references.map((item) => ({ heading: item.name || item.position, subheading: [item.position, item.organization].filter(Boolean).join(' · '), body: [item.email, item.phone].filter(Boolean).join(' · ') }));
-  const ordered: Array<[string, Array<{ heading: string; date?: string; subheading?: string; body?: string }>]> = graduate ? [['Education', education], ['Projects', projects], ['Skills', skills], ['Work experience', experience], ['Certifications', certifications], ['References', references]] : [['Education', education], ['Work experience', experience], ['Skills', skills], ['Projects', projects], ['Certifications', certifications], ['References', references]];
-  groups.push(...ordered);
-  for (const [title, entries] of groups) y = addPdfSection(doc, title, entries, y);
-  if (content.referencesAvailableOnRequest) y = addPdfSection(doc, 'References', [{ heading: 'References available upon request.' }], y);
-  for (const item of evidence.filter((candidate) => content.certifications.some((entry) => entry.evidenceId === candidate.id))) {
-    doc.addPage(); y = 22; doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.setTextColor(33, 60, 46); doc.text('Evidence page', 14, y); y += 10;
-    y = addPdfSection(doc, item.evidenceType === 'award' ? 'Award' : 'Certificate', [{ heading: item.title, subheading: [item.issuer, item.issueDate && `Issued ${item.issueDate}`, item.expiryDate && `Expires ${item.expiryDate}`].filter(Boolean).join(' · '), body: [item.description, item.verificationUrl && `Verification: ${item.verificationUrl}`, `Owner-linked evidence ID: ${item.id}`].filter(Boolean).join('\n') }], y);
-  }
-  return doc.output('blob');
+  const certifications = data.certifications.map((item) => ({ heading: item.name || item.issuer, date: joinInline([item.issueDate && `Issued ${monthLabel(item.issueDate)}`, item.expiryDate && `Expires ${monthLabel(item.expiryDate)}`]), subheading: item.issuer, links: item.credentialUrl ? [item.credentialUrl] : [] }));
+  const references = data.references.map((item) => ({ heading: item.name || item.position, subheading: joinInline([item.position, item.organization]), body: joinInline([item.email, item.phone]) }));
+  const standard: ExportSection[] = [{ title: 'Professional profile', entries: profile }, { title: 'Education', entries: education }, { title: 'Work experience', entries: experience }, { title: 'Skills', entries: skills }, { title: 'Projects', entries: projects }, { title: 'Certifications', entries: certifications }, { title: 'References', entries: references }];
+  const graduate: ExportSection[] = [{ title: 'Education', entries: education }, { title: 'Professional profile', entries: profile }, { title: 'Projects', entries: projects }, { title: 'Skills', entries: skills }, { title: 'Work experience', entries: experience }, { title: 'Certifications', entries: certifications }, { title: 'References', entries: references }];
+  const sections = template === 'graduate' ? graduate : standard;
+  if (content.referencesAvailableOnRequest) sections.push({ title: 'References', entries: [{ heading: 'References available upon request.' }] });
+  return sections.filter((section) => section.entries.length);
 }
+function linkedEvidence(content: CvDocumentContent, evidence: CvEvidence[]) { const ids = new Set(content.certifications.map((item) => item.evidenceId).filter(Boolean)); return evidence.filter((item) => ids.has(item.id)); }
+
+function Section({ title, children }: { title: string; children: ReactNode }) { return <section className="cv-template-section"><h3>{title}</h3>{children}</section>; }
+export function CvDocumentPreview({ content, template = 'classic' }: { content: CvDocumentContent; template?: CvTemplateId }) {
+  const data = visible(content); const sections = exportSections(content, template);
+  return <article className={`cv-preview-paper cv-template--${template}`} aria-label="Live CV preview"><header className="cv-template-header"><h2>{data.personal.fullName.trim() || 'Your name'}</h2>{content.professionalProfile.targetRole.trim() && <p className="cv-template-target">{content.professionalProfile.targetRole}</p>}<div className="cv-template-contact">{data.contacts.map((item) => <span key={item}>{item}</span>)}{data.links.map(([label, url]) => <a key={`${label}-${url}`} href={url} target="_blank" rel="noreferrer">{label}: {url}</a>)}</div></header>{sections.map((section) => <Section title={section.title} key={section.title}>{section.entries.map((entry, index) => <div className="cv-template-entry" key={`${section.title}-${index}`}><div className="cv-template-entry__top"><strong>{entry.heading}</strong>{entry.date && <span>{entry.date}</span>}</div>{entry.subheading && <p className="cv-template-muted">{entry.subheading}</p>}{entry.links?.map((link) => <a href={link} target="_blank" rel="noreferrer" key={link}>{link}</a>)}{entry.body && <p className="cv-template-prewrap">{entry.body}</p>}</div>)}</Section>)}{!sections.length && <p className="cv-preview-empty">Add information in the editor to build your CV preview. Optional sections remain hidden until you add content.</p>}</article>;
+}
+export function TemplatePicker({ value, onChange }: { value: CvTemplateId; onChange: (value: CvTemplateId) => void }) { return <fieldset className="cv-template-picker"><legend>CV template</legend><p className="muted small">Choose a layout. Your CV information stays intact when you switch.</p><div className="cv-template-options">{CV_TEMPLATES.map((template) => <label className={`cv-template-option${value === template.id ? ' is-selected' : ''}`} key={template.id}><input type="radio" name="cv-template" value={template.id} checked={value === template.id} onChange={() => onChange(template.id)} /><span><strong>{template.name}</strong><small>{template.description}</small></span></label>)}</div></fieldset>; }
+
+async function downloadBlob(blob: Blob, filename: string, kind: 'pdf' | 'docx') { if (!blob || blob.size < 16) throw new Error(`The generated ${kind.toUpperCase()} file was empty.`); const signature = String.fromCharCode(...new Uint8Array(await blob.slice(0, 4).arrayBuffer())); if ((kind === 'pdf' && signature !== '%PDF') || (kind === 'docx' && signature !== 'PK\u0003\u0004')) throw new Error(`The generated ${kind.toUpperCase()} file was invalid. Please retry.`); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = filename; document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
+
+const PDF_MARGIN = 17; const PDF_BOTTOM = 18;
+function addPdfFooter(doc: jsPDF) { const count = doc.getNumberOfPages(); for (let page = 1; page <= count; page += 1) { doc.setPage(page); doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(120, 120, 120); doc.text(`InternshipNode · ${page} / ${count}`, doc.internal.pageSize.getWidth() - PDF_MARGIN, doc.internal.pageSize.getHeight() - 9, { align: 'right' }); } }
+function addPdfText(doc: jsPDF, text: string, x: number, y: number, maxWidth: number, lineHeight = 4.6): number { if (!text.trim()) return y; const lines = doc.splitTextToSize(text, maxWidth) as string[]; for (const line of lines) { if (y > doc.internal.pageSize.getHeight() - PDF_BOTTOM) { doc.addPage(); y = PDF_MARGIN; } doc.text(line, x, y); y += lineHeight; } return y; }
+function entryHeight(doc: jsPDF, entry: ExportEntry, width: number) { return [entry.heading, entry.date, entry.subheading, ...(entry.links ?? []), entry.body].filter(Boolean).reduce((total, text) => total + doc.splitTextToSize(String(text), width).length * 4.6, 0) + 7; }
+function addPdfSection(doc: jsPDF, title: string, entries: ExportEntry[], y: number, accent: [number, number, number]): number { if (!entries.length) return y; const width = doc.internal.pageSize.getWidth() - PDF_MARGIN * 2; if (y > doc.internal.pageSize.getHeight() - 34) { doc.addPage(); y = PDF_MARGIN; } doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(...accent); doc.text(title.toUpperCase(), PDF_MARGIN, y); doc.setDrawColor(...accent); doc.setLineWidth(.35); doc.line(PDF_MARGIN, y + 2, doc.internal.pageSize.getWidth() - PDF_MARGIN, y + 2); y += 8; for (const entry of entries) { if (y + entryHeight(doc, entry, width) > doc.internal.pageSize.getHeight() - PDF_BOTTOM && y > PDF_MARGIN + 12) { doc.addPage(); y = PDF_MARGIN; doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(...accent); doc.text(title.toUpperCase(), PDF_MARGIN, y); y += 8; } doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(35, 35, 35); y = addPdfText(doc, entry.heading, PDF_MARGIN, y, width); for (const value of [entry.date, entry.subheading]) if (value) { doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(95, 95, 95); y = addPdfText(doc, value, PDF_MARGIN, y, width, 4.3); } for (const link of entry.links ?? []) { doc.setFont('helvetica', 'normal'); doc.setFontSize(8.2); doc.setTextColor(36, 94, 65); y = addPdfText(doc, link, PDF_MARGIN, y, width, 4.3); } if (entry.body) { doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(45, 45, 45); y = addPdfText(doc, entry.body, PDF_MARGIN, y, width); } y += 3.5; } return y; }
+
+export async function createCvPdfBlob(content: CvDocumentContent, template: CvTemplateId, evidence: CvEvidence[] = []) { const data = visible(content); const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true }); const width = doc.internal.pageSize.getWidth(); const accent: [number, number, number] = template === 'graduate' ? [174, 86, 63] : template === 'modern' ? [36, 92, 102] : [49, 91, 69]; let y = 19; if (template === 'modern') { doc.setFillColor(...accent); doc.rect(0, 0, 7, doc.internal.pageSize.getHeight(), 'F'); } doc.setFont('helvetica', 'bold'); doc.setFontSize(template === 'graduate' ? 24 : 22); doc.setTextColor(33, 60, 46); doc.text(data.personal.fullName.trim() || 'Your name', PDF_MARGIN, y); y += 8; if (content.professionalProfile.targetRole.trim()) { doc.setFont('helvetica', 'normal'); doc.setFontSize(11); doc.setTextColor(76, 76, 76); y = addPdfText(doc, content.professionalProfile.targetRole, PDF_MARGIN, y, width - PDF_MARGIN * 2, 5); } doc.setFontSize(8); doc.setTextColor(85, 85, 85); y = addPdfText(doc, [...data.contacts, ...data.links.map(([label, url]) => `${label}: ${url}`)].join('  ·  '), PDF_MARGIN, y + 2, width - PDF_MARGIN * 2, 4); doc.setDrawColor(...accent); doc.setLineWidth(template === 'graduate' ? .6 : .9); doc.line(PDF_MARGIN, y + 2, width - PDF_MARGIN, y + 2); y += 11; for (const section of exportSections(content, template)) y = addPdfSection(doc, section.title, section.entries, y, accent); for (const item of linkedEvidence(content, evidence)) { doc.addPage(); y = 22; doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.setTextColor(33, 60, 46); doc.text('Evidence page', PDF_MARGIN, y); y += 10; y = addPdfSection(doc, item.evidenceType === 'award' ? 'Award' : 'Certificate', [{ heading: item.title, date: joinInline([item.issuer, item.issueDate && `Issued ${item.issueDate}`, item.expiryDate && `Expires ${item.expiryDate}`]), body: joinLines([item.description, item.verificationUrl && `Verification: ${item.verificationUrl}`, `Owner-linked evidence ID: ${item.id}`, item.profileFileId ? 'Uploaded evidence file linked to this record.' : 'No uploaded evidence file is linked to this record.']) }], y, accent); } addPdfFooter(doc); return doc.output('blob'); }
 export async function downloadCvPdf(content: CvDocumentContent, template: CvTemplateId, filename: string, evidence: CvEvidence[] = []) { await downloadBlob(await createCvPdfBlob(content, template, evidence), filename, 'pdf'); }
 
-function docxParagraph(text: string, bold = false) { return new Paragraph({ children: [new TextRun({ text, bold, font: 'Arial', size: 20 })], spacing: { after: 100 } }); }
-export async function downloadCvDocx(content: CvDocumentContent, template: CvTemplateId, filename: string, evidence: CvEvidence[] = []) {
-  const data = visible(content); const children: Paragraph[] = [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: data.personal.fullName || 'Your name', bold: true, font: 'Arial', size: 32 })] }), docxParagraph(content.professionalProfile.targetRole, false), docxParagraph([...data.contacts, ...data.links.map(([label, url]) => `${label}: ${url}`)].join(' · '))];
-  const groups: Array<[string, Array<Record<string, unknown>>]> = template === 'graduate' ? [['Education', data.education], ['Projects', data.projects], ['Skills', data.skills], ['Work experience', data.experience], ['Certifications', data.certifications], ['References', data.references]] : [['Professional profile', content.professionalProfile.summary ? [{ description: content.professionalProfile.summary }] : []], ['Education', data.education], ['Work experience', data.experience], ['Skills', data.skills], ['Projects', data.projects], ['Certifications', data.certifications], ['References', data.references]];
-  for (const [title, rows] of groups) { if (!rows.length) continue; children.push(new Paragraph({ text: title, heading: HeadingLevel.HEADING_2, keepNext: true })); for (const row of rows) { const heading = String(row.qualification ?? row.position ?? row.name ?? row.category ?? ''); const details = [row.institution ?? row.employer ?? row.issuer, row.description ?? (Array.isArray(row.items) ? row.items.join(' · ') : row.achievements)].filter(Boolean).map(String).join('\n'); children.push(new Paragraph({ children: [new TextRun({ text: heading, bold: true, font: 'Arial', size: 21 })] }), new Paragraph({ children: [new TextRun({ text: details, font: 'Arial', size: 20 })], spacing: { after: 140 } })); } }
-  for (const item of evidence.filter((candidate) => content.certifications.some((entry) => entry.evidenceId === candidate.id))) { children.push(new Paragraph({ pageBreakBefore: true, heading: HeadingLevel.HEADING_1, text: 'Evidence page' }), new Paragraph({ children: [new TextRun({ text: item.title, bold: true, font: 'Arial', size: 28 })] }), new Paragraph({ text: `${item.evidenceType === 'award' ? 'Award' : 'Certificate'}${item.issuer ? ` · ${item.issuer}` : ''}${item.issueDate ? ` · Issued ${item.issueDate}` : ''}\n${item.description ?? ''}\nOwner-linked evidence ID: ${item.id}`, spacing: { after: 140 } })); }
-  const file = await Packer.toBlob(new DocxDocument({ sections: [{ properties: {}, children }] })); await downloadBlob(file, filename, 'docx');
-}
+function docxText(text: string, options: { bold?: boolean; size?: number; color?: string } = {}) { return new TextRun({ text, bold: options.bold, font: 'Arial', size: options.size ?? 20, color: options.color }); }
+function docxPageNumberFooter() { return new Paragraph({ alignment: AlignmentType.RIGHT, children: [docxText('InternshipNode · ', { size: 15, color: '777777' }), new TextRun({ children: [PageNumber.CURRENT], font: 'Arial', size: 15, color: '777777' })] }); }
+function docxEntry(entry: ExportEntry) { const children: Paragraph[] = [new Paragraph({ children: [docxText(entry.heading, { bold: true, size: 21 })], keepNext: true, spacing: { after: 40 } })]; for (const value of [entry.date, entry.subheading, ...(entry.links ?? [])]) if (value) children.push(new Paragraph({ children: [docxText(value, { size: 18, color: '666666' })], spacing: { after: 40 } })); if (entry.body) children.push(new Paragraph({ children: [docxText(entry.body)], spacing: { after: 100, line: 260 } })); return children; }
+export async function createCvDocxBlob(content: CvDocumentContent, template: CvTemplateId, evidence: CvEvidence[] = []) { const data = visible(content); const accent = template === 'graduate' ? 'AE563F' : template === 'modern' ? '245C66' : '315B45'; const children: Paragraph[] = [new Paragraph({ alignment: template === 'graduate' ? AlignmentType.CENTER : AlignmentType.LEFT, children: [docxText(data.personal.fullName || 'Your name', { bold: true, size: 34, color: '213C2E' })], spacing: { after: 90 } })]; if (content.professionalProfile.targetRole.trim()) children.push(new Paragraph({ alignment: template === 'graduate' ? AlignmentType.CENTER : AlignmentType.LEFT, children: [docxText(content.professionalProfile.targetRole, { size: 22, color: '555555' })], spacing: { after: 90 } })); children.push(new Paragraph({ alignment: template === 'graduate' ? AlignmentType.CENTER : AlignmentType.LEFT, children: [docxText([...data.contacts, ...data.links.map(([label, url]) => `${label}: ${url}`)].join(' · '), { size: 17, color: '555555' })], spacing: { after: 180 } })); for (const section of exportSections(content, template)) { children.push(new Paragraph({ text: section.title, heading: HeadingLevel.HEADING_2, keepNext: true, thematicBreak: true })); for (const entry of section.entries) children.push(...docxEntry(entry)); } for (const item of linkedEvidence(content, evidence)) { children.push(new Paragraph({ pageBreakBefore: true, children: [docxText('Evidence page', { bold: true, size: 30, color: '213C2E' })] }), new Paragraph({ children: [docxText(item.evidenceType === 'award' ? 'Award' : 'Certificate', { bold: true, size: 22, color: accent })] }), ...docxEntry({ heading: item.title, date: joinInline([item.issuer, item.issueDate && `Issued ${item.issueDate}`, item.expiryDate && `Expires ${item.expiryDate}`]), body: joinLines([item.description, item.verificationUrl && `Verification: ${item.verificationUrl}`, `Owner-linked evidence ID: ${item.id}`, item.profileFileId ? 'Uploaded evidence file linked to this record.' : 'No uploaded evidence file is linked to this record.']) })); } return Packer.toBlob(new DocxDocument({ sections: [{ properties: { page: { margin: { top: 900, right: 900, bottom: 900, left: 900 } } }, footers: { default: new Footer({ children: [docxPageNumberFooter()] }) }, children }] })); }
+export async function downloadCvDocx(content: CvDocumentContent, template: CvTemplateId, filename: string, evidence: CvEvidence[] = []) { await downloadBlob(await createCvDocxBlob(content, template, evidence), filename, 'docx'); }
