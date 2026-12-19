@@ -36,7 +36,8 @@ insert into expected_migrations(version) values
   ('20261218230000'),
   ('20261218240000'),
   ('20261218250000'),
-  ('20261218260000');
+  ('20261218260000'),
+  ('20261219093000');
 
 do $$
 declare missing text;
@@ -139,6 +140,24 @@ begin
     or has_column_privilege('authenticated', 'public.student_cv_documents', 'student_id', 'UPDATE')
     or has_column_privilege('authenticated', 'public.student_cv_documents', 'status', 'UPDATE') then
     raise exception 'Student CV grants do not match owner-only, title-and-content update expectations';
+  end if;
+end $$;
+
+do $$
+begin
+  if not has_column_privilege('authenticated', 'public.profiles', 'biography', 'UPDATE')
+    or not has_column_privilege('authenticated', 'public.profiles', 'education', 'UPDATE')
+    or not has_column_privilege('authenticated', 'public.profiles', 'experience', 'UPDATE')
+    or not has_column_privilege('authenticated', 'public.profiles', 'linkedin_url', 'UPDATE')
+    or not has_column_privilege('authenticated', 'public.profiles', 'portfolio_url', 'UPDATE')
+    or not has_column_privilege('authenticated', 'public.profiles', 'github_url', 'UPDATE')
+    or not has_column_privilege('authenticated', 'public.profiles', 'directory_visibility', 'UPDATE') then
+    raise exception 'Profile editor grants are incomplete';
+  end if;
+  if has_column_privilege('authenticated', 'public.profiles', 'role', 'UPDATE')
+    or has_column_privilege('authenticated', 'public.profiles', 'status', 'UPDATE')
+    or has_column_privilege('authenticated', 'public.profiles', 'protected_admin', 'UPDATE') then
+    raise exception 'Protected profile fields are writable by authenticated users';
   end if;
 end $$;
 

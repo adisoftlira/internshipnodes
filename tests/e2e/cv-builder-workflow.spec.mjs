@@ -233,6 +233,13 @@ test('CV editor validates entries, manages repeatable sections, previews live, a
   await expect(preview.getByText('References available upon request.')).toBeVisible();
 
   await expect(page.getByRole('status').filter({ hasText: 'All changes saved' })).toBeVisible({ timeout: 10_000 });
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download PDF' }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/\.pdf$/);
+  const pdfBytes = await (await import('node:fs/promises')).readFile(await download.path());
+  expect(pdfBytes.subarray(0, 5).toString()).toBe('%PDF-');
+  expect(pdfBytes.subarray(-20).toString()).toContain('%%EOF');
   expect(calls.some((call) => call.action === 'updateMyCvDocumentContent')).toBe(true);
   expect(documents[0].content.personalDetails.email).toBe('amina@example.test');
   expect(documents[0].content.education).toHaveLength(2);
