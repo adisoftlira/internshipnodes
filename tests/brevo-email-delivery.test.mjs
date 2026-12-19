@@ -73,24 +73,34 @@ test('delivery migration uses the existing ledger with atomic service-only claim
   assert.match(migration, /grant execute on function public\.claim_notification_email_delivery\(uuid\) to service_role/);
 });
 
-test('delivery worker validates recipients, suppressions, safe errors, provider IDs, and retries', () => {
+test('delivery worker validates recipients, suppressions, safe errors, provider IDs, bounded retries, and uncertain outcomes', () => {
   assert.match(api, /processEmailDeliveryBatch/);
   assert.match(api, /claim_notification_email_delivery/);
   assert.match(api, /email_suppressions/);
   assert.match(api, /status: 'suppressed'/);
   assert.match(api, /failure_code: 'invalid_recipient'/);
-  assert.match(api, /failure_code: 'provider_network_error'/);
+  assert.match(api, /failure_code: 'provider_outcome_unknown'/);
   assert.match(api, /provider_message_id: result\.providerMessageId/);
   assert.match(api, /safeRetryAt\(attemptCount, result\.retryAfterSeconds\)/);
-  assert.match(api, /last_error: 'Email provider request failed\.'/);
+  assert.match(api, /Provider acceptance could not be confirmed; verify provider logs before requesting a retry/);
+  assert.match(api, /return 'uncertain'/);
   assert.doesNotMatch(api.slice(api.indexOf('async function processEmailDeliveryBatch'), api.indexOf('async function getProfile')), /weekly_email_subscriptions/);
 });
 
 test('controlled delivery actions are administrator-only and do not accept arbitrary recipients', () => {
-  assert.match(block('queueEmailTest'), /mustAdmin\(\)/);
+  const queueTest = block('queueEmailTest');
+  assert.match(queueTest, /mustAdmin\(\)/);
+  assert.match(queueTest, /runAdminSelfEmailVerification\(ctx\)/);
   assert.match(block('processEmailDeliveries'), /mustAdmin\(\)/);
-  assert.match(block('queueEmailTest'), /recipient: 'authenticated administrator account'/);
-  assert.doesNotMatch(block('queueEmailTest'), /payload\.email/);
+  const selfTestStart = api.indexOf('async function runAdminSelfEmailVerification');
+  const selfTestEnd = api.indexOf('\nasync function getEmailAutomationMatrix', selfTestStart);
+  const selfTest = api.slice(selfTestStart, selfTestEnd);
+  assert.match(selfTest, /email_confirmed_at/);
+  assert.match(selfTest, /verifiedAddress !== actor\.email\.toLowerCase\(\)/);
+  assert.match(selfTest, /verifiedAddress !== String\(actor\.profile\.email/);
+  assert.match(selfTest, /deliverEmailRow\(ctx, String\(delivery\.data\.id\)\)/);
+  assert.doesNotMatch(selfTest, /processEmailDeliveryBatch/);
+  assert.doesNotMatch(queueTest, /payload\.email/);
   assert.match(readme, /queueEmailTest/);
   assert.match(readme, /processEmailDeliveries/);
 });

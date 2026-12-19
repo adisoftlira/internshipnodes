@@ -38,7 +38,10 @@ insert into expected_migrations(version) values
   ('20261218250000'),
   ('20261218260000'),
   ('20261219090000'),
-  ('20261219093000');
+  ('20261219093000'),
+  ('20261219093500'),
+  ('20261219100000'),
+  ('20261219110000');
 
 do $$
 declare missing text;
@@ -336,7 +339,7 @@ insert into expected_functions(name) values
   ('admin_set_integration_endpoint_status'), ('finalize_media_asset_upload'),
   ('mark_media_asset_delete_pending'), ('purge_media_asset_after_storage_cleanup'),
   ('enforce_active_media_assignment'), ('guard_student_skill_mutation'), ('host_review_student_skill'),
-  ('phase6_queue_email_notification');
+  ('phase6_queue_email_notification'), ('launch_email_campaign_with_deliveries'), ('request_email_delivery_retry_atomic'), ('finalize_email_campaign_if_settled');
 do $$
 declare missing text;
 begin
@@ -608,6 +611,27 @@ begin
   end if;
   if has_function_privilege('anon', 'public.claim_notification_email_delivery(uuid)', 'EXECUTE') or has_function_privilege('authenticated', 'public.claim_notification_email_delivery(uuid)', 'EXECUTE') then
     raise exception 'Email delivery claim RPC is exposed to clients';
+  end if;
+  if to_regprocedure('public.launch_email_campaign_with_deliveries(uuid,uuid,jsonb)') is null
+    or to_regprocedure('public.request_email_delivery_retry_atomic(uuid,uuid)') is null
+    or to_regprocedure('public.finalize_email_campaign_if_settled(uuid)') is null then
+    raise exception 'Atomic campaign launch, retry, or finalization RPC is missing';
+  end if;
+  if not has_function_privilege('service_role', 'public.launch_email_campaign_with_deliveries(uuid,uuid,jsonb)', 'EXECUTE')
+    or not has_function_privilege('service_role', 'public.request_email_delivery_retry_atomic(uuid,uuid)', 'EXECUTE')
+    or has_function_privilege('anon', 'public.launch_email_campaign_with_deliveries(uuid,uuid,jsonb)', 'EXECUTE')
+    or has_function_privilege('authenticated', 'public.launch_email_campaign_with_deliveries(uuid,uuid,jsonb)', 'EXECUTE')
+    or has_function_privilege('anon', 'public.request_email_delivery_retry_atomic(uuid,uuid)', 'EXECUTE')
+    or has_function_privilege('authenticated', 'public.request_email_delivery_retry_atomic(uuid,uuid)', 'EXECUTE')
+    or not has_function_privilege('service_role', 'public.finalize_email_campaign_if_settled(uuid)', 'EXECUTE')
+    or has_function_privilege('anon', 'public.finalize_email_campaign_if_settled(uuid)', 'EXECUTE')
+    or has_function_privilege('authenticated', 'public.finalize_email_campaign_if_settled(uuid)', 'EXECUTE') then
+    raise exception 'Campaign launch/retry/finalization RPCs must be service-role-only';
+  end if;
+  if not (select prosecdef from pg_proc where oid = to_regprocedure('public.launch_email_campaign_with_deliveries(uuid,uuid,jsonb)'))
+    or not (select prosecdef from pg_proc where oid = to_regprocedure('public.request_email_delivery_retry_atomic(uuid,uuid)'))
+    or not (select prosecdef from pg_proc where oid = to_regprocedure('public.finalize_email_campaign_if_settled(uuid)')) then
+    raise exception 'Campaign launch/retry/finalization RPCs must use security-definer authorization';
   end if;
   if to_regclass('public.email_outbox') is not null then
     raise exception 'A competing email_outbox queue must not be introduced';

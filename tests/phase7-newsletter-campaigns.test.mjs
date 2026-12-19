@@ -39,13 +39,26 @@ test('campaign review, launch, targeting, deduplication, batching, and analytics
   assert.doesNotMatch(action('reviewEmailCampaign'), /SEPARATION_OF_DUTIES|different administrator/);
   assert.match(action('reviewEmailCampaign'), /approved_by/);
   assert.match(action('launchEmailCampaign'), /target_roles/);
-  assert.match(action('launchEmailCampaign'), /double_opt_in_status.*confirmed/);
-  assert.match(action('launchEmailCampaign'), /onConflict: 'email_campaign_id,newsletter_subscription_email'/);
-  assert.match(action('launchEmailCampaign'), /onConflict: 'email_campaign_id,recipient_id'/);
+  assert.match(action('previewEmailCampaign'), /emailCampaignAudienceRows/);
+  assert.match(action('launchEmailCampaign'), /emailCampaignAudienceRows/);
+  assert.match(action('launchEmailCampaign'), /expectedRecipientCount/);
+  assert.match(api, /double_opt_in_status.*confirmed/);
+  assert.match(api, /email_enabled === false/);
+  assert.match(api, /categoryKey !== 'weekly_placement_updates'/);
+  assert.match(api, /AUDIENCE_TOO_LARGE/);
+  assert.match(api, /combined campaign audience exceeds the safe 5,000-recipient limit/);
+  const worker = api.slice(api.indexOf('async function deliverEmailRow'), api.indexOf('async function processEmailDeliveryBatch'));
+  assert.match(worker, /consent\.data\?\.subscribed !== true/);
+  assert.match(worker, /failure_code: 'consent_withdrawn'/);
+  assert.match(action('launchEmailCampaign'), /launch_email_campaign_with_deliveries/);
+  assert.match(worker, /campaign\.status !== 'sending'/);
+  assert.match(action('reviewEmailCampaign'), /CAMPAIGN_ALREADY_SENDING/);
   assert.match(action('launchEmailCampaign'), /status.*sending/);
   assert.match(action('getEmailCampaignAnalytics'), /mustAdmin\(\)/);
   assert.doesNotMatch(action('launchEmailCampaign'), /approved_by === existing\.data\.created_by/);
   assert.match(api, /claim_notification_email_delivery/);
+  assert.match(api, /finalize_email_campaign_if_settled/);
+  assert.match(verifier, /finalize_email_campaign_if_settled/);
 });
 
 test('provider webhook authentication and replay protection are present', () => {
@@ -54,6 +67,21 @@ test('provider webhook authentication and replay protection are present', () => 
   assert.match(webhook, /email_provider_events/);
   assert.match(webhook, /23505/);
   assert.match(webhook, /email_suppressions/);
+  assert.match(webhook, /email_suppressions'\)\.insert/);
+  assert.doesNotMatch(webhook, /email_suppressions'\)\.upsert/);
+  assert.match(webhook, /reconcilePendingBrevoEventsForMessage/);
+  assert.match(webhook, /provider_message_id/);
+  assert.match(webhook, /pendingReconciliation: true/);
+});
+
+test('one-off recipients remain suppressed and provider events reconcile accepted one-off status', () => {
+  const oneOff = api.slice(api.indexOf("case 'sendOneOffEmail'"), api.indexOf("case 'listEmailActivity'"));
+  const webhook = action('brevoWebhook');
+  assert.match(oneOff, /email_suppressions/);
+  assert.match(oneOff, /SUPPRESSED/);
+  assert.match(api, /db\.from\('email_one_off_messages'\)\.update\(\{ status, delivered_at/);
+  assert.match(api, /reconcilePendingBrevoEventsForMessage/);
+  assert.match(webhook, /pendingReconciliation: true/);
 });
 
 test('Phase 7 migration and release verification are forward-only and explicit', () => {

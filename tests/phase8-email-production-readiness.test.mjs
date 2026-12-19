@@ -42,6 +42,7 @@ test('production release verifies the complete email schema and migration sequen
     '20261218210000_phase8_email_hardening.sql',
     '20261218240000_campaign_delivery_upsert_conflicts.sql',
     '20261218260000_email_campaign_state_consistency.sql',
+    '20261219110000_atomic_email_campaign_launch.sql',
   ]) assert.match(migrations, new RegExp(migration.replaceAll('.', '\\.'), 'u'));
   assert.match(workflow.toString(), /Verify live migration history and required schema objects/);
   assert.match(verifier, /email_categories/);
@@ -52,6 +53,7 @@ test('production release verifies the complete email schema and migration sequen
   assert.match(verifier, /20261218210000/);
   assert.match(verifier, /20261218240000/);
   assert.match(verifier, /20261218260000/);
+  assert.match(verifier, /finalize_email_campaign_if_settled/);
   assert.match(campaignStateConsistency, /validate_email_campaign_state/);
   assert.match(migrations, /20261218210000_phase8_email_hardening\.sql/);
   assert.match(campaignUpsertConflicts, /create unique index if not exists notification_deliveries_campaign_newsletter_upsert_idx/);
@@ -75,8 +77,11 @@ test('mandatory delivery and optional subscription boundaries remain enforced se
 });
 
 test('campaign administration, public newsletter flows, and webhook controls remain integrated', () => {
-  assert.doesNotMatch(adminPage, /reviewEmailCampaign|launchEmailCampaign|getEmailCampaignAnalytics/);
-  assert.match(adminPage, /Advanced operations/);
+  assert.match(adminPage, /reviewEmailCampaign/);
+  assert.match(adminPage, /previewEmailCampaign/);
+  assert.match(adminPage, /expectedRecipientCount/);
+  assert.match(adminPage, /Confirm queue for/);
+  assert.match(adminPage, /Advanced delivery operations/);
   assert.match(api, /reviewEmailCampaign/);
   assert.match(api, /launchEmailCampaign/);
   assert.match(api, /getEmailCampaignAnalytics/);
