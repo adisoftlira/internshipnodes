@@ -171,6 +171,7 @@ export function CvDocumentEditor({ document, onDocumentUpdated }: { document: Cv
   const [mode, setMode] = useState<'edit' | 'preview' | 'review'>('edit');
   const [evidence, setEvidence] = useState<CvEvidence[]>([]);
   const [exportState, setExportState] = useState<'idle' | 'pdf' | 'docx'>('idle');
+  const [exportError, setExportError] = useState('');
   const template = normalizeTemplate(content.template);
   const [saveState, setSaveState] = useState<'saved' | 'pending' | 'saving' | 'error'>(restoredDraft ? 'pending' : 'saved');
   const [saveError, setSaveError] = useState('');
@@ -256,10 +257,13 @@ export function CvDocumentEditor({ document, onDocumentUpdated }: { document: Cv
 
   async function exportDocument(format: 'pdf' | 'docx') {
     setExportState(format);
+    setExportError('');
     try {
       const base = (document.title || 'internshipnode-cv').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'internshipnode-cv';
       if (format === 'pdf') await downloadCvPdf(content, template, `${base}-${template}.pdf`, evidence);
       else await downloadCvDocx(content, template, `${base}-${template}.docx`, evidence);
+    } catch (cause) {
+      setExportError(cause instanceof Error ? cause.message : `Your ${format.toUpperCase()} could not be generated. Try again.`);
     } finally { setExportState('idle'); }
   }
 
@@ -399,6 +403,7 @@ export function CvDocumentEditor({ document, onDocumentUpdated }: { document: Cv
         {saveState === 'saving' ? 'Saving changes…' : saveState === 'pending' ? 'Changes not saved yet' : saveState === 'error' ? `Save failed: ${saveError}` : `All changes saved · ${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(lastSavedAt))}`}
       </div>
       {saveState === 'error' && <button className="button button--secondary button--small" type="button" onClick={() => void drainSaves()}>Retry save</button>}
+      {exportError && <p className="form-alert" role="alert">{exportError}</p>}
       <div className="cluster"><button className="button button--secondary" type="button" aria-pressed={mode === 'preview'} onClick={() => setMode((current) => current === 'edit' ? 'preview' : 'edit')}>{mode === 'preview' ? 'Back to editing' : 'Preview CV'}</button><button className="button button--secondary" type="button" aria-pressed={mode === 'review'} onClick={() => setMode((current) => current === 'review' ? 'edit' : 'review')}>{mode === 'review' ? 'Back to editing' : 'Final review'}</button><button className="button button--secondary" type="button" disabled={exportState !== 'idle'} onClick={() => void exportDocument('pdf')}>{exportState === 'pdf' ? 'Preparing PDF…' : 'Download PDF'}</button><button className="button button--secondary" type="button" disabled={exportState !== 'idle'} onClick={() => void exportDocument('docx')}>{exportState === 'docx' ? 'Preparing DOCX…' : 'Download DOCX'}</button></div>
     </div>
     {mode === 'review' ? <CvFinalReview content={content} evidence={evidence} template={template} onEditSection={(section) => { setActiveSection((section === 'profile' || section === 'education' || section === 'experience' || section === 'skills' || section === 'projects' || section === 'certifications' || section === 'references') ? section : 'personal'); setMode('edit'); }} onPreview={() => setMode('preview')} /> : <div className={`cv-editor-layout${mode === 'preview' ? ' cv-editor-layout--preview' : ''}`}>

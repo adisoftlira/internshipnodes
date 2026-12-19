@@ -89,8 +89,20 @@ function PdfCv({ content, template, evidence }: { content: CvDocumentContent; te
   return <PdfDocument><Page size="A4" style={pdfStyles.page} wrap><View style={pdfStyles.header}><PdfText style={pdfStyles.name}>{data.personal.fullName || 'Your name'}</PdfText>{content.professionalProfile.targetRole && <PdfText style={pdfStyles.target}>{content.professionalProfile.targetRole}</PdfText>}<PdfText style={pdfStyles.contacts}>{[...data.contacts, ...data.links.map(([label, url]) => `${label}: ${url}`)].join('  ·  ')}</PdfText></View>{groups.map(([title, rows]) => Array.isArray(rows) && rows.length ? <View style={pdfStyles.section} key={String(title)} wrap><PdfText style={pdfStyles.sectionTitle}>{String(title)}</PdfText>{(rows as Array<Record<string, unknown>>).map((row, index) => <View style={pdfStyles.entry} key={String(row.id ?? index)} wrap><View style={pdfStyles.row}><PdfText style={pdfStyles.bold}>{String(row.qualification ?? row.position ?? row.name ?? row.category ?? '')}</PdfText><PdfText style={pdfStyles.muted}>{String(row.endDate ?? row.issueDate ?? '')}</PdfText></View><PdfText style={pdfStyles.muted}>{String(row.institution ?? row.employer ?? row.issuer ?? '')}</PdfText><PdfText style={pdfStyles.pre}>{String(row.description ?? (Array.isArray(row.items) ? row.items.join(' · ') : row.achievements ?? ''))}</PdfText></View>)}</View> : null)}</Page>{includedEvidence.map((item) => <Page size="A4" style={pdfStyles.page} key={item.id}><View style={pdfStyles.header}><PdfText style={pdfStyles.name}>Evidence page</PdfText><PdfText style={pdfStyles.target}>{item.title}</PdfText></View><PdfText style={pdfStyles.bold}>{item.evidenceType === 'award' ? 'Award' : 'Certificate'}</PdfText>{item.issuer && <PdfText style={pdfStyles.section}>{`Issuer: ${item.issuer}`}</PdfText>}{item.issueDate && <PdfText style={pdfStyles.section}>{`Issued: ${item.issueDate}`}</PdfText>}{item.expiryDate && <PdfText style={pdfStyles.section}>{`Expires: ${item.expiryDate}`}</PdfText>}{item.description && <PdfText style={pdfStyles.section}>{item.description}</PdfText>}{item.verificationUrl && <PdfText style={pdfStyles.section}>{`Verification: ${item.verificationUrl}`}</PdfText>}<PdfText style={pdfStyles.section}>Owner-linked evidence ID: {item.id}</PdfText></Page>)}</PdfDocument>;
 }
 
-function downloadBlob(blob: Blob, filename: string) { const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = filename; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
-export async function downloadCvPdf(content: CvDocumentContent, template: CvTemplateId, filename: string, evidence: CvEvidence[] = []) { downloadBlob(await pdf(<PdfCv content={content} template={template} evidence={evidence} />).toBlob(), filename); }
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+export async function createCvPdfBlob(content: CvDocumentContent, template: CvTemplateId, evidence: CvEvidence[] = []) {
+  return pdf(<PdfCv content={content} template={template} evidence={evidence} />).toBlob();
+}
+export async function downloadCvPdf(content: CvDocumentContent, template: CvTemplateId, filename: string, evidence: CvEvidence[] = []) { downloadBlob(await createCvPdfBlob(content, template, evidence), filename); }
 
 function docxParagraph(text: string, bold = false) { return new Paragraph({ children: [new TextRun({ text, bold, font: 'Arial', size: 20 })], spacing: { after: 100 } }); }
 export async function downloadCvDocx(content: CvDocumentContent, template: CvTemplateId, filename: string, evidence: CvEvidence[] = []) {
