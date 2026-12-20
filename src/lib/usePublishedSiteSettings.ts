@@ -4,7 +4,7 @@ import { supabaseConfigured } from './supabase';
 import { defaultSiteSettings, mergeSiteSettings, type SiteSettings } from './siteSettings';
 
 type PublishedSiteState = { settings: SiteSettings; loading: boolean; error: string; isPrototype: boolean };
-export type PublicInstitution = { id: string; name: string; town: string; region: string; website?: string };
+export type PublicInstitution = { id: string; name: string; verified?: boolean; town: string; region: string; website?: string };
 type InstitutionsState = { records: PublicInstitution[]; loading: boolean; error: string; isPrototype: boolean };
 
 export function usePublishedSiteSettings(): PublishedSiteState {

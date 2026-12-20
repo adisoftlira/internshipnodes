@@ -1257,7 +1257,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
     case 'getPublicInstitutions': {
       const pub = client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY'));
       const [{ data, error }, { data: listings, error: listingsError }] = await Promise.all([
-        pub.from('public_institutions').select('id,name,type,industry,town,region,address,website,description').order('name').limit(300),
+        pub.from('public_institutions').select('id,name,type,industry,town,region,address,website,description,verified').order('name').limit(300),
         pub.from('public_internship_listings').select('institution_id').not('institution_id', 'is', null).limit(2000),
       ]);
       if (error) throw error;
