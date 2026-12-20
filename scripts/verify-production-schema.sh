@@ -677,8 +677,16 @@ begin
   end if;
   if to_regclass('public.public_legal_documents') is null
     or not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'legal_documents' and policyname = 'legal_documents_admin_write' and cmd = 'ALL')
-    or not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'legal_document_versions' and policyname = 'legal_versions_public_published_select' and cmd = 'SELECT') then
+    or not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'legal_document_versions' and policyname = 'legal_versions_admin_select' and cmd = 'SELECT')
+    or not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'legal_document_publications' and policyname = 'legal_publication_admin_read' and cmd = 'SELECT') then
     raise exception 'Legal policy public projection or RLS protections are missing';
+  end if;
+  if not has_table_privilege('anon', 'public.public_legal_documents', 'SELECT')
+    or has_table_privilege('anon', 'public.legal_document_versions', 'SELECT')
+    or has_table_privilege('anon', 'public.legal_document_publications', 'SELECT')
+    or exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'legal_document_versions' and policyname = 'legal_versions_public_published_select')
+    or position('legal_document_publications' in pg_get_viewdef('public.public_legal_documents'::regclass, true)) = 0 then
+    raise exception 'Public policy reads must use the active-publication view without exposing draft or historical tables';
   end if;
   if has_table_privilege('anon', 'public.legal_documents', 'SELECT')
     or has_table_privilege('authenticated', 'public.legal_documents', 'INSERT')

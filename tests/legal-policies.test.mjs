@@ -7,6 +7,7 @@ const ui = await readFile(new URL('../src/pages/LegalPoliciesPage.tsx', import.m
 const blocks = await readFile(new URL('../src/lib/legalPolicies.tsx', import.meta.url), 'utf8');
 const lifecycle = await readFile(new URL('../supabase/migrations/20261220160000_legal_policy_lifecycle_acceptance.sql', import.meta.url), 'utf8');
 const acceptanceAdmin = await readFile(new URL('../src/components/PolicyAcceptanceAdmin.tsx', import.meta.url), 'utf8');
+const productionVerifier = await readFile(new URL('../scripts/verify-production-schema.sh', import.meta.url), 'utf8');
 test('legal schema has mutable documents and immutable version history', () => { assert.match(migration, /create table if not exists public\.legal_documents/); assert.match(migration, /create table if not exists public\.legal_document_versions/); assert.match(migration, /unique\(document_id, version\)/); assert.match(migration, /legal_documents_blocks_check/); });
 test('legal schema protects writes and exposes published projections only', () => { assert.match(migration, /revoke all on public\.legal_documents from anon, authenticated/); assert.match(migration, /using \(public\.is_platform_admin\(\)\)/); assert.match(migration, /published_at is not null/); assert.match(migration, /public_legal_documents/); });
 test('structured editor supports exactly all required block types and operations', () => { for (const type of ['DOCUMENT_TITLE','SECTION_HEADING','SUBHEADING','BODY_TEXT','BULLET_LIST','NUMBERED_LIST','IMPORTANT_NOTICE','FOOTER_TEXT','HYPERLINK']) assert.match(blocks, new RegExp(type)); for (const action of ['Duplicate','Delete','↑','↓','Publish new version','Save draft']) assert.match(ui, new RegExp(action.replace(/[↑↓]/g, '\\S+'))); });
@@ -44,4 +45,14 @@ test('API supports historical restore, unpublish, material-change configuration,
   assert.match(acceptanceAdmin, /Outstanding acknowledgements/);
   assert.match(acceptanceAdmin, /Acceptance history/);
   assert.match(acceptanceAdmin, /requireReacceptanceOnMaterialChange/);
+});
+
+test('production verifier requires public policy reads through active publications, not history-table access', () => {
+  const policyChecks = productionVerifier.slice(productionVerifier.indexOf("if to_regclass('public.public_legal_documents')"));
+  assert.match(policyChecks, /legal_versions_admin_select/);
+  assert.match(policyChecks, /legal_publication_admin_read/);
+  assert.match(policyChecks, /has_table_privilege\('anon', 'public\.public_legal_documents', 'SELECT'\)/);
+  assert.match(policyChecks, /has_table_privilege\('anon', 'public\.legal_document_versions', 'SELECT'\)/);
+  assert.match(policyChecks, /pg_get_viewdef\('public\.public_legal_documents'::regclass, true\)/);
+  assert.doesNotMatch(policyChecks, /policyname = 'legal_versions_public_published_select' and cmd = 'SELECT'/);
 });
