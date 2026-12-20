@@ -35,7 +35,7 @@ function getInitialTheme(): Theme {
 const footerRoutes = [
   ['/internships', 'Internships'], ['/deadlines', 'Deadlines'], ['/institutions', 'Institutions'], ['/students', 'Student directory'], ['/insights', 'Insights'],
   ['/events', 'Events'], ['/resources', 'Resources'], ['/skills', 'Skills'], ['/cv', 'CV Builder'], ['/report', 'Report guidance'], ['/logbook', 'Logbook'],
-  ['/about', 'About'], ['/contact', 'Contact'], ['/privacy', 'Privacy'], ['/terms', 'Terms'],
+  ['/about', 'About'], ['/contact', 'Contact'], ['/policies', 'Legal & Policies'], ['/privacy', 'Privacy'], ['/terms', 'Terms'],
 ] as const;
 
 const navigationGroups = [

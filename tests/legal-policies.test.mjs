@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+const migration = await readFile(new URL('../supabase/migrations/20261220150000_legal_policies_phase1.sql', import.meta.url), 'utf8');
+const api = await readFile(new URL('../supabase/functions/app-api/index.ts', import.meta.url), 'utf8');
+const ui = await readFile(new URL('../src/pages/LegalPoliciesPage.tsx', import.meta.url), 'utf8');
+const blocks = await readFile(new URL('../src/lib/legalPolicies.tsx', import.meta.url), 'utf8');
+test('legal schema has mutable documents and immutable version history', () => { assert.match(migration, /create table if not exists public\.legal_documents/); assert.match(migration, /create table if not exists public\.legal_document_versions/); assert.match(migration, /unique\(document_id, version\)/); assert.match(migration, /legal_documents_blocks_check/); });
+test('legal schema protects writes and exposes published projections only', () => { assert.match(migration, /revoke all on public\.legal_documents from anon, authenticated/); assert.match(migration, /using \(public\.is_platform_admin\(\)\)/); assert.match(migration, /published_at is not null/); assert.match(migration, /public_legal_documents/); });
+test('structured editor supports exactly all required block types and operations', () => { for (const type of ['DOCUMENT_TITLE','SECTION_HEADING','SUBHEADING','BODY_TEXT','BULLET_LIST','NUMBERED_LIST','IMPORTANT_NOTICE','FOOTER_TEXT','HYPERLINK']) assert.match(blocks, new RegExp(type)); for (const action of ['Duplicate','Delete','↑','↓','Publish version','Save draft']) assert.match(ui, new RegExp(action.replace(/[↑↓]/g, '\\S+'))); });
+test('API implementation derives admin identity and preserves publication versions', () => { assert.match(api, /mustAdmin\(\)/); assert.match(api, /legal_document_versions/); assert.match(api, /getPublishedLegalDocument/); assert.doesNotMatch(api, /payload\.userId/); });

@@ -116,6 +116,18 @@ const timeValue = (value: unknown, name: string, required = false): string | nul
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(result)) fail(400, 'INVALID_INPUT', `${name} must use HH:MM format.`);
   return result;
 };
+const LEGAL_BLOCK_TYPES = ['DOCUMENT_TITLE', 'SECTION_HEADING', 'SUBHEADING', 'BODY_TEXT', 'BULLET_LIST', 'NUMBERED_LIST', 'IMPORTANT_NOTICE', 'FOOTER_TEXT', 'HYPERLINK'] as const;
+function legalBlocks(value: unknown): Dict[] {
+  if (!Array.isArray(value) || value.length > 200) fail(400, 'INVALID_INPUT', 'Blocks must be a list of no more than 200 items.');
+  return value.map((item, index) => {
+    const row = object(item, `Block ${index + 1}`);
+    const type = enumValue(row.type, `Block ${index + 1} type`, [...LEGAL_BLOCK_TYPES]);
+    const content = text(row.content, `Block ${index + 1} content`, 20000);
+    const result: Dict = { id: typeof row.id === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(row.id) ? row.id : crypto.randomUUID(), type, content };
+    if (type === 'HYPERLINK') { const href = text(row.href, `Block ${index + 1} link`, 1000); if (!/^https:\/\//i.test(href)) fail(400, 'INVALID_INPUT', 'Hyperlink destinations must use HTTPS.'); result.href = href; }
+    return result;
+  });
+}
 const enumValue = (value: unknown, name: string, values: string[]): string => {
   const result = text(value, name, 80);
   if (!values.includes(result)) fail(400, 'INVALID_INPUT', `${name} is not supported.`);
@@ -4123,6 +4135,28 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       if (!data) return { slotKey, removed: false };
       await audit(ctx, 'website_image_assignment_removed', 'website_image_slot', slotKey, { assetId: (data as Dict).media_asset_id }, null);
       return { slotKey, removed: true };
+    }
+    case 'getPublishedLegalDocuments': {
+      const { data, error } = await client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY')).from('public_legal_documents').select('id,document_id,version,title,slug,description,blocks,published_at').order('title');
+      if (error) throw error; return { documents: (data ?? []).map((row) => camel(row)) };
+    }
+    case 'getPublishedLegalDocument': {
+      const slug = text(payload.slug, 'Policy slug', 160);
+      const { data, error } = await client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY')).from('public_legal_documents').select('id,document_id,version,title,slug,description,blocks,published_at').eq('slug', slug).order('version', { ascending: false }).limit(1).maybeSingle();
+      if (error) throw error; if (!data) fail(404, 'NOT_FOUND', 'This policy is not published or does not exist.'); return { document: camel(data) };
+    }
+    case 'listAdminLegalDocuments': {
+      mustAdmin(); const query = text(payload.query ?? '', 'Search', 120, false).toLowerCase(); const filter = payload.status ? enumValue(payload.status, 'Policy status', ['draft', 'published', 'archived']) : null;
+      let request = service().from('legal_documents').select('*').order('updated_at', { ascending: false }); if (filter) request = request.eq('status', filter);
+      const { data, error } = await request; if (error) throw error; const records = (data ?? []).filter((row) => !query || `${row.title} ${row.slug}`.toLowerCase().includes(query)); return { documents: records.map((row) => camel(row)) };
+    }
+    case 'saveLegalDocument': {
+      mustAdmin(); const documentId = payload.id ? uuid(payload.id, 'Policy ID') : null; const title = text(payload.title, 'Policy title', 240); const slug = text(payload.slug, 'Policy slug', 160); if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) fail(400, 'INVALID_INPUT', 'Policy slug must use lowercase letters, numbers, and hyphens.'); const description = text(payload.description, 'Policy description', 2000); const blocks = legalBlocks(payload.blocks); const nextStatus = enumValue(payload.status ?? 'draft', 'Policy status', ['draft', 'published', 'archived']);
+      const priorResult = documentId ? await service().from('legal_documents').select('*').eq('id', documentId).maybeSingle() : { data: null, error: null }; if (priorResult.error) throw priorResult.error; if (documentId && !priorResult.data) fail(404, 'NOT_FOUND', 'The policy was not found.'); const prior = priorResult.data as Dict | null; const now = new Date().toISOString();
+      const draft = { title, slug, description, blocks, status: nextStatus === 'published' ? 'published' : nextStatus, updated_by: actor!.id, updated_at: now, published_at: nextStatus === 'published' ? now : prior?.published_at ?? null };
+      const saved = documentId ? await service().from('legal_documents').update(draft).eq('id', documentId).select('*').single() : await service().from('legal_documents').insert(draft).select('*').single(); if (saved.error) throw saved.error; const record = saved.data as Dict;
+      if (nextStatus === 'published') { const nextVersion = Number(prior?.version ?? 0) + 1; const published = await service().from('legal_document_versions').insert({ document_id: record.id, version: nextVersion, title, slug, description, blocks, published_at: now, published_by: actor!.id }).select('*').single(); if (published.error) throw published.error; const updated = await service().from('legal_documents').update({ version: nextVersion, published_at: now, status: 'published', updated_at: now }).eq('id', record.id).select('*').single(); if (updated.error) throw updated.error; await audit(ctx, 'legal_policy_published', 'legal_document', String(record.id), prior, { version: nextVersion, status: 'published' }); return { document: camel(updated.data) }; }
+      await audit(ctx, documentId ? 'legal_policy_saved' : 'legal_policy_created', 'legal_document', String(record.id), prior, { status: nextStatus }); return { document: camel(record) };
     }
     case 'dashboard': return adminDashboard(ctx);
     case 'adminQueryRecords': return adminQuery(payload, ctx);
