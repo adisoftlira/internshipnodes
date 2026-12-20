@@ -7,7 +7,7 @@ export function UnauthorizedPage() {
       <PageHeading
         eyebrow="Restricted area"
         title="You do not have administrator access"
-        description="This account is registered for normal InternshipNodes platform access, but it has not been approved for administrative functions."
+        description="This account is registered for normal InternshipNode platform access, but it has not been approved for administrative functions."
       />
       <Card className="notice-card">
         <p className="muted">If you believe you should be an administrator, contact the platform owner. Administrator privileges are assigned by the platform team.</p>

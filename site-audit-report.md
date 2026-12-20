@@ -1,4 +1,4 @@
-# InternshipNodes Uganda — Site-wide missing-functionality audit
+# InternshipNode Uganda — Site-wide missing-functionality audit
 
 **Audit mode:** Read-only. No forms were submitted, no production records were changed, and no code was modified during this audit.
 
@@ -183,19 +183,19 @@ The repository shows implementations for many of these paths, but code presence 
 
 ## References
 
-[1]: https://aditernship.web.app/ "InternshipNodes Uganda homepage"
-[2]: https://aditernship.web.app/internships "InternshipNodes public placement browser"
-[3]: https://aditernship.web.app/deadlines "InternshipNodes deadline calendar and district selector"
-[4]: https://aditernship.web.app/institutions "InternshipNodes institution directory"
-[5]: https://aditernship.web.app/students "InternshipNodes privacy-controlled student directory"
-[6]: https://aditernship.web.app/insights "InternshipNodes placement insights"
-[7]: https://aditernship.web.app/resources "InternshipNodes resources page"
-[8]: https://aditernship.web.app/events "InternshipNodes events calendar"
-[9]: https://aditernship.web.app/cv "InternshipNodes CV guidance"
-[10]: https://aditernship.web.app/report "InternshipNodes report-writing tool"
-[11]: https://aditernship.web.app/dashboard "InternshipNodes account dashboard"
-[12]: https://aditernship.web.app/logbook "InternshipNodes logbook"
-[13]: https://aditernship.web.app/assessments "InternshipNodes assessment progress"
-[14]: https://aditernship.web.app/organization "InternshipNodes host organisation workspace"
-[15]: https://aditernship.web.app/coordinator "InternshipNodes university coordinator workspace"
-[16]: https://aditernship.web.app/notifications "InternshipNodes notifications"
+[1]: https://aditernship.web.app/ "InternshipNode Uganda homepage"
+[2]: https://aditernship.web.app/internships "InternshipNode public placement browser"
+[3]: https://aditernship.web.app/deadlines "InternshipNode deadline calendar and district selector"
+[4]: https://aditernship.web.app/institutions "InternshipNode institution directory"
+[5]: https://aditernship.web.app/students "InternshipNode privacy-controlled student directory"
+[6]: https://aditernship.web.app/insights "InternshipNode placement insights"
+[7]: https://aditernship.web.app/resources "InternshipNode resources page"
+[8]: https://aditernship.web.app/events "InternshipNode events calendar"
+[9]: https://aditernship.web.app/cv "InternshipNode CV guidance"
+[10]: https://aditernship.web.app/report "InternshipNode report-writing tool"
+[11]: https://aditernship.web.app/dashboard "InternshipNode account dashboard"
+[12]: https://aditernship.web.app/logbook "InternshipNode logbook"
+[13]: https://aditernship.web.app/assessments "InternshipNode assessment progress"
+[14]: https://aditernship.web.app/organization "InternshipNode host organisation workspace"
+[15]: https://aditernship.web.app/coordinator "InternshipNode university coordinator workspace"
+[16]: https://aditernship.web.app/notifications "InternshipNode notifications"

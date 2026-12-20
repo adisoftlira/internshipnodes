@@ -1,4 +1,4 @@
-# InternshipNodes seven-workstream audit
+# InternshipNode seven-workstream audit
 
 Date: 2026-12-16
 Repository: `adisoftlira/internshipnodes`

@@ -1,6 +1,6 @@
-# InternshipNodes Uganda
+# InternshipNode Uganda
 
-InternshipNodes Uganda is a React application hosted on Firebase Hosting. Supabase Auth provides identity, PostgreSQL stores application data, and the `app-api` Supabase Edge Function serves validated application workflows. Firebase remains for Hosting only; the removed Firebase database and Cloud Functions are not restored or migrated.
+InternshipNode Uganda is a React application hosted on Firebase Hosting. Supabase Auth provides identity, PostgreSQL stores application data, and the `app-api` Supabase Edge Function serves validated application workflows. Firebase remains for Hosting only; the removed Firebase database and Cloud Functions are not restored or migrated.
 
 ## Local development
 

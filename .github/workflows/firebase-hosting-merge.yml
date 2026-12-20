@@ -1,8 +1,8 @@
-name: Deploy InternshipNodes to production
+name: Deploy InternshipNode to production
 on:
   workflow_run:
     workflows:
-      - Apply InternshipNodes Supabase migrations
+      - Apply InternshipNode Supabase migrations
     types:
       - completed
     branches:
@@ -42,7 +42,7 @@ jobs:
           conclusion="$(jq -r '.conclusion // empty' <<<"$migration_json")"
           branch="$(jq -r '.head_branch // empty' <<<"$migration_json")"
           migration_sha="$(jq -r '.head_sha // empty' <<<"$migration_json")"
-          [[ "$workflow_name" == "Apply InternshipNodes Supabase migrations" && "$status" == "completed" && "$conclusion" == "success" && "$branch" == "main" ]] || { echo "::error::Production deployment requires a successful migration workflow on main"; exit 1; }
+          [[ "$workflow_name" == "Apply InternshipNode Supabase migrations" && "$status" == "completed" && "$conclusion" == "success" && "$branch" == "main" ]] || { echo "::error::Production deployment requires a successful migration workflow on main"; exit 1; }
           if [[ "$EVENT_NAME" == "workflow_run" && "$migration_sha" != "$EXPECTED_MIGRATION_SHA" ]]; then echo "::error::Migration workflow event SHA does not match its run"; exit 1; fi
           checked_out_sha="$(git rev-parse HEAD)"
           [[ "$checked_out_sha" == "$migration_sha" ]] || { echo "::error::Checked-out source does not match the migrated commit"; exit 1; }

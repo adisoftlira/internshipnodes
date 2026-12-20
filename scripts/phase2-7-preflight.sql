@@ -1,4 +1,4 @@
--- InternshipNodes Uganda Phase 2.7 preparation preflight.
+-- InternshipNode Uganda Phase 2.7 preparation preflight.
 -- READ ONLY: run in a read-only transaction with an authorized catalog-visible role.
 -- Queries return catalog metadata or aggregate Auth counts only; no private user
 -- fields or migration-control contents are selected. Every query has LIMIT.

@@ -1,4 +1,4 @@
-# InternshipNodes backend reset plan
+# InternshipNode backend reset plan
 
 ## Phase 1 completed here
 

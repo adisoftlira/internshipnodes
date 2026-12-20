@@ -1,6 +1,6 @@
 # Homepage photo sources
 
-These bundled defaults are authentic stock photographs, not depictions of InternshipNodes members, students, or partner organisations. They are presented as illustrative editorial imagery and are replaceable by administrators through the existing Media Library website-image slots. Public deployment and assignment changes still use the platform's current Media Library flow.
+These bundled defaults are authentic stock photographs, not depictions of InternshipNode members, students, or partner organisations. They are presented as illustrative editorial imagery and are replaceable by administrators through the existing Media Library website-image slots. Public deployment and assignment changes still use the platform's current Media Library flow.
 
 The photographs were selected from Unsplash free-photo results and optimized locally as responsive WebP files. Unsplash's license permits free commercial and non-commercial use without permission or attribution, while attribution is appreciated: <https://unsplash.com/license>.
 

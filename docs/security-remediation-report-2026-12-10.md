@@ -1,6 +1,6 @@
 # RedSentinel security remediation report
 
-**Application:** InternshipNodes / Aditernship  
+**Application:** InternshipNode / Aditernship
 **Assessment date:** 10 December 2026  
 **Production site:** https://aditernship.web.app/  
 **Supabase project:** `stgxmbocnxpchndpdutr`  

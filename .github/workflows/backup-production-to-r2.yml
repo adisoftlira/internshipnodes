@@ -1,4 +1,4 @@
-name: Backup InternshipNodes production database to R2
+name: Backup InternshipNode production database to R2
 
 on:
   workflow_dispatch:

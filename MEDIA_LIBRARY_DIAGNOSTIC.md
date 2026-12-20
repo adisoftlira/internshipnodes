@@ -1,4 +1,4 @@
-# InternshipNodes Media Library lifecycle diagnostic
+# InternshipNode Media Library lifecycle diagnostic
 
 **The lifecycle changes are on `fix/media-library-upload-deletion-lifecycle-20261214`, but they are not verified end to end.** The branch is based on current `main` at SHA `09ff083692d350431be74901e18224125f283709`. `pnpm test:all` passes, including typecheck, production build, lint, and all repository test groups. A real upload, retrieval, and deletion still require a non-production Supabase project and R2 bucket. This sandbox has no such target. The branch was not deployed or used for production operations.
 

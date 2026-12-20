@@ -1,4 +1,4 @@
-# InternshipNodes Uganda schema reconciliation
+# InternshipNode Uganda schema reconciliation
 
 Status: applied and verified on the intended Supabase project. No secret or GitHub variable was changed. The database migration workflow completed successfully, and the existing application deployment workflow completed successfully.
 

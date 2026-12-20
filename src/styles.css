@@ -382,7 +382,7 @@ th { color: var(--muted); font-size: .74rem; font-weight: 700; text-transform: u
   .site-main section.reveal-ready.reveal-visible > .home-journey > .card { animation: none; }
 }
 
-/* InternshipNodes editorial redesign layer */
+/* InternshipNode editorial redesign layer */
 .mobile-menu-button { display: none; width: 40px; height: 40px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font-size: 1.1rem; }
 .editorial-hero { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(300px, .92fr); gap: clamp(28px, 6vw, 78px); align-items: center; min-height: 560px; padding: 54px 0 70px; }
 .editorial-hero__copy h1 { max-width: 780px; font-size: clamp(3.3rem, 7vw, 6.6rem); font-weight: 600; }
@@ -558,7 +558,7 @@ th { padding:10px 12px; border-bottom:1.5px solid var(--ink); font:700 .7rem 'DM
 td { padding:14px 12px; border-bottom:1px solid var(--line); }
 .notice-card,.form-alert { border:1.5px solid var(--t); border-radius:14px; background:#d4552b12; }
 .auth-shell { grid-template-columns:1fr 1.2fr; max-width:none; margin:0 -24px; gap:0; }
-.auth-shell::before { content:'InternshipNodes'; display:block; grid-column:1; grid-row:1; background:var(--g2); color:var(--on); min-height:calc(100vh - 68px); padding:64px 52px; font:500 clamp(2rem,4.5vw,3.4rem)/1.05 'Fraunces',Georgia,serif; }
+.auth-shell::before { content:'InternshipNode'; display:block; grid-column:1; grid-row:1; background:var(--g2); color:var(--on); min-height:calc(100vh - 68px); padding:64px 52px; font:500 clamp(2rem,4.5vw,3.4rem)/1.05 'Fraunces',Georgia,serif; }
 .auth-shell > * { grid-column:2; }
 .signup-page > .page-heading { max-width:1180px; margin:auto; }
 .signup-form-card { border:0; border-radius:0; padding:56px 52px; background:var(--paper); }
