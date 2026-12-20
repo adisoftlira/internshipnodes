@@ -217,14 +217,30 @@ export function SignupPage() {
               }),
         });
       }
+      const registrationPolicies: Array<{ versionId: string; workflow: 'registration' }> = [];
+      for (const slug of ['terms-of-service', 'privacy-policy']) {
+        try {
+          const result = await callApi<{ document: { id: string } }>('getPublishedLegalDocument', { slug });
+          registrationPolicies.push({ versionId: result.document.id, workflow: 'registration' });
+        } catch { /* A draft or unpublished policy is never treated as published acceptance evidence. */ }
+      }
       const { data, error: signupError } = await supabase.auth.signUp({
         email: email.trim(),
         password,
         options: { data: metadata, emailRedirectTo: `${window.location.origin}/auth/callback` },
       });
       if (signupError) throw signupError;
+      if (registrationPolicies.length) localStorage.setItem('internshipnode_pending_policy_acceptances', JSON.stringify(registrationPolicies));
       if (!data.session?.access_token) {
-        setMessage(`Confirmation email sent to ${email.trim()}.`);
+        setMessage(`Confirmation email sent to ${email.trim()}. After confirming, review and complete any policy acknowledgements.`);
+        setStep(4);
+        return;
+      }
+      try {
+        for (const policy of registrationPolicies) await callApi('acceptLegalPolicyVersion', policy, data.session.access_token);
+        localStorage.removeItem('internshipnode_pending_policy_acceptances');
+      } catch {
+        setMessage('Your account was created, but a policy changed while you registered. Sign in and review the latest published version before continuing.');
         setStep(4);
         return;
       }

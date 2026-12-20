@@ -1059,6 +1059,21 @@ function validatedCvContent(value: unknown): Dict {
   return normalized;
 }
 
+async function adminLegalAcceptanceOverview(ctx: Context): Promise<Dict> {
+  const actor = ctx.actor;
+  if (!actor) fail(401, 'UNAUTHENTICATED', 'Sign in to continue.');
+  admin(actor);
+  const service = ctx.service;
+      const [profiles, documents, requirements, acceptances] = await Promise.all([
+        service().from('profiles').select('id,display_name,email,role,status'), service().from('legal_documents').select('id,title,slug'), service().from('legal_policy_requirements').select('document_id,workflow,required,affected_roles'), service().from('legal_policy_acceptances').select('id,user_id,document_id,version_id,accepted_at,acceptance_method,workflow').order('accepted_at', { ascending: false }).limit(20000),
+      ]); for (const result of [profiles, documents, requirements, acceptances]) if (result.error) throw result.error;
+      const current = await service().from('legal_document_publications').select('document_id,version_id'); if (current.error) throw current.error;
+      const versionRows = current.data?.length ? await service().from('legal_document_versions').select('id,requires_reacceptance').in('id', current.data.map((item) => item.version_id)) : { data: [], error: null }; if (versionRows.error) throw versionRows.error; const versionMap = new Map((versionRows.data ?? []).map((item) => [item.id, item.requires_reacceptance]));
+      const pending: Dict[] = []; for (const profile of profiles.data ?? []) for (const publication of current.data ?? []) { const rule = (requirements.data ?? []).find((item) => item.document_id === publication.document_id); if (!rule?.required || (rule.affected_roles?.length && !rule.affected_roles.includes(profile.role))) continue; const reaccept = rule.require_reacceptance_on_material_change && versionMap.get(publication.version_id) === true; if ((acceptances.data ?? []).some((item) => item.user_id === profile.id && item.document_id === publication.document_id && item.workflow === rule.workflow && (!reaccept || item.version_id === publication.version_id))) continue; pending.push({ userId: profile.id, displayName: profile.display_name, email: profile.email, role: profile.role, documentId: publication.document_id, policyTitle: (documents.data ?? []).find((doc) => doc.id === publication.document_id)?.title, versionId: publication.version_id, workflow: rule.workflow }); }
+      const userMap = new Map((profiles.data ?? []).map((profile) => [profile.id, { displayName: profile.display_name, email: profile.email, role: profile.role }]));
+      return { outstanding: pending, acceptances: (acceptances.data ?? []).map((item) => ({ ...camel(item), user: userMap.get(item.user_id) ?? null })), requirements: (requirements.data ?? []).map((item) => ({ ...camel(item), title: (documents.data ?? []).find((doc) => doc.id === item.document_id)?.title ?? 'Policy' })) };
+}
+
 async function runAction(action: string, payload: Dict, ctx: Context): Promise<unknown> {
   const actor = ctx.actor;
   const db = actor?.client;
@@ -4137,27 +4152,84 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       return { slotKey, removed: true };
     }
     case 'getPublishedLegalDocuments': {
-      const { data, error } = await client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY')).from('public_legal_documents').select('id,document_id,version,title,slug,description,blocks,published_at').order('title');
+      const { data, error } = await client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY')).from('public_legal_documents').select('id,document_id,version,title,slug,description,blocks,published_at,change_summary,requires_reacceptance').order('title');
       if (error) throw error; return { documents: (data ?? []).map((row) => camel(row)) };
     }
     case 'getPublishedLegalDocument': {
       const slug = text(payload.slug, 'Policy slug', 160);
-      const { data, error } = await client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY')).from('public_legal_documents').select('id,document_id,version,title,slug,description,blocks,published_at').eq('slug', slug).order('version', { ascending: false }).limit(1).maybeSingle();
+      const { data, error } = await client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY')).from('public_legal_documents').select('id,document_id,version,title,slug,description,blocks,published_at,change_summary,requires_reacceptance').eq('slug', slug).maybeSingle();
       if (error) throw error; if (!data) fail(404, 'NOT_FOUND', 'This policy is not published or does not exist.'); return { document: camel(data) };
     }
     case 'listAdminLegalDocuments': {
       mustAdmin(); const query = text(payload.query ?? '', 'Search', 120, false).toLowerCase(); const filter = payload.status ? enumValue(payload.status, 'Policy status', ['draft', 'published', 'archived']) : null;
-      let request = service().from('legal_documents').select('id,title,slug,description,blocks,status,version,created_at,updated_at,published_at,updated_by').order('updated_at', { ascending: false }); if (filter) request = request.eq('status', filter);
+      let request = service().from('legal_documents').select('id,title,slug,description,blocks,status,version,created_at,updated_at,published_at,updated_by,unpublished_at,unpublished_by').order('updated_at', { ascending: false }); if (filter) request = request.eq('status', filter);
       const { data, error } = await request; if (error) throw error; const records = (data ?? []).filter((row) => !query || `${row.title} ${row.slug}`.toLowerCase().includes(query)); return { documents: records.map((row) => camel(row)) };
     }
     case 'saveLegalDocument': {
       mustAdmin(); const documentId = payload.id ? uuid(payload.id, 'Policy ID') : null; const title = text(payload.title, 'Policy title', 240); const slug = text(payload.slug, 'Policy slug', 160); if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) fail(400, 'INVALID_INPUT', 'Policy slug must use lowercase letters, numbers, and hyphens.'); const description = text(payload.description, 'Policy description', 2000); const blocks = legalBlocks(payload.blocks); const nextStatus = enumValue(payload.status ?? 'draft', 'Policy status', ['draft', 'published', 'archived']);
-      const priorResult = documentId ? await service().from('legal_documents').select('id,title,slug,description,blocks,status,version,created_at,updated_at,published_at,updated_by').eq('id', documentId).maybeSingle() : { data: null, error: null }; if (priorResult.error) throw priorResult.error; if (documentId && !priorResult.data) fail(404, 'NOT_FOUND', 'The policy was not found.'); const prior = priorResult.data as Dict | null; const now = new Date().toISOString();
-      const draft = { title, slug, description, blocks, status: nextStatus === 'published' ? 'published' : nextStatus, updated_by: actor!.id, updated_at: now, published_at: nextStatus === 'published' ? now : prior?.published_at ?? null };
+      const priorResult = documentId ? await service().from('legal_documents').select('id,title,slug,description,blocks,status,version,created_at,updated_at,published_at,updated_by').eq('id', documentId).maybeSingle() : { data: null, error: null }; if (priorResult.error) throw priorResult.error; if (documentId && !priorResult.data) fail(404, 'NOT_FOUND', 'The policy was not found.'); const prior = priorResult.data as Dict | null;
+      const now = new Date().toISOString(); const draft = { title, slug, description, blocks, status: nextStatus === 'published' ? 'draft' : nextStatus, updated_by: actor!.id, updated_at: now };
       const saved = documentId ? await service().from('legal_documents').update(draft).eq('id', documentId).select('id,title,slug,description,blocks,status,version,created_at,updated_at,published_at,updated_by').single() : await service().from('legal_documents').insert(draft).select('id,title,slug,description,blocks,status,version,created_at,updated_at,published_at,updated_by').single(); if (saved.error) throw saved.error; const record = saved.data as Dict;
-      if (nextStatus === 'published') { const nextVersion = Number(prior?.version ?? 0) + 1; const published = await service().from('legal_document_versions').insert({ document_id: record.id, version: nextVersion, title, slug, description, blocks, published_at: now, published_by: actor!.id }).select('id,document_id,version,title,slug,description,blocks,published_at,published_by').single(); if (published.error) throw published.error; const updated = await service().from('legal_documents').update({ version: nextVersion, published_at: now, status: 'published', updated_at: now }).eq('id', record.id).select('id,title,slug,description,blocks,status,version,created_at,updated_at,published_at,updated_by').single(); if (updated.error) throw updated.error; await audit(ctx, 'legal_policy_published', 'legal_document', String(record.id), prior, { version: nextVersion, status: 'published' }); return { document: camel(updated.data) }; }
+      if (nextStatus === 'published') {
+        const summary = text(payload.changeSummary ?? 'Policy update', 'Change summary', 1000);
+        const materialChange = payload.materialChange === true;
+        const publication = await service().rpc('publish_legal_document', { p_document_id: record.id, p_actor_id: actor!.id, p_change_summary: summary, p_source_version_id: null, p_requires_reacceptance: materialChange });
+        if (publication.error) throw publication.error;
+        await audit(ctx, 'legal_policy_published', 'legal_document', String(record.id), prior, { version: (publication.data as Dict).version, status: 'published', change_summary: summary });
+        const ruleResult = await service().from('legal_policy_requirements').select('workflow,required,require_reacceptance_on_material_change,affected_roles,material_change_description').eq('document_id', record.id).maybeSingle();
+        if (ruleResult.error) throw ruleResult.error;
+        if (ruleResult.data?.required && ruleResult.data.require_reacceptance_on_material_change && materialChange) {
+          const audience = await service().from('profiles').select('id,role').eq('status', 'active').in('role', ruleResult.data.affected_roles?.length ? ruleResult.data.affected_roles : ['student','hostSupervisor','universityCoordinator']);
+          if (audience.error) throw audience.error;
+          const version = publication.data as Dict;
+          for (const recipient of audience.data ?? []) {
+            try { await notify(ctx, recipient.id, 'legal_policy_reacceptance_required', 'Policy update requires your review', `${title} version ${version.version} is now published. ${ruleResult.data.material_change_description || summary} Review the exact policy version and acknowledge it to continue.`, `/policies/${slug}`, `legal-policy:${record.id}:${version.version}:${recipient.id}`); }
+            catch (notificationError) { console.error(JSON.stringify({ event: 'legal_policy_notice_queue_failed', documentId: record.id, recipientId: recipient.id, code: notificationError instanceof Error ? notificationError.name : 'UNKNOWN' })); }
+          }
+        }
+        const { data: refreshed, error } = await service().from('legal_documents').select('id,title,slug,description,blocks,status,version,created_at,updated_at,published_at,updated_by').eq('id', record.id).single(); if (error) throw error; return { document: camel(refreshed) };
+      }
+      if (nextStatus === 'archived') { const result = await service().rpc('unpublish_legal_document', { p_document_id: record.id, p_actor_id: actor!.id, p_archive: true }); if (result.error) throw result.error; await audit(ctx, 'legal_policy_archived', 'legal_document', String(record.id), prior, { status: 'archived' }); }
       await audit(ctx, documentId ? 'legal_policy_saved' : 'legal_policy_created', 'legal_document', String(record.id), prior, { status: nextStatus }); return { document: camel(record) };
     }
+    case 'getAdminLegalPolicyVersions': {
+      mustAdmin(); const id = uuid(payload.id, 'Policy ID'); const { data, error } = await service().from('legal_document_versions').select('id,document_id,version,title,slug,description,blocks,published_at,published_by,change_summary,requires_reacceptance').eq('document_id', id).order('version', { ascending: false }); if (error) throw error; return { versions: (data ?? []).map((row) => camel(row)) };
+    }
+    case 'unpublishLegalDocument': {
+      mustAdmin(); const id = uuid(payload.id, 'Policy ID'); const archive = payload.archive === true; const before = await service().from('legal_documents').select('id,status,version,title').eq('id', id).maybeSingle(); if (before.error) throw before.error; if (!before.data) fail(404, 'NOT_FOUND', 'The policy was not found.'); const result = await service().rpc('unpublish_legal_document', { p_document_id: id, p_actor_id: actor!.id, p_archive: archive }); if (result.error) throw result.error; await audit(ctx, archive ? 'legal_policy_archived' : 'legal_policy_unpublished', 'legal_document', id, before.data, { status: archive ? 'archived' : 'draft' }); return { ok: true };
+    }
+    case 'restoreLegalDocumentVersion': {
+      mustAdmin(); const id = uuid(payload.id, 'Policy ID'); const versionId = uuid(payload.versionId, 'Historical version ID'); const summary = text(payload.changeSummary ?? 'Historical version restored', 'Change summary', 1000); const result = await service().rpc('publish_legal_document', { p_document_id: id, p_actor_id: actor!.id, p_change_summary: `Restored historical content: ${summary}`, p_source_version_id: versionId, p_requires_reacceptance: payload.materialChange === true }); if (result.error) throw result.error; await audit(ctx, 'legal_policy_restored', 'legal_document', id, null, { source_version_id: versionId, version: (result.data as Dict).version }); return { version: camel(result.data) };
+    }
+    case 'updateLegalPolicyRequirement': {
+      mustAdmin(); const documentId = uuid(payload.documentId, 'Policy ID');
+      const workflow = enumValue(payload.workflow, 'Workflow', ['registration', 'academic_services_request', 'provider_assignment', 'general']);
+      if (typeof payload.required !== 'boolean' || typeof payload.requireReacceptanceOnMaterialChange !== 'boolean') fail(400, 'INVALID_INPUT', 'Acknowledgement settings are invalid.');
+      if (!Array.isArray(payload.affectedRoles) || payload.affectedRoles.length > 8 || payload.affectedRoles.some((role) => !['student','hostSupervisor','universityCoordinator','institutionAdmin','platformAdmin'].includes(String(role)))) fail(400, 'INVALID_INPUT', 'Affected roles are invalid.');
+      const prior = await service().from('legal_policy_requirements').select('document_id,workflow,required,require_reacceptance_on_material_change,affected_roles,material_change_description,updated_at,updated_by').eq('document_id', documentId).maybeSingle(); if (prior.error) throw prior.error;
+      const { data, error } = await service().from('legal_policy_requirements').upsert({ document_id: documentId, workflow, required: payload.required, require_reacceptance_on_material_change: payload.requireReacceptanceOnMaterialChange, affected_roles: payload.affectedRoles, material_change_description: text(payload.materialChangeDescription ?? '', 'Material change description', 1000, false) || null, updated_at: new Date().toISOString(), updated_by: actor!.id }, { onConflict: 'document_id' }).select('document_id,workflow,required,require_reacceptance_on_material_change,affected_roles,material_change_description,updated_at,updated_by').single();
+      if (error) throw error; await audit(ctx, 'legal_policy_reacceptance_configured', 'legal_document', documentId, prior.data, data); return { requirement: camel(data) };
+    }
+    case 'getRequiredPolicyAcceptances': {
+      if (!actor) fail(401, 'UNAUTHENTICATED', 'Sign in to continue.');
+      const [policies, requirements, acceptances] = await Promise.all([
+        service().from('public_legal_documents').select('id,document_id,version,title,slug,description,blocks,published_at,change_summary,requires_reacceptance'),
+        service().from('legal_policy_requirements').select('document_id,workflow,required,require_reacceptance_on_material_change,affected_roles'),
+        service().from('legal_policy_acceptances').select('document_id,version_id,workflow,accepted_at').eq('user_id', actor!.id),
+      ]);
+      for (const result of [policies, requirements, acceptances]) if (result.error) throw result.error;
+      const required = (policies.data ?? []).flatMap((policy) => { const rule = (requirements.data ?? []).find((item) => item.document_id === policy.document_id); if (!rule?.required || (rule.affected_roles?.length && !rule.affected_roles.includes(actor!.profile.role))) return []; const reaccept = rule.require_reacceptance_on_material_change && policy.requires_reacceptance; const ok = (acceptances.data ?? []).some((item) => item.document_id === policy.document_id && item.workflow === rule.workflow && (!reaccept || item.version_id === policy.id)); return ok ? [] : [{ ...camel(policy), workflow: rule.workflow }]; });
+      return { policies: required };
+    }
+    case 'acceptLegalPolicyVersion': {
+      if (!actor) fail(401, 'UNAUTHENTICATED', 'Sign in to continue.');
+      const versionId = uuid(payload.versionId, 'Policy version ID'); const workflow = enumValue(payload.workflow, 'Acceptance workflow', ['registration', 'academic_services_request', 'provider_assignment', 'general']);
+      const version = await service().from('legal_document_versions').select('id,document_id,version').eq('id', versionId).maybeSingle(); if (version.error) throw version.error; if (!version.data) fail(404, 'NOT_FOUND', 'The policy version was not found.');
+      const current = await service().from('legal_document_publications').select('version_id').eq('document_id', version.data.document_id).maybeSingle(); if (current.error) throw current.error; if (current.data?.version_id !== versionId) fail(409, 'STALE_POLICY_VERSION', 'This policy changed. Review the latest published version before accepting.');
+      const rule = await service().from('legal_policy_requirements').select('workflow,required,affected_roles').eq('document_id', version.data.document_id).maybeSingle(); if (rule.error) throw rule.error; if (rule.data?.workflow !== workflow) fail(400, 'INVALID_WORKFLOW', 'The acknowledgement does not match this policy workflow.'); if (rule.data?.affected_roles?.length && !rule.data.affected_roles.includes(actor!.profile.role)) fail(403, 'FORBIDDEN', 'This policy acknowledgement is not applicable to your account.');
+      const inserted = await db!.from('legal_policy_acceptances').insert({ user_id: actor!.id, document_id: version.data.document_id, version_id: versionId, acceptance_method: 'explicit_checkbox', workflow }).select('id,document_id,version_id,accepted_at,acceptance_method,workflow').single(); if (inserted.error) { if (inserted.error.code === '23505') return { accepted: true, alreadyAccepted: true }; throw inserted.error; } return { accepted: true, acceptance: camel(inserted.data) };
+    }
+    case 'adminLegalAcceptanceOverview': { mustAdmin(); return await adminLegalAcceptanceOverview(ctx); }
     case 'dashboard': return adminDashboard(ctx);
     case 'adminQueryRecords': return adminQuery(payload, ctx);
     case 'adminOperationalQuery': return adminOperationalQuery(payload, ctx);
