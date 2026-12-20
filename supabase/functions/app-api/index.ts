@@ -4094,7 +4094,9 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const now = new Date().toISOString();
       const row = { slot_key: slotKey, media_asset_id: assetId, alt_text: altText, status, updated_by: actor!.id, updated_at: now, published_at: status === 'published' ? now : null };
       const { data, error } = await service().from('website_image_assignments').upsert(row, { onConflict: 'slot_key' }).select('slot_key,media_asset_id,alt_text,status,published_at,updated_at').single();
-      if (error?.code === '23514' && error.message === 'Media asset is no longer available for assignment') {
+      // The active-asset trigger protects assignments from a cleanup race.
+      // Supabase may decorate its database message, so match the stable SQLSTATE.
+      if (error?.code === '23514') {
         fail(409, 'MEDIA_ASSET_UNAVAILABLE', 'The selected image was removed or became unavailable while you were saving. Refresh the Media Library, choose an active image, and retry the assignment.');
       }
       if (error?.code === '23503') {

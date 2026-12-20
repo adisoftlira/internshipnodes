@@ -279,8 +279,12 @@ export function AdminPage() {
       clearApiCaches();
       try {
         const slotKey = `placement:${savedId}`;
-        if (imageAssetId) await callAdminApi('saveWebsiteImageAssignment', { slotKey, assetId: imageAssetId, status: listing.status === 'published' ? 'published' : 'draft' });
-        else if (originalImageAssetId) await callAdminApi('removeWebsiteImageAssignment', { slotKey });
+        // Do not rewrite an unchanged assignment during an ordinary listing edit.
+        // Explicit image changes still go through authoritative server validation.
+        if (imageAssetId !== originalImageAssetId) {
+          if (imageAssetId) await callAdminApi('saveWebsiteImageAssignment', { slotKey, assetId: imageAssetId, status: listing.status === 'published' ? 'published' : 'draft' });
+          else if (originalImageAssetId) await callAdminApi('removeWebsiteImageAssignment', { slotKey });
+        }
       } catch (cause) {
         setEditingListingId(savedId);
         setListing({ ...listing, originalImageAssetId });
