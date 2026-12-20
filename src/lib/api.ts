@@ -19,7 +19,7 @@ const READ_ACTIONS = new Set([
   'whoAmI',
   'getPublicInternshipListings', 'getPublicInternshipDetail', 'getPublicContent', 'getPublicSitePage',
   'getPublicSiteSettings', 'getPublicInstitutions', 'getPublicInstitutionDetail', 'getPublicOrganizations', 'getPublicOrganizationDetail', 'getPublicInsights', 'getPublicStudentDirectory', 'getPublicStudentProfile',
-  'getPublicSiteImages',
+  'getPublicSiteImages', 'getPublishedLegalDocuments', 'getPublishedLegalDocument',
   'getMyDashboard', 'getMyOrganizationProfile', 'getMyInstitutionProfile', 'getMyLogbookWorkspace', 'getMyCoordinatorWorkspace', 'getMyCoordinatorVisits',
   'getMyCvDocuments', 'getMyCvDocument',
   'getMySkills',
@@ -34,7 +34,7 @@ const READ_ACTIONS = new Set([
 const PUBLIC_CACHE_ACTIONS = new Set([
   'getPublicInternshipListings', 'getPublicInternshipDetail', 'getPublicContent', 'getPublicSitePage',
   'getPublicSiteSettings', 'getPublicInstitutions', 'getPublicInstitutionDetail', 'getPublicOrganizations', 'getPublicOrganizationDetail', 'getPublicInsights',
-  'getPublicSiteImages',
+  'getPublicSiteImages', 'getPublishedLegalDocuments', 'getPublishedLegalDocument',
 ]);
 const inFlight = new Map<string, Promise<unknown>>();
 const responseCache = new Map<string, { expiresAt: number; data: unknown }>();

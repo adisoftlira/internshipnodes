@@ -23,6 +23,8 @@ const AdminPage = lazy(() => import('./pages/AdminPage').then((module) => ({ def
 const UnauthorizedPage = lazy(() => import('./pages/UnauthorizedPage').then((module) => ({ default: module.UnauthorizedPage })));
 const PrivacyPage = lazy(() => import('./pages/PolicyPages').then((module) => ({ default: module.PrivacyPage })));
 const TermsPage = lazy(() => import('./pages/PolicyPages').then((module) => ({ default: module.TermsPage })));
+const LegalPoliciesPage = lazy(() => import('./pages/LegalPoliciesPage').then((module) => ({ default: module.PublicLegalPoliciesPage })));
+const LegalPolicyPage = lazy(() => import('./pages/LegalPoliciesPage').then((module) => ({ default: module.PublicLegalPolicyPage })));
 const ProfilePage = lazy(() => import('./pages/ProfilePage').then((module) => ({ default: module.ProfilePage })));
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage').then((module) => ({ default: module.NotificationsPage })));
 const CoordinatorDashboardPage = lazy(() => import('./pages/CoordinatorDashboardPage').then((module) => ({ default: module.CoordinatorDashboardPage })));
@@ -103,6 +105,8 @@ function AppRoutes() {
               <Route path="/login" element={<Navigate to={authModalPath} replace state={routeState} />} />
               <Route path="/signup" element={<Navigate to={authModalPath} replace state={routeState} />} />
               <Route path="/terms" element={<TermsPage />} />
+              <Route path="/policies" element={<LegalPoliciesPage />} />
+              <Route path="/policies/:slug" element={<LegalPolicyPage />} />
               <Route path="/privacy" element={<PrivacyPage />} />
               <Route path="/auth/callback" element={<EmailConfirmationPage />} />
               <Route path="/newsletter/confirm" element={<NewsletterPage mode="confirm" />} />

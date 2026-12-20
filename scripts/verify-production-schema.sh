@@ -42,7 +42,8 @@ insert into expected_migrations(version) values
   ('20261219093500'),
   ('20261219100000'),
   ('20261219110000'),
-  ('20261220133200');
+  ('20261220133200'),
+  ('20261220150000');
 
 do $$
 declare missing text;
@@ -69,7 +70,7 @@ insert into expected_tables(name) values
   ('student_skills'), ('skill_endorsements'), ('media_collections'),
   ('media_collection_assets'), ('website_image_collection_mappings'),
   ('student_cv_documents'), ('student_cv_evidence'), ('email_categories'), ('email_preferences'), ('email_preference_events'),
-  ('email_suppressions'), ('newsletter_subscription_events'), ('email_templates'), ('email_campaigns'), ('email_provider_events'), ('email_one_off_messages');
+  ('email_suppressions'), ('newsletter_subscription_events'), ('email_templates'), ('email_campaigns'), ('email_provider_events'), ('email_one_off_messages'), ('legal_documents'), ('legal_document_versions');
 
 do $$
 declare missing text;
@@ -673,6 +674,17 @@ begin
   if has_table_privilege('anon', 'public.email_suppressions', 'SELECT')
     or has_table_privilege('anon', 'public.newsletter_subscription_events', 'SELECT') then
     raise exception 'Newsletter suppression and event data must not be public';
+  end if;
+  if to_regclass('public.public_legal_documents') is null
+    or not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'legal_documents' and policyname = 'legal_documents_admin_write' and cmd = 'ALL')
+    or not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'legal_document_versions' and policyname = 'legal_versions_public_published_select' and cmd = 'SELECT') then
+    raise exception 'Legal policy public projection or RLS protections are missing';
+  end if;
+  if has_table_privilege('anon', 'public.legal_documents', 'SELECT')
+    or has_table_privilege('authenticated', 'public.legal_documents', 'INSERT')
+    or has_table_privilege('authenticated', 'public.legal_documents', 'UPDATE')
+    or has_table_privilege('authenticated', 'public.legal_document_versions', 'INSERT') then
+    raise exception 'Legal policy writes must remain server-side and admin-authorized';
   end if;
 end $$;
 
