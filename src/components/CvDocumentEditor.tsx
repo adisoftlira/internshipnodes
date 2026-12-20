@@ -21,6 +21,8 @@ import {
   createMyCvEvidence,
   deleteMyCvEvidence,
   type CvEvidence,
+  type CvEvidenceDocumentType,
+  updateMyCvEvidence,
 } from '../lib/cvDocuments';
 
 const SAVE_DELAY_MS = 700;
@@ -147,7 +149,7 @@ function LongField({ id, label, value, onChange, placeholder, maxLength = 3000, 
 
 function EvidencePicker({ record, evidenceType = 'certificate', evidence, onChange, onEvidenceAdded, onEvidenceRemoved }: {
   record: { id: string; title: string; organization: string; date?: string; evidenceId?: string };
-  evidenceType?: 'certificate' | 'award';
+  evidenceType?: 'academic' | 'certificate' | 'award';
   evidence: CvEvidence[];
   onChange: (evidenceId: string) => void;
   onEvidenceAdded: (item: CvEvidence) => void;
@@ -160,20 +162,25 @@ function EvidencePicker({ record, evidenceType = 'certificate', evidence, onChan
   const availableEvidence = Array.isArray(evidence) ? evidence : [];
   const selected = availableEvidence.find((item) => item.id === record.evidenceId);
   const inputId = `${evidenceType}-evidence-file-${record.id}`;
+  const academicTypes: CvEvidenceDocumentType[] = ['academic_certificate', 'academic_transcript', 'diploma', 'degree_certificate'];
+  const allowedTypes = evidenceType === 'award' ? ['award_recognition'] as CvEvidenceDocumentType[] : evidenceType === 'certificate' ? ['professional_certification'] as CvEvidenceDocumentType[] : academicTypes;
+  const typeLabel = (value: CvEvidenceDocumentType | null | undefined) => ({ academic_certificate: 'Academic certificate', academic_transcript: 'Academic transcript', diploma: 'Diploma', degree_certificate: 'Degree certificate', professional_certification: 'Professional certification', award_recognition: 'Award or recognition', other_supporting: 'Other supporting document' } as Record<string, string>)[value ?? ''] ?? 'Unclassified legacy document';
+  const defaultType = allowedTypes[0];
 
   async function upload() {
     if (!file) return;
     setBusy(true); setError(''); setProgress(0);
     let created: CvEvidence | null = null;
+    let createdNew = false;
     try {
-      const createdResult = await createMyCvEvidence({ title: record.title || file.name, evidenceType, issuer: record.organization, issueDate: record.date });
-      created = createdResult.evidence;
+      if (selected) created = selected;
+      else { const createdResult = await createMyCvEvidence({ title: record.title || file.name, evidenceType: evidenceType === 'award' ? 'award' : 'certificate', documentType: defaultType, issuer: record.organization, issueDate: record.date }); created = createdResult.evidence; createdNew = true; }
       const upload = await callApi<{ uploadUrl: string; path: string }>('createProfileUpload', { kind: 'cvEvidence', evidenceId: created.id, fileName: file.name, contentType: file.type, size: file.size });
       await putSignedFile(upload.uploadUrl, file, setProgress);
-      await callApi('completeProfileUpload', { kind: 'cvEvidence', evidenceId: created.id, path: upload.path, fileName: file.name, contentType: file.type, size: file.size });
-      onEvidenceAdded(created); onChange(created.id); setFile(null); setProgress(100);
+      const completed = await callApi<{ id: string; downloadUrl?: string; contentType?: string }>('completeProfileUpload', { kind: 'cvEvidence', evidenceId: created.id, path: upload.path, fileName: file.name, contentType: file.type, size: file.size });
+      onEvidenceAdded({ ...created, profileFileId: completed.id, downloadUrl: completed.downloadUrl ?? null, contentType: completed.contentType ?? file.type, fileName: file.name }); onChange(created.id); setFile(null); setProgress(100);
     } catch (cause) {
-      if (created) { try { await deleteMyCvEvidence(created.id); } catch { /* best-effort cleanup */ } }
+      if (created && createdNew) { try { await deleteMyCvEvidence(created.id); } catch { /* best-effort cleanup */ } }
       setError(cause instanceof Error ? cause.message : 'Evidence upload failed. Choose the file again and retry.');
     } finally { setBusy(false); }
   }
@@ -182,10 +189,10 @@ function EvidencePicker({ record, evidenceType = 'certificate', evidence, onChan
     <label htmlFor={`${evidenceType}-evidence-${record.id}`}>Attached evidence <span className="cv-optional">Optional</span></label>
     <select id={`${evidenceType}-evidence-${record.id}`} value={record.evidenceId ?? ''} onChange={(event) => onChange(event.target.value)} disabled={busy}>
       <option value="">No evidence attached</option>
-      {availableEvidence.filter((item) => item.evidenceType === evidenceType || item.id === record.evidenceId).map((item) => <option key={item.id} value={item.id}>{item.title}{item.profileFileId ? ' · image uploaded' : ''}</option>)}
+      {availableEvidence.filter((item) => item.id === record.evidenceId || !item.documentType || allowedTypes.includes(item.documentType)).map((item) => <option key={item.id} value={item.id}>{item.title} · {typeLabel(item.documentType)}{item.profileFileId ? ' · image uploaded' : ''}</option>)}
     </select>
-    {selected && <div className="cv-evidence-selected"><span>{selected.profileFileId ? 'Evidence image attached.' : 'Metadata attached; no image uploaded.'}</span><button type="button" className="button button--quiet button--small" onClick={() => onChange('')}>Remove from CV</button><button type="button" className="button button--danger button--small" onClick={() => { onEvidenceRemoved(selected.id); onChange(''); void deleteMyCvEvidence(selected.id); }}>Delete evidence</button></div>}
-    <div className="cv-evidence-upload"><label htmlFor={inputId}>Upload {evidenceType} image <span className="cv-optional">JPEG, JPG, PNG, or WebP</span></label><input id={inputId} type="file" accept="image/jpeg,image/jpg,image/png,image/webp" disabled={busy} onChange={(event) => { setFile(event.target.files?.[0] ?? null); setError(''); }} /><button type="button" className="button button--secondary button--small" disabled={!file || busy} onClick={() => void upload()}>{busy ? `Uploading ${progress}%` : 'Upload and attach'}</button></div>
+    {selected && <div className="cv-evidence-selected"><span>{selected.profileFileId ? 'Evidence image attached.' : 'Metadata attached; no image uploaded.'}</span><label>Document type<select aria-label="Document type" value={selected.documentType ?? ''} onChange={(event) => { const next = event.target.value as CvEvidenceDocumentType; void updateMyCvEvidence(selected.id, { documentType: next }).then((result) => onEvidenceAdded(result.evidence)); }}><option value="">Classify this document</option>{(['academic_certificate', 'academic_transcript', 'diploma', 'degree_certificate', 'professional_certification', 'award_recognition', 'other_supporting'] as CvEvidenceDocumentType[]).map((item) => <option key={item} value={item}>{typeLabel(item)}</option>)}</select></label><button type="button" className="button button--quiet button--small" onClick={() => onChange('')}>Remove from CV</button><button type="button" className="button button--danger button--small" onClick={() => { onEvidenceRemoved(selected.id); onChange(''); void deleteMyCvEvidence(selected.id); }}>Delete evidence</button></div>}
+    <div className="cv-evidence-upload"><label htmlFor={inputId}>{selected ? 'Replace attached image' : `Upload ${evidenceType} image`} <span className="cv-optional">JPEG, JPG, PNG, or WebP</span></label><input id={inputId} type="file" accept="image/jpeg,image/jpg,image/png,image/webp" disabled={busy} onChange={(event) => { setFile(event.target.files?.[0] ?? null); setError(''); }} /><button type="button" className="button button--secondary button--small" disabled={!file || busy} onClick={() => void upload()}>{busy ? `Uploading ${progress}%` : selected ? 'Replace image' : 'Upload and attach'}</button></div>
     {error && <small className="cv-field-error">{error}</small>}
   </div>;
 }
@@ -199,7 +206,7 @@ function EntryActions({ label, index, count, onMove, onRemove }: { label: string
 }
 
 function emptyEducation(): CvEducationEntry {
-  return { id: newId(), institution: '', qualification: '', fieldOfStudy: '', startDate: '', endDate: '', studyYear: '', graduationYear: '', achievements: '', description: '', details: '' };
+  return { id: newId(), institution: '', qualification: '', fieldOfStudy: '', startDate: '', endDate: '', studyYear: '', graduationYear: '', achievements: '', description: '', details: '', evidenceId: '' };
 }
 function emptyExperience(): CvWorkExperienceEntry {
   return { id: newId(), employer: '', position: '', location: '', startDate: '', endDate: '', isCurrent: false, description: '', achievements: '' };
@@ -361,7 +368,7 @@ export function CvDocumentEditor({ document, onDocumentUpdated }: { document: Cv
   const highlightSection = (section: 'awards' | 'volunteering' | 'extracurriculars', title: string, description: string): ReactNode => <section className="cv-section-editor" aria-labelledby={`cv-${section}-heading`}>
     <div className="cv-section-title-row"><div><p className="eyebrow">Optional additions</p><h2 id={`cv-${section}-heading`}>{title}</h2><p className="muted">{description}</p></div><button className="button button--primary button--small" type="button" onClick={() => changeContent({ ...content, [section]: [...content[section], emptyHighlight()] })}>Add {title.toLowerCase().replace(/s$/, '')}</button></div>
     {content[section].length === 0 && <p className="cv-empty-hint">This section is optional. Add an entry when it strengthens your application.</p>}
-    {content[section].map((entry, index) => <fieldset className="cv-entry" key={entry.id} data-testid={`cv-${section}-entry`}><legend>{title} entry {index + 1}</legend><EntryActions label={`${title.toLowerCase()} entry ${index + 1}`} index={index} count={content[section].length} onMove={(direction) => changeContent({ ...content, [section]: moveItem(content[section], index, direction) })} onRemove={() => changeContent({ ...content, [section]: content[section].filter((item) => item.id !== entry.id) })} /><div className="cv-field-grid"><Field id={`${section}-title-${entry.id}`} label="Title" value={entry.title} onChange={(value) => updateHighlight(section, entry.id, { title: value })} maxLength={180} placeholder={section === 'awards' ? 'e.g. Dean’s list' : section === 'volunteering' ? 'e.g. Community health volunteer' : 'e.g. Debate society'} /><Field id={`${section}-organization-${entry.id}`} label="Organisation" value={entry.organization} onChange={(value) => updateHighlight(section, entry.id, { organization: value })} maxLength={180} placeholder="Organisation or group" /><Field id={`${section}-date-${entry.id}`} label="Date or period" value={entry.date} onChange={(value) => updateHighlight(section, entry.id, { date: value })} maxLength={80} placeholder="e.g. 2024–2025" /><Field id={`${section}-url-${entry.id}`} label="Link" type="url" value={entry.url} onChange={(value) => updateHighlight(section, entry.id, { url: value })} maxLength={400} placeholder="https://example.com" error={urlError(entry.url, 'link')} /></div><LongField id={`${section}-description-${entry.id}`} label="Description" value={entry.description} onChange={(value) => updateHighlight(section, entry.id, { description: value })} maxLength={3000} placeholder="Describe the contribution, outcome, or recognition." />{section === 'awards' && <EvidencePicker record={entry} evidenceType="award" evidence={evidence} onChange={(value) => updateHighlight(section, entry.id, { evidenceId: value })} onEvidenceAdded={(item) => setEvidence((current) => [...current, item])} onEvidenceRemoved={(id) => setEvidence((current) => current.filter((item) => item.id !== id))} />}</fieldset>)}
+    {content[section].map((entry, index) => <fieldset className="cv-entry" key={entry.id} data-testid={`cv-${section}-entry`}><legend>{title} entry {index + 1}</legend><EntryActions label={`${title.toLowerCase()} entry ${index + 1}`} index={index} count={content[section].length} onMove={(direction) => changeContent({ ...content, [section]: moveItem(content[section], index, direction) })} onRemove={() => changeContent({ ...content, [section]: content[section].filter((item) => item.id !== entry.id) })} /><div className="cv-field-grid"><Field id={`${section}-title-${entry.id}`} label="Title" value={entry.title} onChange={(value) => updateHighlight(section, entry.id, { title: value })} maxLength={180} placeholder={section === 'awards' ? 'e.g. Dean’s list' : section === 'volunteering' ? 'e.g. Community health volunteer' : 'e.g. Debate society'} /><Field id={`${section}-organization-${entry.id}`} label="Organisation" value={entry.organization} onChange={(value) => updateHighlight(section, entry.id, { organization: value })} maxLength={180} placeholder="Organisation or group" /><Field id={`${section}-date-${entry.id}`} label="Date or period" value={entry.date} onChange={(value) => updateHighlight(section, entry.id, { date: value })} maxLength={80} placeholder="e.g. 2024–2025" /><Field id={`${section}-url-${entry.id}`} label="Link" type="url" value={entry.url} onChange={(value) => updateHighlight(section, entry.id, { url: value })} maxLength={400} placeholder="https://example.com" error={urlError(entry.url, 'link')} /></div><LongField id={`${section}-description-${entry.id}`} label="Description" value={entry.description} onChange={(value) => updateHighlight(section, entry.id, { description: value })} maxLength={3000} placeholder="Describe the contribution, outcome, or recognition." />{section === 'awards' && <EvidencePicker record={entry} evidenceType="award" evidence={evidence} onChange={(value) => updateHighlight(section, entry.id, { evidenceId: value })} onEvidenceAdded={(item) => setEvidence((current) => [...current.filter((existing) => existing.id !== item.id), item])} onEvidenceRemoved={(id) => setEvidence((current) => current.filter((item) => item.id !== id))} />}</fieldset>)}
   </section>;
 
   const sections: Record<SectionId, ReactNode> = {
@@ -399,7 +406,7 @@ export function CvDocumentEditor({ document, onDocumentUpdated }: { document: Cv
         <Field id={`education-end-${entry.id}`} label="End or expected end date" type="month" value={entry.endDate} onChange={(value) => updateEducation(entry.id, { endDate: value })} optional error={educationDateError(entry)} />
         <Field id={`education-study-year-${entry.id}`} label="Current year of study" value={entry.studyYear} onChange={(value) => updateEducation(entry.id, { studyYear: value })} maxLength={40} placeholder="e.g. Year 3" />
         <Field id={`education-graduation-${entry.id}`} label="Expected graduation year" value={entry.graduationYear} onChange={(value) => updateEducation(entry.id, { graduationYear: value })} maxLength={10} placeholder="e.g. 2027" />
-      </div><LongField id={`education-description-${entry.id}`} label="Description" value={entry.description} onChange={(value) => updateEducation(entry.id, { description: value })} placeholder="Relevant coursework, focus areas, or context." maxLength={3000} /><LongField id={`education-achievements-${entry.id}`} label="Relevant achievements" value={entry.achievements} onChange={(value) => updateEducation(entry.id, { achievements: value })} placeholder="Awards, research, leadership, or academic recognition." maxLength={3000} /></fieldset>)}
+      </div><LongField id={`education-description-${entry.id}`} label="Description" value={entry.description} onChange={(value) => updateEducation(entry.id, { description: value })} placeholder="Relevant coursework, focus areas, or context." maxLength={3000} /><LongField id={`education-achievements-${entry.id}`} label="Relevant achievements" value={entry.achievements} onChange={(value) => updateEducation(entry.id, { achievements: value })} placeholder="Awards, research, leadership, or academic recognition." maxLength={3000} /><EvidencePicker record={{ id: entry.id, title: entry.qualification || entry.institution, organization: entry.institution, evidenceId: entry.evidenceId }} evidenceType="academic" evidence={evidence} onChange={(value) => updateEducation(entry.id, { evidenceId: value })} onEvidenceAdded={(item) => setEvidence((current) => [...current.filter((existing) => existing.id !== item.id), item])} onEvidenceRemoved={(id) => setEvidence((current) => current.filter((item) => item.id !== id))} /></fieldset>)}
     </section>,
     experience: <section className="cv-section-editor" aria-labelledby="cv-experience-heading">
       <div className="cv-section-title-row"><div><p className="eyebrow">Work, volunteering, and internships</p><h2 id="cv-experience-heading">Work experience</h2><p className="muted">This section is optional. Students and fresh graduates can skip it or include volunteering and practical projects.</p></div><button className="button button--primary button--small" type="button" onClick={() => changeContent({ ...content, workExperience: [...content.workExperience, emptyExperience()] })}>Add experience</button></div>
@@ -447,7 +454,7 @@ export function CvDocumentEditor({ document, onDocumentUpdated }: { document: Cv
         <Field id={`certification-issue-${entry.id}`} label="Issue date" type="month" value={entry.issueDate} onChange={(value) => updateCertification(entry.id, { issueDate: value })} />
         <Field id={`certification-expiry-${entry.id}`} label="Expiry date" type="month" value={entry.expiryDate} onChange={(value) => updateCertification(entry.id, { expiryDate: value })} error={certificationDateError(entry)} />
         <Field id={`certification-link-${entry.id}`} label="Credential link" type="url" value={entry.credentialUrl} onChange={(value) => updateCertification(entry.id, { credentialUrl: value })} maxLength={400} placeholder="https://example.com/credential" error={urlError(entry.credentialUrl, 'credential')} />
-      </div><EvidencePicker record={{ id: entry.id, title: entry.name, organization: entry.issuer, date: entry.issueDate, evidenceId: entry.evidenceId }} evidence={evidence} onChange={(value) => updateCertification(entry.id, { evidenceId: value })} onEvidenceAdded={(item) => setEvidence((current) => [...current, item])} onEvidenceRemoved={(id) => setEvidence((current) => current.filter((item) => item.id !== id))} /></fieldset>)}
+      </div><EvidencePicker record={{ id: entry.id, title: entry.name, organization: entry.issuer, date: entry.issueDate, evidenceId: entry.evidenceId }} evidence={evidence} onChange={(value) => updateCertification(entry.id, { evidenceId: value })} onEvidenceAdded={(item) => setEvidence((current) => [...current.filter((existing) => existing.id !== item.id), item])} onEvidenceRemoved={(id) => setEvidence((current) => current.filter((item) => item.id !== id))} /></fieldset>)}
     </section>,
     awards: highlightSection('awards', 'Awards', 'Highlight recognition, scholarships, competitions, or academic achievements.'),
     volunteering: highlightSection('volunteering', 'Volunteering', 'Show community involvement, service, and leadership beyond paid work.'),
@@ -490,7 +497,7 @@ export function CvDocumentEditor({ document, onDocumentUpdated }: { document: Cv
       </div>
       <aside className="cv-preview-panel" aria-label="Live CV preview">
         <div className="cv-preview-panel__heading"><div><p className="eyebrow">Live preview</p><h2>How your CV looks</h2></div><span className="cv-live-dot" aria-hidden="true" /></div>
-        <CvDocumentPreview content={content} template={template} />
+        <CvDocumentPreview content={content} template={template} evidence={evidence} />
       </aside>
     </div>}
   </section>;

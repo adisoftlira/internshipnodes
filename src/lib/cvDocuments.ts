@@ -3,6 +3,7 @@ import { normalizeTemplate, type CvTemplateId } from '../components/CvTemplates'
 
 export type CvDocumentStatus = 'draft' | 'ready' | 'archived';
 export type CvSkillCategory = 'technical' | 'soft' | 'other';
+export type CvEvidenceDocumentType = 'academic_certificate' | 'academic_transcript' | 'diploma' | 'degree_certificate' | 'professional_certification' | 'award_recognition' | 'other_supporting';
 
 export type CvProfessionalLink = { id: string; label: string; url: string };
 export type CvPersonalDetails = {
@@ -29,6 +30,7 @@ export type CvEducationEntry = {
   achievements: string;
   description: string;
   details: string;
+  evidenceId: string;
 };
 
 export type CvWorkExperienceEntry = {
@@ -62,7 +64,7 @@ export type CvCertificationEntry = {
   credentialUrl: string;
   evidenceId: string;
 };
-export type CvEvidence = { id: string; title: string; evidenceType: 'certificate' | 'award'; issuer: string; issueDate: string; expiryDate: string; description: string; verificationUrl: string; profileFileId?: string | null };
+export type CvEvidence = { id: string; title: string; evidenceType: 'certificate' | 'award'; documentType?: CvEvidenceDocumentType | null; issuer: string; issueDate: string; expiryDate: string; description: string; verificationUrl: string; profileFileId?: string | null; downloadUrl?: string | null; fileName?: string | null; contentType?: string | null };
 export type CvReferenceEntry = {
   id: string;
   name: string;
@@ -138,6 +140,7 @@ export function normalizeCvContent(value: unknown): CvDocumentContent {
       achievements: stringValue(row.achievements),
       description: stringValue(row.description) || details,
       details,
+      evidenceId: stringValue(row.evidenceId),
     };
   });
 
@@ -236,8 +239,12 @@ export async function listMyCvEvidence() {
   return callApi<{ evidence: CvEvidence[] }>('listMyCvEvidence');
 }
 
-export async function createMyCvEvidence(values: { title: string; evidenceType: 'certificate' | 'award'; issuer?: string; issueDate?: string; expiryDate?: string; description?: string; verificationUrl?: string }) {
+export async function createMyCvEvidence(values: { title: string; evidenceType: 'certificate' | 'award'; documentType?: CvEvidenceDocumentType; issuer?: string; issueDate?: string; expiryDate?: string; description?: string; verificationUrl?: string }) {
   return callApi<{ evidence: CvEvidence }>('createCvEvidence', values);
+}
+
+export async function updateMyCvEvidence(id: string, values: { documentType: CvEvidenceDocumentType; title?: string; issuer?: string; issueDate?: string; expiryDate?: string; description?: string; verificationUrl?: string }) {
+  return callApi<{ evidence: CvEvidence }>('updateCvEvidence', { id, ...values });
 }
 
 export async function deleteMyCvEvidence(id: string) {

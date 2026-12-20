@@ -4388,21 +4388,50 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       active('student');
       const title = text(payload.title, 'Evidence title', 180);
       const evidenceType = enumValue(payload.evidenceType ?? 'certificate', 'Evidence type', ['certificate', 'award']);
+      const documentType = payload.documentType == null || payload.documentType === '' ? null : enumValue(payload.documentType, 'Document type', ['academic_certificate', 'academic_transcript', 'diploma', 'degree_certificate', 'professional_certification', 'award_recognition', 'other_supporting']);
       const issuer = text(payload.issuer ?? '', 'Issuing organisation', 180, false);
       const issueDate = parseCalendarDate(payload.issueDate, 'Issue date');
       const expiryDate = parseCalendarDate(payload.expiryDate, 'Expiry date');
       const description = text(payload.description ?? '', 'Evidence description', 2000, false);
       const verificationUrl = text(payload.verificationUrl ?? '', 'Verification URL', 500, false);
       if (verificationUrl && !/^https:\/\//i.test(verificationUrl)) fail(400, 'INVALID_INPUT', 'Verification URL must use HTTPS.');
-      const { data, error } = await service().from('student_cv_evidence').insert({ student_id: actor!.id, title, evidence_type: evidenceType, issuer: issuer || null, issue_date: issueDate, expiry_date: expiryDate, description: description || null, verification_url: verificationUrl || null }).select('id,title,evidence_type,issuer,issue_date,expiry_date,description,verification_url,profile_file_id,created_at,updated_at').single();
+      const { data, error } = await service().from('student_cv_evidence').insert({ student_id: actor!.id, title, evidence_type: evidenceType, document_type: documentType, issuer: issuer || null, issue_date: issueDate, expiry_date: expiryDate, description: description || null, verification_url: verificationUrl || null }).select('id,title,evidence_type,document_type,issuer,issue_date,expiry_date,description,verification_url,profile_file_id,created_at,updated_at').single();
       if (error) throw error;
       return { evidence: camel(data) };
     }
+    case 'updateCvEvidence': {
+      active('student');
+      const evidenceId = uuid(payload.id, 'Evidence ID');
+      const documentType = enumValue(payload.documentType, 'Document type', ['academic_certificate', 'academic_transcript', 'diploma', 'degree_certificate', 'professional_certification', 'award_recognition', 'other_supporting']);
+      const current = await service().from('student_cv_evidence').select('id').eq('id', evidenceId).eq('student_id', actor!.id).maybeSingle();
+      if (current.error) throw current.error;
+      if (!current.data) fail(404, 'NOT_FOUND', 'Evidence is not available.');
+      const patch: Dict = { document_type: documentType };
+      for (const [input, column] of [['title', 'title'], ['issuer', 'issuer'], ['description', 'description'], ['verificationUrl', 'verification_url']] as const) if (payload[input] !== undefined) patch[column] = text(payload[input] ?? '', input, input === 'title' ? 180 : input === 'description' ? 2000 : 500, input === 'title' ? true : false) || null;
+      if (payload.issueDate !== undefined) patch.issue_date = parseCalendarDate(payload.issueDate, 'Issue date');
+      if (payload.expiryDate !== undefined) patch.expiry_date = parseCalendarDate(payload.expiryDate, 'Expiry date');
+      const updated = await service().from('student_cv_evidence').update(patch).eq('id', evidenceId).eq('student_id', actor!.id).select('id,title,evidence_type,document_type,issuer,issue_date,expiry_date,description,verification_url,profile_file_id,created_at,updated_at').single();
+      if (updated.error) throw updated.error;
+      return { evidence: camel(updated.data) };
+    }
     case 'listMyCvEvidence': {
       active('student');
-      const { data, error } = await service().from('student_cv_evidence').select('id,title,evidence_type,issuer,issue_date,expiry_date,description,verification_url,profile_file_id,created_at,updated_at').eq('student_id', actor!.id).order('updated_at', { ascending: false });
+      const { data, error } = await service().from('student_cv_evidence').select('id,title,evidence_type,document_type,issuer,issue_date,expiry_date,description,verification_url,profile_file_id,created_at,updated_at').eq('student_id', actor!.id).order('updated_at', { ascending: false });
       if (error) throw error;
-      return { evidence: (data ?? []).map(camel) };
+      const fileIds = (data ?? []).map((row) => row.profile_file_id).filter((id): id is string => Boolean(id));
+      const files = fileIds.length ? await service().from('profile_files').select('id,object_key,content_type,original_name,size_bytes,active').in('id', fileIds).eq('active', true) : { data: [], error: null };
+      if (files.error) throw files.error;
+      const byId = new Map((files.data ?? []).map((file) => [String(file.id), file]));
+      const evidence = [];
+      for (const row of data ?? []) {
+        const file = row.profile_file_id ? byId.get(String(row.profile_file_id)) : undefined;
+        let downloadUrl: string | null = null;
+        if (file) {
+          try { await headObject(r2Config(), String(file.object_key)); downloadUrl = await signedDownloadUrl(r2Config(), String(file.object_key), String(file.content_type)); } catch (cause) { if (!isMissingR2ObjectError(cause)) console.error(JSON.stringify({ event: 'cv_evidence_url_failed', evidenceId: row.id, requestId: ctx.requestId })); }
+        }
+        evidence.push({ ...camel(row), downloadUrl, fileName: file?.original_name ?? null, contentType: file?.content_type ?? null });
+      }
+      return { evidence };
     }
     case 'deleteMyCvEvidence': {
       active('student'); const evidenceId = uuid(payload.id, 'Evidence ID');
@@ -4444,13 +4473,22 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
         await audit(ctx, 'profile_file_uploaded', 'profile_file', replacement.file_id, null, { kind, size: file.size, cleanupPending });
         return { id: replacement.file_id, kind, fileName: file.fileName, cleanupPending };
       }
-      const { error: deactivateError } = await service().from('profile_files').update({ active: false }).eq('profile_id', profileId).eq('kind', kind).eq('active', true);
-      if (deactivateError) throw deactivateError;
+      let previousEvidenceFileId: string | null = null;
+      if (kind === 'cvEvidence' && payload.evidenceId) {
+        const prior = await service().from('student_cv_evidence').select('profile_file_id').eq('id', payload.evidenceId).eq('student_id', actor!.id).maybeSingle();
+        if (prior.error) throw prior.error;
+        previousEvidenceFileId = prior.data?.profile_file_id ? String(prior.data.profile_file_id) : null;
+      } else {
+        const { error: deactivateError } = await service().from('profile_files').update({ active: false }).eq('profile_id', profileId).eq('kind', kind).eq('active', true);
+        if (deactivateError) throw deactivateError;
+      }
       const { data, error } = await service().from('profile_files').insert({ profile_id: profileId, kind, object_key: key, original_name: file.fileName, content_type: file.contentType, size_bytes: file.size, active: true }).select('id').single();
       if (error) throw error;
       await audit(ctx, 'profile_file_uploaded', 'profile_file', String(data.id), null, { kind, size: file.size });
       if (kind === 'cvEvidence' && payload.evidenceId) { const linked = await service().from('student_cv_evidence').update({ profile_file_id: data.id }).eq('id', payload.evidenceId).eq('student_id', actor!.id); if (linked.error) throw linked.error; }
-      return { id: data.id, kind, fileName: file.fileName };
+      if (previousEvidenceFileId) { const replaced = await service().from('profile_files').update({ active: false }).eq('id', previousEvidenceFileId).eq('profile_id', profileId); if (replaced.error) throw replaced.error; }
+      const downloadUrl = kind === 'cvEvidence' ? await signedDownloadUrl(config, key, file.contentType) : undefined;
+      return { id: data.id, kind, fileName: file.fileName, contentType: file.contentType, downloadUrl, expiresIn: kind === 'cvEvidence' ? 300 : undefined };
     }
     case 'removeProfilePicture': {
       active(...PROFILE_PICTURE_ROLES);
@@ -4467,7 +4505,15 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const uid = uuid(payload.uid ?? actor!.id, 'User ID');
       const kind = profileFileKind(payload.kind);
       await (kind === 'profilePicture' ? profilePictureFileTarget(ctx, uid) : kind === 'cvEvidence' ? cvEvidenceFileTarget(ctx, uid) : profileFileTarget(ctx, uid, kind));
-      const { data, error } = await service().from('profile_files').select('object_key,content_type,original_name,size_bytes').eq('profile_id', uid).eq('kind', kind).eq('active', true).maybeSingle();
+      let fileQuery = service().from('profile_files').select('object_key,content_type,original_name,size_bytes').eq('profile_id', uid).eq('kind', kind).eq('active', true);
+      if (kind === 'cvEvidence') {
+        const evidenceId = uuid(payload.evidenceId, 'Evidence ID');
+        const owned = await service().from('student_cv_evidence').select('profile_file_id').eq('id', evidenceId).eq('student_id', uid).maybeSingle();
+        if (owned.error) throw owned.error;
+        if (!owned.data?.profile_file_id) return fail(404, 'NOT_FOUND', 'The requested private document is not available.');
+        fileQuery = fileQuery.eq('id', owned.data.profile_file_id);
+      }
+      const { data, error } = await fileQuery.maybeSingle();
       if (error) throw error;
       if (!data) return fail(404, 'NOT_FOUND', 'The requested private document is not available.');
       try {

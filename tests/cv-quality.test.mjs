@@ -3,13 +3,15 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 const root = new URL('../', import.meta.url);
-const [quality, review, templates, editor, evidenceMigration, client] = await Promise.all([
+const [quality, review, templates, editor, evidenceMigration, documentTypesMigration, client, api] = await Promise.all([
   readFile(new URL('src/lib/cvQuality.ts', root), 'utf8'),
   readFile(new URL('src/components/CvFinalReview.tsx', root), 'utf8'),
   readFile(new URL('src/components/CvTemplates.tsx', root), 'utf8'),
   readFile(new URL('src/components/CvDocumentEditor.tsx', root), 'utf8'),
   readFile(new URL('supabase/migrations/20261218250000_cv_evidence_attachments.sql', root), 'utf8'),
+  readFile(new URL('supabase/migrations/20261220133200_cv_evidence_document_types.sql', root), 'utf8'),
   readFile(new URL('src/lib/cvDocuments.ts', root), 'utf8'),
+  readFile(new URL('supabase/functions/app-api/index.ts', root), 'utf8'),
 ]);
 
 test('quality checker covers graduate, complete, long, optional and repeated-content cases transparently', () => {
@@ -55,4 +57,18 @@ test('evidence remains owner-scoped and private', () => {
   assert.match(evidenceMigration, /alter table public\.student_cv_evidence enable row level security/i);
   assert.match(evidenceMigration, /student_id = auth\.uid\(\)/i);
   assert.match(evidenceMigration, /revoke all on public\.student_cv_evidence from anon, authenticated/i);
+});
+
+test('classified evidence is additive, associated deliberately, and rendered as real images', () => {
+  for (const type of ['academic_certificate', 'academic_transcript', 'diploma', 'degree_certificate', 'professional_certification', 'award_recognition', 'other_supporting']) assert.match(documentTypesMigration, new RegExp(type));
+  assert.match(client, /CvEvidenceDocumentType/);
+  assert.match(client, /downloadUrl/);
+  assert.match(editor, /evidenceType="academic"/);
+  assert.match(editor, /Replace attached image/);
+  assert.match(api, /case 'updateCvEvidence'/);
+  assert.match(api, /signedDownloadUrl/);
+  assert.match(api, /kind === 'cvEvidence'/);
+  assert.match(templates, /ImageRun/);
+  assert.match(templates, /maxHeight = 175/);
+  assert.match(templates, /content\.education\.map\(\(item\) => item\.evidenceId/);
 });
