@@ -13,6 +13,8 @@ const api = readFileSync(join(root, 'supabase/functions/app-api/index.ts'), 'utf
 
 test('social settings share supported-platform and HTTPS URL validation', () => {
   assert.match(settings, /export function isSupportedSocialPlatform/);
+  assert.match(settings, /github/);
+  assert.match(settings, /SocialPlacement/);
   assert.match(settings, /export function isValidSocialUrl/);
   assert.match(settings, /url\.protocol === 'https:'/);
   assert.match(settings, /export function validateSocialLinks/);
@@ -20,12 +22,16 @@ test('social settings share supported-platform and HTTPS URL validation', () => 
   assert.doesNotMatch(settings, /typeof link\.label !== 'string'/);
   assert.match(settings, /may only be configured once|duplicated/);
   assert.match(api, /seenPlatforms/);
+  assert.match(api, /Protected feature/);
+  assert.match(api, /linkPlacements/);
 });
 
 test('admin workflow supports add, edit, save, and remove with actionable validation', () => {
   assert.match(admin, /const addSocialLink = \(\) => updateSocialLinks/);
   assert.match(admin, /onChange=\{\(event\) => updateSocialLinks/);
   assert.match(admin, /Save site settings/);
+  assert.match(admin, /Feature management/);
+  assert.match(admin, /Placements/);
   assert.match(admin, /variant="danger" onClick=\{\(\) => updateSocialLinks\(socialLinks\.filter/);
   assert.match(admin, /validateSocialLinks/);
   assert.match(admin, /url: ''/);
@@ -45,7 +51,7 @@ test('administrator publication choice reaches the save RPC and public retrieval
 });
 
 test('public social display is icon-only, filtered, accessible, and opens safely', () => {
-  assert.match(shell, /settings\.socialLinks\.filter\(\(item\) => isSupportedSocialPlatform\(item\.platform\) && isValidSocialUrl\(item\.url\)\)/);
+  assert.match(shell, /footerSocialLinks = .*settings\.socialLinks\.filter/);
   assert.match(shell, /target="_blank" rel="noopener noreferrer"/);
   assert.match(shell, /aria-label=\{socialPlatformLabels\[item\.platform\]\}/);
   assert.doesNotMatch(shell, /title=\{item\.label/);

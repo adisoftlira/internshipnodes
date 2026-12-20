@@ -822,7 +822,7 @@ function settingHref(value: unknown, name: string): string {
   return fail(400, 'INVALID_INPUT', `${name} must be an internal path or an HTTPS URL.`);
 }
 function validateSiteSettings(value: unknown): { settings: Dict; status: string } {
-  const input = settingObject(value, 'Site settings', ['status', 'brandName', 'brandSubtitle', 'navigation', 'home', 'resources', 'legal', 'footerCopyright', 'socialLinks', 'whatsappNumber', 'whatsappMessage']);
+  const input = settingObject(value, 'Site settings', ['status', 'brandName', 'brandSubtitle', 'navigation', 'home', 'resources', 'legal', 'footerCopyright', 'socialLinks', 'features', 'whatsappNumber', 'whatsappMessage']);
   const status = enumValue(input.status ?? 'draft', 'Settings status', ['draft', 'published', 'archived']);
   const settings: Dict = {
     brandName: settingText(input.brandName, 'Brand name', 120, true),
@@ -860,18 +860,44 @@ function validateSiteSettings(value: unknown): { settings: Dict; status: string 
     legal[name] = { eyebrow: settingText(page.eyebrow, 'Legal eyebrow', 120), title: settingText(page.title, 'Legal title', 240, true), description: settingText(page.description, 'Legal description', 1000), sections: sections.map((item: unknown, index: number) => { const section = settingObject(item, `Legal section ${index + 1}`, ['heading','body']); return { heading: settingText(section.heading, 'Legal heading', 240, true), body: settingText(section.body, 'Legal text', 5000, true) }; }) };
   }
   settings.legal = legal;
-  const platforms = ['facebook','instagram','linkedin','x','youtube','tiktok','whatsapp','whatsappChannel','telegramChannel','telegramContact','website'];
-  if (!Array.isArray(input.socialLinks) || input.socialLinks.length > 8) fail(400, 'INVALID_INPUT', 'Provide at most eight social links.');
+  const platforms = ['facebook','instagram','linkedin','x','youtube','tiktok','whatsapp','whatsappChannel','telegramChannel','telegramContact','github','website'];
+  const placements = ['header','footer','contact','other'];
+  if (!Array.isArray(input.socialLinks) || input.socialLinks.length > 12) fail(400, 'INVALID_INPUT', 'Provide at most twelve social links.');
   const socialLinks = input.socialLinks as unknown[];
   const seenPlatforms = new Set<string>();
   settings.socialLinks = socialLinks.map((item: unknown, index: number) => {
-    const link = settingObject(item, `Social link ${index + 1}`, ['platform','label','url']);
+    const link = settingObject(item, `Social link ${index + 1}`, ['platform','label','url','enabled','order','placements']);
     const platform = enumValue(link.platform, 'Social platform', platforms);
     if (seenPlatforms.has(platform)) fail(400, 'INVALID_INPUT', `Social platform ${platform} may only be configured once.`);
     seenPlatforms.add(platform);
     const url = settingText(link.url, 'Social URL', 500, true);
     try { if (new URL(url).protocol !== 'https:') return fail(400, 'INVALID_INPUT', 'Social links must use HTTPS.'); } catch { return fail(400, 'INVALID_INPUT', 'Social links must use HTTPS.'); }
-    return { platform, url };
+    if (link.enabled !== undefined && typeof link.enabled !== 'boolean') fail(400, 'INVALID_INPUT', 'Social link enabled must be boolean.');
+    const order = link.order === undefined ? index : integer(link.order, 'Social link order', 0, 999);
+    const linkPlacements = link.placements === undefined ? ['footer'] : link.placements;
+    if (!Array.isArray(linkPlacements) || linkPlacements.length > 4 || linkPlacements.some((placement) => !placements.includes(String(placement)))) fail(400, 'INVALID_INPUT', 'Social link placements are invalid.');
+    return { platform, url, enabled: link.enabled !== false, order, placements: [...new Set(linkPlacements.map(String))] };
+  });
+  const defaultFeatures = [
+    { key: 'publicSocialLinks', label: 'Public social links', description: 'Show enabled social icons in selected public placements.', enabled: true, protected: false },
+    { key: 'whatsappContact', label: 'WhatsApp contact', description: 'Show the floating WhatsApp contact button when configured.', enabled: true, protected: false },
+    { key: 'newsletterSignup', label: 'Newsletter signup', description: 'Allow visitors to subscribe to weekly placement updates.', enabled: true, protected: false },
+    { key: 'homeAnnouncements', label: 'Homepage announcements', description: 'Show published announcements above the homepage.', enabled: true, protected: false },
+    { key: 'authentication', label: 'Authentication and account security', description: 'Required for sign-in and protected workspaces.', enabled: true, protected: true },
+    { key: 'privacyAndCompliance', label: 'Privacy and compliance controls', description: 'Required legal, privacy and audit protections.', enabled: true, protected: true },
+  ];
+  const suppliedFeatures = input.features === undefined ? defaultFeatures : input.features;
+  if (!Array.isArray(suppliedFeatures) || suppliedFeatures.length > 50) fail(400, 'INVALID_INPUT', 'Features must be a list of at most 50 records.');
+  const featureKeys = new Set<string>();
+  settings.features = suppliedFeatures.map((item, index) => {
+    const feature = settingObject(item, `Feature ${index + 1}`, ['key','label','description','enabled','protected','config']);
+    const key = settingText(feature.key, 'Feature key', 80, true);
+    if (!/^[a-z][a-z0-9_.-]{1,79}$/.test(key) || featureKeys.has(key)) fail(400, 'INVALID_INPUT', 'Feature keys must be unique lowercase identifiers.');
+    featureKeys.add(key);
+    const fallback = defaultFeatures.find((candidate) => candidate.key === key);
+    const protectedFeature = fallback?.protected === true || feature.protected === true;
+    if (protectedFeature && feature.enabled === false) fail(400, 'INVALID_INPUT', `Protected feature ${key} cannot be disabled.`);
+    return { key, label: settingText(feature.label ?? fallback?.label ?? key, 'Feature label', 160, true), description: settingText(feature.description ?? fallback?.description ?? '', 'Feature description', 500), enabled: protectedFeature ? true : feature.enabled !== false, protected: protectedFeature, config: feature.config === undefined ? {} : object(feature.config, 'Feature configuration') };
   });
   if (JSON.stringify(settings).length > 30000) fail(400, 'INVALID_INPUT', 'Site settings are too large.');
   return { settings, status };
