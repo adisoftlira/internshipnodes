@@ -1,5 +1,5 @@
 
-## InternshipNodes Uganda feature extension outcomes
+## InternshipNode Uganda feature extension outcomes
 
 - [x] Advanced placement discovery with discipline, district, region, institution, featured/latest/closing-soon/all views, grouping, grid/list presentation, and live placement metadata.
 - [x] Detailed placement pages with requirements, application instructions, deadline, duration, stipend/support, available slots, and the existing secure student application workflow.

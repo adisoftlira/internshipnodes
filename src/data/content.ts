@@ -99,7 +99,7 @@ export const events: CalendarEvent[] = [
 ];
 
 export const faqs = [
-  { question: 'Do students pay to use InternshipNodes?', answer: 'Browsing and applying are free. Optional coaching services such as CV review can be offered separately; payments are not enabled in this frontend.' },
+  { question: 'Do students pay to use InternshipNode?', answer: 'Browsing and applying are free. Optional coaching services such as CV review can be offered separately; payments are not enabled in this frontend.' },
   { question: 'How do I know an internship is real?', answer: 'Host organisations should be verified before a listing is treated as confirmed. Report anything suspicious to the platform team.' },
   { question: 'Can an organisation without a website post?', answer: 'Yes. A name, town, and contact number can be enough to begin verification.' },
   { question: 'How does the logbook work?', answer: 'Students record weekly learning and tasks. A supervisor reviews and signs entries, while a coordinator can follow progress.' },

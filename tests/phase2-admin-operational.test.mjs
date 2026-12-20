@@ -185,7 +185,7 @@ test('production migration workflow requires a recent successful restore-test ru
 
 test('production deployment no longer races pushes; it requires successful migration on exact current main SHA', () => {
   assert.match(deployWorkflow, /workflow_run:/);
-  assert.match(deployWorkflow, /Apply InternshipNodes Supabase migrations/);
+  assert.match(deployWorkflow, /Apply InternshipNode Supabase migrations/);
   assert.doesNotMatch(deployWorkflow, /\n  push:/);
   assert.match(deployWorkflow, /conclusion.*success/);
   assert.match(deployWorkflow, /current_main_sha.*migration_sha/);

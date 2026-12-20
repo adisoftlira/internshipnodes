@@ -1,6 +1,6 @@
 # `app-api` Edge Function
 
-`app-api` is the JSON API for InternshipNodes. It replaces the Phase 1 placeholder with authenticated, validated operations over the Phase 2 PostgreSQL schema. Its endpoint is `POST https://<project-ref>.supabase.co/functions/v1/app-api`.
+`app-api` is the JSON API for InternshipNode. It replaces the Phase 1 placeholder with authenticated, validated operations over the Phase 2 PostgreSQL schema. Its endpoint is `POST https://<project-ref>.supabase.co/functions/v1/app-api`.
 
 ## Request and response format
 
@@ -10,7 +10,7 @@ Send a JSON object with an `action` and action-specific fields. Authenticated re
 {"action":"getPublicInternshipListings","pageSize":20,"cursor":"0","region":"Central","q":"design"}
 ```
 
-Successful responses use `{ "data": ... }`. Errors use `{ "error": "...", "code": "...", "requestId": "..." }`. The API uses HTTP status codes, emits a request ID, disables caching, and never returns raw database error messages. The body limit is 64 KiB. Only JSON POST requests are accepted; OPTIONS is handled for CORS. The default browser origins are the InternshipNodes Firebase Hosting origins and local Vite origins. Set `APP_API_ALLOWED_ORIGINS` to a comma-separated exact origin allowlist for other deployments.
+Successful responses use `{ "data": ... }`. Errors use `{ "error": "...", "code": "...", "requestId": "..." }`. The API uses HTTP status codes, emits a request ID, disables caching, and never returns raw database error messages. The body limit is 64 KiB. Only JSON POST requests are accepted; OPTIONS is handled for CORS. The default browser origins are the InternshipNode Firebase Hosting origins and local Vite origins. Set `APP_API_ALLOWED_ORIGINS` to a comma-separated exact origin allowlist for other deployments.
 
 Pagination uses a numeric `cursor` offset and a bounded `pageSize`. Public placement listing supports region and text search. Administrator collection reads use fixed collection, search-column, status, and sort mappings; clients cannot supply SQL identifiers or sort expressions.
 

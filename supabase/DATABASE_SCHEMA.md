@@ -1,4 +1,4 @@
-# InternshipNodes database schema and security
+# InternshipNode database schema and security
 
 The Phase 2 migration `migrations/20261208230000_initial_application_schema.sql` creates the PostgreSQL foundation. Phase 3 extends its RLS and grants through `migrations/20261208234000_phase3_api_security.sql`. The database schema is the source of truth for Edge Function fields.
 

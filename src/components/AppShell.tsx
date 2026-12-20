@@ -74,7 +74,7 @@ const navigationGroups = [
     label: 'About',
     href: '/about',
     items: [
-      ['/about', 'About InternshipNodes', 'How the platform works'],
+      ['/about', 'About InternshipNode', 'How the platform works'],
       ['/insights', 'Insights', 'Placement trends'],
       ['/resources', 'Resources', 'FAQs and guides'],
       ['/contact', 'Contact', 'Support and partnerships'],
@@ -156,7 +156,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <>
-      {showBrandIntro && <div className="brand-intro" role="status" aria-label="Loading InternshipNodes" aria-live="polite">
+      {showBrandIntro && <div className="brand-intro" role="status" aria-label="Loading InternshipNode" aria-live="polite">
         <div className="brand-intro__assembly" aria-hidden="true">
           <span className="brand-intro__piece brand-intro__piece--top" />
           <span className="brand-intro__piece brand-intro__piece--left" />
@@ -208,14 +208,14 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="site-footer__inner">
           <div className="site-footer__identity"><img className="site-footer__logo" src="/PolishedInternshipNodeMonogramLogo.png" alt="" /><div><p className="site-footer__brand">Real work. Real record.</p><p className="site-footer__subtitle">{settings.brandName} · {settings.brandSubtitle}</p></div><p className="site-footer__description">Connecting students, institutions and host organisations through structured practical learning.</p></div>
           <div className="site-footer__column"><p className="site-footer__eyebrow">Explore</p><nav className="site-footer__links" aria-label="Footer navigation">{footerRoutes.map(([href, label]) => <Link key={href} to={href}>{label}</Link>)}{user && <><Link to="/dashboard">Dashboard</Link><Link to="/profile">Profile</Link><Link to="/notifications">Notifications</Link></>}{profile?.role === 'hostSupervisor' && profile.status === 'active' && <Link to="/organization">Host workspace</Link>}{profile?.role === 'universityCoordinator' && profile.status === 'active' && <><Link to="/coordinator">Coordinator workspace</Link><Link to="/institution-admin">Configuration & analytics</Link></>}{profile?.role === 'institutionAdmin' && profile.status === 'active' && <Link to="/institution-admin">Configuration & analytics</Link>}{profile?.role === 'platformAdmin' && profile.status === 'active' && <Link to="/admin">Administration</Link>}</nav></div>
-          <div className="site-footer__column site-footer__connect"><p className="site-footer__eyebrow">Stay connected</p><p className="site-footer__description">Follow the InternshipNodes network for new placements, programme updates, and opportunities.</p>{footerSocialLinks.length > 0 ? <nav className="site-footer__social" aria-label="Social media links">{footerSocialLinks.map((item) => <a key={`${item.platform}-${item.url}`} href={item.url} target="_blank" rel="noopener noreferrer" aria-label={socialPlatformLabels[item.platform]}><SocialMark platform={item.platform} /></a>)}</nav> : <p className="site-footer__empty">Social links will appear here when published by an administrator.</p>}</div>
+          <div className="site-footer__column site-footer__connect"><p className="site-footer__eyebrow">Stay connected</p><p className="site-footer__description">Follow the InternshipNode network for new placements, programme updates, and opportunities.</p>{footerSocialLinks.length > 0 ? <nav className="site-footer__social" aria-label="Social media links">{footerSocialLinks.map((item) => <a key={`${item.platform}-${item.url}`} href={item.url} target="_blank" rel="noopener noreferrer" aria-label={socialPlatformLabels[item.platform]}><SocialMark platform={item.platform} /></a>)}</nav> : <p className="site-footer__empty">Social links will appear here when published by an administrator.</p>}</div>
         </div>
       <nav className="reference-dock" aria-label="Quick navigation">
         <Link to="/">Home</Link><Link to="/internships">Internships</Link><Link to={user ? workspacePathForRole(profile?.role) : '/login?modal=1'} state={!user ? authNavigationState : undefined}>{user ? 'Workspace' : 'Sign in'}</Link><Link to="/resources">Resources</Link><Link to={profile?.role === 'student' ? '/dashboard' : '/students'}>Student</Link><Link to={profile?.role === 'hostSupervisor' ? '/organization' : '/signup?role=hostSupervisor&modal=1'} state={!user ? authNavigationState : undefined}>Host</Link><Link to={profile?.role === 'universityCoordinator' ? '/coordinator' : '/signup?role=universityCoordinator&modal=1'} state={!user ? authNavigationState : undefined}>University</Link>{profile?.role === 'platformAdmin' && profile.status === 'active' && <Link to="/admin">Admin</Link>}
       </nav>
         <div className="site-footer__bottom"><span>{settings.footerCopyright}</span><span>Built for Uganda’s next generation of professionals.</span></div>
       </footer>
-      {whatsappUrl && <a className="whatsapp-float" href={whatsappUrl} target="_blank" rel="noopener noreferrer" aria-label="Chat with InternshipNodes on WhatsApp" title="Open WhatsApp chat">
+      {whatsappUrl && <a className="whatsapp-float" href={whatsappUrl} target="_blank" rel="noopener noreferrer" aria-label="Chat with InternshipNode on WhatsApp" title="Open WhatsApp chat">
         <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path fill="currentColor" d="M16.02 3.2a12.6 12.6 0 0 0-10.8 19.1L3.5 28.8l6.7-1.75A12.7 12.7 0 1 0 16.02 3.2Zm0 22.9c-1.9 0-3.76-.5-5.38-1.45l-.39-.23-3.98 1.04 1.06-3.87-.25-.4a10.5 10.5 0 1 1 8.94 4.91Zm5.76-7.87c-.32-.16-1.9-.94-2.2-1.04-.3-.11-.52-.16-.74.16-.22.32-.84 1.04-1.03 1.26-.19.21-.38.24-.7.08-.32-.16-1.35-.5-2.57-1.6-.95-.85-1.6-1.9-1.79-2.22-.19-.32-.02-.49.14-.65.14-.14.32-.38.49-.57.16-.19.21-.32.32-.54.1-.21.05-.4-.03-.56-.08-.16-.73-1.76-1-2.4-.27-.63-.53-.54-.73-.55l-.62-.01c-.22 0-.57.08-.87.4-.3.32-1.14 1.1-1.14 2.7 0 1.58 1.17 3.12 1.33 3.34.16.21 2.3 3.5 5.56 4.9.78.33 1.39.53 1.86.68.78.25 1.49.21 2.05.13.63-.1 1.9-.78 2.17-1.53.27-.75.27-1.4.19-1.53-.08-.13-.3-.21-.62-.38Z"/></svg>
         <span>Chat with us</span>
       </a>}

@@ -68,7 +68,7 @@ function wrappedLines(value: string, width = 88) {
 
 /** Generate a simple, searchable PDF with an explicit review-status notice; no names are treated as signatures. */
 export function createLogbookPdf(title: string, entries: PdfLogbookEntry[]) {
-  const lines = [title, 'InternshipNodes - student logbook export', 'This PDF is a record export. Typed names are not verified signatures.', ''];
+  const lines = [title, 'InternshipNode - student logbook export', 'This PDF is a record export. Typed names are not verified signatures.', ''];
   for (const entry of entries) {
     if (entry.placementTitle || entry.hostName || entry.supervisorName) lines.push(`Placement: ${entry.placementTitle || 'Field placement'} | Host: ${entry.hostName || 'Not recorded'} | Assigned supervisor: ${entry.supervisorName || 'Not recorded'}`);
     lines.push(`Week ${entry.week}: ${entry.topic || 'Learning record'} | ${entry.hours ?? 0} hours | ${entry.dateStart || 'date not set'} to ${entry.dateEnd || 'date not set'}`);
@@ -98,7 +98,7 @@ export function createLogbookPdf(title: string, entries: PdfLogbookEntry[]) {
   }
   objects[catalogId] = `<< /Type /Catalog /Pages ${pagesId} 0 R >>`;
   objects[pagesId] = `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pageIds.length} >>`;
-  let pdf = '%PDF-1.4\n% InternshipNodes\n'; const offsets = [0];
+  let pdf = '%PDF-1.4\n% InternshipNode\n'; const offsets = [0];
   for (let index = 1; index < objects.length; index += 1) { offsets[index] = pdf.length; pdf += `${index} 0 obj\n${objects[index]}\nendobj\n`; }
   const xref = pdf.length; pdf += `xref\n0 ${objects.length}\n0000000000 65535 f \n`;
   for (let index = 1; index < objects.length; index += 1) pdf += `${String(offsets[index]).padStart(10, '0')} 00000 n \n`;

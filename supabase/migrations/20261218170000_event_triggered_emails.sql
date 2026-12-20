@@ -272,7 +272,7 @@ begin
       perform public.phase6_queue_email_notification(
         v_placement.student_id, v_type,
         case when new.status = 'finalised' then 'Assessment result available' else 'Assessment submitted' end,
-        case when new.status = 'finalised' then 'Your placement assessment has been finalised and is available in InternshipNodes.' else 'A placement assessment has been submitted for your placement.' end,
+        case when new.status = 'finalised' then 'Your placement assessment has been finalised and is available in InternshipNode.' else 'A placement assessment has been submitted for your placement.' end,
         '/assessments', 'assessment:' || new.id::text || ':' || new.status, 'account_transactional'
       );
     end if;
@@ -351,16 +351,16 @@ for each row execute function public.phase6_supervision_email_events();
 insert into public.email_templates (template_key, version, category_key, locale, display_name, subject, status, metadata, created_by)
 select t.template_key, 1, 'account_transactional', 'en', t.display_name, t.subject, 'active', jsonb_build_object('renderer', 'notification-v1'), p.id
 from (values
-  ('email_test', 'Email delivery test', 'InternshipNodes email delivery test'),
-  ('application_submitted', 'Application submitted', 'Your InternshipNodes application was submitted'),
-  ('application_received', 'Application received', 'New InternshipNodes placement application'),
+  ('email_test', 'Email delivery test', 'InternshipNode email delivery test'),
+  ('application_submitted', 'Application submitted', 'Your InternshipNode application was submitted'),
+  ('application_received', 'Application received', 'New InternshipNode placement application'),
   ('institution_application_received', 'Institution application received', 'New placement application for your institution'),
   ('application_applied', 'Application status applied', 'Your application status was updated'),
   ('application_underreview', 'Application status under review', 'Your application is under review'),
   ('application_shortlisted', 'Application shortlisted', 'Your application was shortlisted'),
   ('application_accepted', 'Application accepted', 'Your placement application was accepted'),
   ('application_rejected', 'Application rejected', 'Your placement application was not accepted'),
-  ('placement_assigned', 'Placement assigned', 'Your InternshipNodes placement was confirmed'),
+  ('placement_assigned', 'Placement assigned', 'Your InternshipNode placement was confirmed'),
   ('logbook_submitted', 'Logbook submitted', 'A logbook entry requires your review'),
   ('logbook_signed', 'Logbook signed', 'Your logbook entry was signed'),
   ('logbook_returned', 'Logbook returned', 'Your logbook entry needs an update'),

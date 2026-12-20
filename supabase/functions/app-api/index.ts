@@ -26,7 +26,7 @@ const DEFAULT_ORIGINS = new Set([
 const REGIONS = new Set(['Central', 'Eastern', 'Northern', 'Western']);
 const ACCOUNT_ROLES = new Set(['student', 'hostSupervisor', 'universityCoordinator', 'institutionAdmin', 'platformAdmin']);
 const EMAIL_AUTOMATION_EVENTS = [
-  ...['email_test', 'application_submitted', 'application_received', 'institution_application_received', 'application_applied', 'application_underreview', 'application_shortlisted', 'application_accepted', 'application_rejected', 'application_withdrawn', 'placement_assigned', 'logbook_submitted', 'logbook_signed', 'logbook_returned', 'assessment_submitted', 'assessment_finalised', 'placement_request_pending', 'placement_request_review_required', 'placement_request_underreview', 'placement_request_changesrequested', 'placement_request_rejected', 'placement_request_approved', 'placement_request_published', 'supervision_update', 'verification_approved', 'verification_rejected', 'logbook_daily_records_approved', 'logbook_daily_records_returned', 'logbook_weekly_reports_approved', 'logbook_weekly_reports_returned'].map((eventKey) => ({ eventKey, categoryKey: 'account_transactional', source: 'InternshipNodes events', requiredVariables: ['title', 'message'] })),
+  ...['email_test', 'application_submitted', 'application_received', 'institution_application_received', 'application_applied', 'application_underreview', 'application_shortlisted', 'application_accepted', 'application_rejected', 'application_withdrawn', 'placement_assigned', 'logbook_submitted', 'logbook_signed', 'logbook_returned', 'assessment_submitted', 'assessment_finalised', 'placement_request_pending', 'placement_request_review_required', 'placement_request_underreview', 'placement_request_changesrequested', 'placement_request_rejected', 'placement_request_approved', 'placement_request_published', 'supervision_update', 'verification_approved', 'verification_rejected', 'logbook_daily_records_approved', 'logbook_daily_records_returned', 'logbook_weekly_reports_approved', 'logbook_weekly_reports_returned'].map((eventKey) => ({ eventKey, categoryKey: 'account_transactional', source: 'InternshipNode events', requiredVariables: ['title', 'message'] })),
   { eventKey: 'auth_email_confirmation', categoryKey: 'account_security', source: 'Supabase Auth', requiredVariables: ['confirmation_url'], external: true },
   { eventKey: 'auth_password_reset', categoryKey: 'account_security', source: 'Supabase Auth', requiredVariables: ['recovery_url'], external: true },
   { eventKey: 'auth_email_change', categoryKey: 'account_security', source: 'Supabase Auth', requiredVariables: ['confirmation_url'], external: true },
@@ -467,7 +467,7 @@ async function runAdminSelfEmailVerification(ctx: Context): Promise<Dict> {
   if (template.error) throw template.error;
   if (!template.data) fail(409, 'MISSING_TEMPLATE', 'The administrator test template is not active. No message was sent.');
   const dedupeKey = `email-test:${actor.id}:${crypto.randomUUID()}`;
-  const notification = await ctx.service().from('notifications').insert({ recipient_id: actor.id, type: 'email_test', title: 'InternshipNodes email delivery test', message: 'This is a controlled transactional email delivery test requested by an administrator.', href: null, dedupe_key: dedupeKey }).select('id').single();
+  const notification = await ctx.service().from('notifications').insert({ recipient_id: actor.id, type: 'email_test', title: 'InternshipNode email delivery test', message: 'This is a controlled transactional email delivery test requested by an administrator.', href: null, dedupe_key: dedupeKey }).select('id').single();
   if (notification.error) throw notification.error;
   const delivery = await ctx.service().from('notification_deliveries').insert({ notification_id: notification.data.id, recipient_id: actor.id, channel: 'email', status: 'queued', attempt_count: 0, email_category_key: 'account_transactional', email_template_id: template.data.id, email_template_key: 'email_test' }).select('id').single();
   if (delivery.error) throw delivery.error;
@@ -742,7 +742,7 @@ async function processEmailDeliveryBatch(ctx: Context, limit: number): Promise<D
 async function getProfile(db: SupabaseClient, id: string): Promise<Dict> {
   const { data, error } = await db.from('profiles').select('*').eq('id', id).maybeSingle();
   if (error) throw error;
-  if (!data) fail(403, 'PROFILE_NOT_FOUND', 'This account is not linked to an InternshipNodes profile.');
+  if (!data) fail(403, 'PROFILE_NOT_FOUND', 'This account is not linked to an InternshipNode profile.');
   return data as Dict;
 }
 async function getById(db: SupabaseClient, table: string, id: string, selection = '*'): Promise<Dict> {
@@ -1341,7 +1341,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
         const events = await service().from('newsletter_subscription_events').insert([{ email: address, event_type: 'consent_given', source: 'website', consent_version: 'weekly-placement-signup-v2' }, { email: address, event_type: 'confirmation_requested', source: 'website', consent_version: 'weekly-placement-signup-v2' }]); if (events.error) throw events.error;
         const confirmationUrl = `${publicAppUrl()}/newsletter/confirm?email=${encodeURIComponent(address)}&token=${encodeURIComponent(token)}`;
         const greeting = subscriberName ? `Hello ${subscriberName},` : 'Hello,';
-        const sent = await sendBrevoEmail({ to: [{ email: address, name: subscriberName ?? undefined }], subject: 'Confirm your InternshipNodes newsletter subscription', textContent: `${greeting}\n\nConfirm your subscription to receive weekly placement updates: ${confirmationUrl}\n\nThis link expires in 72 hours.`, htmlContent: `<p>${escapeHtml(greeting)}</p><p>Confirm your subscription to receive weekly placement updates.</p><p><a href="${escapeHtml(confirmationUrl)}">Confirm subscription</a></p><p>This link expires in 72 hours.</p>`, tags: ['internshipnodes', 'newsletter', 'confirmation'] });
+        const sent = await sendBrevoEmail({ to: [{ email: address, name: subscriberName ?? undefined }], subject: 'Confirm your InternshipNode newsletter subscription', textContent: `${greeting}\n\nConfirm your subscription to receive weekly placement updates: ${confirmationUrl}\n\nThis link expires in 72 hours.`, htmlContent: `<p>${escapeHtml(greeting)}</p><p>Confirm your subscription to receive weekly placement updates.</p><p><a href="${escapeHtml(confirmationUrl)}">Confirm subscription</a></p><p>This link expires in 72 hours.</p>`, tags: ['internshipnodes', 'newsletter', 'confirmation'] });
         if (!sent.accepted) fail(503, 'EMAIL_PROVIDER_UNAVAILABLE', 'We recorded the request but could not send the confirmation email. Please try again later.');
       }
       return { confirmationRequired: true };

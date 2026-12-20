@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { callApi } from './api';
 import { supabaseConfigured } from './supabase';
 import { cvChecklist, reportChapters } from '../data/content';
+import { normalizePublicBranding } from './branding';
 
 export const sitePageKeys = ['home', 'about', 'contact', 'terms', 'privacy', 'cv', 'report'] as const;
 export type SitePageKey = (typeof sitePageKeys)[number];
@@ -31,10 +32,10 @@ export const sitePageDefaults: Record<SitePageKey, SitePage> = {
     announcement: '',
   },
   about: {
-    eyebrow: 'About InternshipNodes',
+    eyebrow: 'About InternshipNode',
     title: 'Practical experience, connected.',
-    description: 'InternshipNodes supports the people and institutions involved in field attachment and internship coordination in Uganda.',
-    body: '## What the platform does\nInternshipNodes connects students, host organisations, and university coordinators around opportunities, placement progress, and practical learning.\n\n## A shared workflow\nStudents can explore published opportunities and record their learning. Approved supervisors and coordinators use role-based workspaces to support placement activity.',
+    description: 'InternshipNode supports the people and institutions involved in field attachment and internship coordination in Uganda.',
+    body: '## What the platform does\nInternshipNode connects students, host organisations, and university coordinators around opportunities, placement progress, and practical learning.\n\n## A shared workflow\nStudents can explore published opportunities and record their learning. Approved supervisors and coordinators use role-based workspaces to support placement activity.',
   },
   contact: {
     eyebrow: 'Get in touch',
@@ -43,11 +44,11 @@ export const sitePageDefaults: Record<SitePageKey, SitePage> = {
     body: '## Partnership interest\nFor a university, college, or organisation exploring a partnership.\n\n## General enquiry\nSend a question to the programme team using the enquiry form.',
   },
   terms: {
-    eyebrow: 'Legal', title: 'Terms of Service', description: 'The basic rules for using InternshipNodes Uganda.',
-    body: '## Use of the platform\nInternshipNodes connects students, host organisations, and universities for field attachment and internship coordination. Provide accurate information and use only the account assigned to you.\n\n## Account responsibility\nKeep your password private, sign out on shared devices, and tell the platform team if you suspect unauthorized access. Staff and coordinator tools are subject to affiliation review and may be suspended when information is inaccurate or access is misused.\n\n## Acceptable use\nDo not impersonate another person, submit misleading placement information, interfere with the service, or use records for an unlawful purpose. Platform administrators may review and remove content that violates these terms.\n\n## Changes and contact\nWe may update these terms as the service changes. Questions about your account or access should be directed to the InternshipNodes platform team.',
+    eyebrow: 'Legal', title: 'Terms of Service', description: 'The basic rules for using InternshipNode Uganda.',
+    body: '## Use of the platform\nInternshipNode connects students, host organisations, and universities for field attachment and internship coordination. Provide accurate information and use only the account assigned to you.\n\n## Account responsibility\nKeep your password private, sign out on shared devices, and tell the platform team if you suspect unauthorized access. Staff and coordinator tools are subject to affiliation review and may be suspended when information is inaccurate or access is misused.\n\n## Acceptable use\nDo not impersonate another person, submit misleading placement information, interfere with the service, or use records for an unlawful purpose. Platform administrators may review and remove content that violates these terms.\n\n## Changes and contact\nWe may update these terms as the service changes. Questions about your account or access should be directed to the InternshipNode platform team.',
   },
   privacy: {
-    eyebrow: 'Legal', title: 'Privacy Policy', description: 'How InternshipNodes uses information needed to coordinate placements.',
+    eyebrow: 'Legal', title: 'Privacy Policy', description: 'How InternshipNode uses information needed to coordinate placements.',
     body: '## Information we collect\nWe store the registration details you provide, including your name, email, phone number, location, role, and verified organisation or institution information. We also store account status, placement activity, and security or audit events needed to operate the platform.\n\n## How information is used\nInformation is used to authenticate your account, match students with opportunities, support approved supervisors and coordinators, prevent duplicate or unauthorized access, and maintain reliable records of administrative decisions.\n\n## Sharing and retention\nProfile and placement information is shared only with the platform participants and trusted administrators who need it for the relevant workflow. We retain records while they are needed for account security, placement coordination, reporting, and legal or operational obligations.\n\n## Your choices\nYou may ask the platform team about the information linked to your account or request help correcting it. We may need to verify your identity before changing account records.',
   },
   cv: {
@@ -90,7 +91,7 @@ export function useSitePage(key: SitePageKey) {
     setError('');
     callApi<{ page: Partial<SitePage> | null }>('getPublicSitePage', { key }, undefined, { signal: controller.signal })
       .then(({ page: published }) => {
-        if (active && published) setPage({ ...sitePageDefaults[key], ...published });
+        if (active && published) setPage(normalizePublicBranding({ ...sitePageDefaults[key], ...published }));
         else if (active) setPage(sitePageDefaults[key]);
       })
       .catch((cause: unknown) => {

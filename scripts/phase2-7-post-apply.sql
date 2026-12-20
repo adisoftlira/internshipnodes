@@ -1,4 +1,4 @@
--- InternshipNodes Uganda Phase 2.7 post-apply verification.
+-- InternshipNode Uganda Phase 2.7 post-apply verification.
 -- READ ONLY: run only after a future approved Phase 2 commit.
 -- Each query has LIMIT. Compare output against the reviewed migration and the
 -- saved preflight output. Do not use this file to remediate discrepancies.

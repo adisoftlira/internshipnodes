@@ -1,3 +1,5 @@
+import { normalizePublicBranding, PRODUCT_BRAND_NAME } from './branding';
+
 export type SiteStatus = 'draft' | 'published' | 'archived';
 
 export type SiteLink = { label: string; href: string; description: string };
@@ -119,7 +121,7 @@ export const siteRegions = ['Central', 'Eastern', 'Northern', 'Western'] as cons
 
 export const defaultSiteSettings: SiteSettings = {
   status: 'published',
-  brandName: 'InternshipNodes',
+  brandName: 'InternshipNode',
   brandSubtitle: 'by Adisoft Investments Limited',
   navigation: [
     { label: 'Internships', href: '/internships' },
@@ -173,25 +175,25 @@ export const defaultSiteSettings: SiteSettings = {
     templatesDescription: 'Expand a published template to read and adapt it for your situation.',
     directoryEyebrow: 'Verified network',
     directoryTitle: 'Partner institutions',
-    directoryDescription: 'Institutions that have been reviewed and verified by the InternshipNodes programme team.',
+    directoryDescription: 'Institutions that have been reviewed and verified by the InternshipNode programme team.',
     directoryBadge: 'Verified',
   },
   legal: {
     terms: {
       eyebrow: 'Legal',
       title: 'Terms of Service',
-      description: 'The basic rules for using InternshipNodes Uganda.',
+      description: 'The basic rules for using InternshipNode Uganda.',
       sections: [
-        { heading: 'Use of the platform', body: 'InternshipNodes connects students, host organisations, and universities for field attachment and internship coordination. Provide accurate information and use only the account assigned to you.' },
+        { heading: 'Use of the platform', body: 'InternshipNode connects students, host organisations, and universities for field attachment and internship coordination. Provide accurate information and use only the account assigned to you.' },
         { heading: 'Account responsibility', body: 'Keep your password private, sign out on shared devices, and tell the platform team if you suspect unauthorized access. Staff and coordinator tools are subject to affiliation review and may be suspended when information is inaccurate or access is misused.' },
         { heading: 'Acceptable use', body: 'Do not impersonate another person, submit misleading placement information, interfere with the service, or use records for an unlawful purpose. Platform administrators may review and remove content that violates these terms.' },
-        { heading: 'Changes and contact', body: 'We may update these terms as the service changes. Questions about your account or access should be directed to the InternshipNodes platform team.' },
+        { heading: 'Changes and contact', body: 'We may update these terms as the service changes. Questions about your account or access should be directed to the InternshipNode platform team.' },
       ],
     },
     privacy: {
       eyebrow: 'Legal',
       title: 'Privacy Policy',
-      description: 'How InternshipNodes uses information needed to coordinate placements.',
+      description: 'How InternshipNode uses information needed to coordinate placements.',
       sections: [
         { heading: 'Information we collect', body: 'We store the registration details you provide, including your name, email, phone number, location, role, and verified organisation or institution information. We also store account status, placement activity, and security or audit events needed to operate the platform.' },
         { heading: 'How information is used', body: 'Information is used to authenticate your account, match students with opportunities, support approved supervisors and coordinators, prevent duplicate or unauthorized access, and maintain reliable records of administrative decisions.' },
@@ -211,7 +213,7 @@ export const defaultSiteSettings: SiteSettings = {
     { key: 'privacyAndCompliance', label: 'Privacy and compliance controls', description: 'Required legal, privacy and audit protections.', enabled: true, protected: true },
   ],
   whatsappNumber: '',
-  whatsappMessage: 'Hello InternshipNodes, I would like to learn more.',
+  whatsappMessage: 'Hello InternshipNode, I would like to learn more.',
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> { return Boolean(value) && typeof value === 'object' && !Array.isArray(value); }
@@ -235,11 +237,11 @@ export function mergeSiteSettings(value: unknown): SiteSettings {
     const sections = isRecord(page) && Array.isArray(page.sections) ? page.sections.filter(isRecord).map((item, index) => mergeObject(fallback.sections[index] ?? fallback.sections[0], item)) : fallback.sections;
     return { ...result, sections };
   };
-  return {
+  return normalizePublicBranding({
     ...defaultSiteSettings,
     ...value,
     status: value.status === 'draft' || value.status === 'archived' || value.status === 'published' ? value.status : defaultSiteSettings.status,
-    brandName: typeof value.brandName === 'string' ? value.brandName : defaultSiteSettings.brandName,
+    brandName: PRODUCT_BRAND_NAME,
     brandSubtitle: typeof value.brandSubtitle === 'string' ? value.brandSubtitle : defaultSiteSettings.brandSubtitle,
     navigation,
     home: { ...defaultSiteSettings.home, ...home, quickLinks, regions },
@@ -250,7 +252,7 @@ export function mergeSiteSettings(value: unknown): SiteSettings {
     features,
     whatsappNumber: normalizeWhatsAppNumber(value.whatsappNumber) || defaultSiteSettings.whatsappNumber,
     whatsappMessage: typeof value.whatsappMessage === 'string' ? value.whatsappMessage : defaultSiteSettings.whatsappMessage,
-  };
+  }) as SiteSettings;
 }
 
 export function isSiteFeatureEnabled(settings: Pick<SiteSettings, 'features'>, key: string): boolean {

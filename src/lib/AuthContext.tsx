@@ -175,7 +175,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setProfile(null);
       const status = typeof cause === 'object' && cause && 'status' in cause ? Number(cause.status) : 0;
       setError(status === 401 || status === 403
-        ? 'This account is not linked to an active InternshipNodes profile. Contact the platform team for help.'
+        ? 'This account is not linked to an active InternshipNode profile. Contact the platform team for help.'
         : cause instanceof Error ? cause.message : 'Your account profile could not be loaded. Try again.');
     }).finally(() => {
       if (active && current === sequence.current) setLoading(false);

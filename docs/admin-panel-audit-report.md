@@ -1,4 +1,4 @@
-# InternshipNodes Admin Panel Audit Report
+# InternshipNode Admin Panel Audit Report
 
 Audit date: 2026-12-13
 Repository: `adisoftlira/internshipnodes`

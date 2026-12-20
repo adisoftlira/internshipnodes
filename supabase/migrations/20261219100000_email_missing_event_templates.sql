@@ -17,8 +17,8 @@ select
   ) then 'draft' else 'active' end,
   jsonb_build_object('renderer', 'notification-v1'), admin.id
 from (values
-  ('verification_approved', 'Account verification approved', 'Your InternshipNodes account verification is complete'),
-  ('verification_rejected', 'Account verification update', 'There is an update to your InternshipNodes account verification'),
+  ('verification_approved', 'Account verification approved', 'Your InternshipNode account verification is complete'),
+  ('verification_rejected', 'Account verification update', 'There is an update to your InternshipNode account verification'),
   ('logbook_daily_records_approved', 'Daily logbook records approved', 'Your daily logbook records have been approved'),
   ('logbook_daily_records_returned', 'Daily logbook records returned', 'Your daily logbook records need an update'),
   ('logbook_weekly_reports_approved', 'Weekly logbook report approved', 'Your weekly logbook report has been approved'),
