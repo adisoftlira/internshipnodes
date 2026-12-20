@@ -13,6 +13,9 @@ create table public.student_cv_documents (
     'skills', '[]'::jsonb,
     'projects', '[]'::jsonb,
     'certifications', '[]'::jsonb,
+    'awards', '[]'::jsonb,
+    'volunteering', '[]'::jsonb,
+    'extracurriculars', '[]'::jsonb,
     'references', '[]'::jsonb
   ),
   created_at timestamptz not null default now(),
@@ -26,6 +29,9 @@ create table public.student_cv_documents (
     and jsonb_typeof(content -> 'skills') = 'array'
     and jsonb_typeof(content -> 'projects') = 'array'
     and jsonb_typeof(content -> 'certifications') = 'array'
+    and (content ? 'awards' = false or jsonb_typeof(content -> 'awards') = 'array')
+    and (content ? 'volunteering' = false or jsonb_typeof(content -> 'volunteering') = 'array')
+    and (content ? 'extracurriculars' = false or jsonb_typeof(content -> 'extracurriculars') = 'array')
     and jsonb_typeof(content -> 'references') = 'array'
   )
 );

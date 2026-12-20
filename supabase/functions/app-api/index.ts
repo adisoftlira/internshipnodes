@@ -951,7 +951,7 @@ function starterCvContent(profile: Dict, emailAddress: string, includeProfileDet
     template: 'classic',
     personalDetails: { fullName: '', email: '', phone: '', town: '', region: '', linkedinUrl: '', portfolioUrl: '', githubUrl: '', otherLinks: [] },
     professionalProfile: { summary: '', targetRole: '' },
-    education: [], workExperience: [], skills: [], projects: [], certifications: [], references: [], referencesAvailableOnRequest: false,
+    education: [], workExperience: [], skills: [], projects: [], certifications: [], awards: [], volunteering: [], extracurriculars: [], references: [], referencesAvailableOnRequest: false,
   };
   const value = (key: string, max: number): string => typeof profile[key] === 'string' ? String(profile[key]).trim().slice(0, max) : '';
   const course = value('course', 180);
@@ -967,7 +967,7 @@ function starterCvContent(profile: Dict, emailAddress: string, includeProfileDet
       linkedinUrl: value('linkedin_url', 400), portfolioUrl: value('portfolio_url', 400), githubUrl: value('github_url', 400), otherLinks: [],
     },
     professionalProfile: { summary: value('biography', 3000), targetRole: value('preferred_internship_field', 180) },
-    education, workExperience, skills, projects: [], certifications: [], references: [], referencesAvailableOnRequest: false,
+    education, workExperience, skills, projects: [], certifications: [], awards: [], volunteering: [], extracurriculars: [], references: [], referencesAvailableOnRequest: false,
   };
 }
 
@@ -1024,6 +1024,12 @@ function validatedCvContent(value: unknown): Dict {
     id: idFor(row, 'Reference', index), name: field(row, 'name', 'Reference name', 180), position: field(row, 'position', 'Reference position', 180),
     organization: field(row, 'organization', 'Reference organisation', 180), email: field(row, 'email', 'Reference email', 320), phone: field(row, 'phone', 'Reference phone', 40),
   }));
+  const highlights = (key: string, label: string) => rows(source[key], label, 40).map((row, index) => ({
+    id: idFor(row, label, index), title: field(row, 'title', `${label} title`, 180), organization: field(row, 'organization', `${label} organisation`, 180), date: field(row, 'date', `${label} date`, 80), description: field(row, 'description', `${label} description`, 3000), url: field(row, 'url', `${label} URL`, 400), evidenceId: field(row, 'evidenceId', 'Evidence ID', 80),
+  }));
+  const awards = highlights('awards', 'Awards');
+  const volunteering = highlights('volunteering', 'Volunteering');
+  const extracurriculars = highlights('extracurriculars', 'Extracurricular activities');
   if (source.referencesAvailableOnRequest !== undefined && typeof source.referencesAvailableOnRequest !== 'boolean') fail(400, 'INVALID_INPUT', 'Reference availability must be a boolean.');
   const normalized: Dict = {
     template,
@@ -1034,7 +1040,7 @@ function validatedCvContent(value: unknown): Dict {
       githubUrl: field(personal, 'githubUrl', 'GitHub URL', 400), otherLinks: personalLinks,
     },
     professionalProfile: { summary: field(professional, 'summary', 'Professional summary', 3000), targetRole: field(professional, 'targetRole', 'Target role', 180) },
-    education, workExperience, skills, projects, certifications, references, referencesAvailableOnRequest: source.referencesAvailableOnRequest === true,
+    education, workExperience, skills, projects, certifications, awards, volunteering, extracurriculars, references, referencesAvailableOnRequest: source.referencesAvailableOnRequest === true,
   };
   const contentBytes = new TextEncoder().encode(JSON.stringify(normalized)).byteLength;
   if (contentBytes > 48 * 1024) fail(400, 'INVALID_INPUT', 'CV information is too large to save. Shorten descriptions or remove some details, then try again.');
@@ -1452,9 +1458,12 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       active('student');
       const cvId = uuid(payload.cvId, 'CV document ID');
       const content = validatedCvContent(payload.content);
-      const { data, error } = await db!.from('student_cv_documents').update({ content }).eq('id', cvId).eq('student_id', actor!.id)
-        .select('id,title,status,content,created_at,updated_at').maybeSingle();
+      const expectedUpdatedAt = payload.expectedUpdatedAt === undefined ? undefined : text(payload.expectedUpdatedAt, 'Expected CV update time', 80);
+      let query = db!.from('student_cv_documents').update({ content }).eq('id', cvId).eq('student_id', actor!.id);
+      if (expectedUpdatedAt) query = query.eq('updated_at', expectedUpdatedAt);
+      const { data, error } = await query.select('id,title,status,content,created_at,updated_at').maybeSingle();
       if (error) throw error;
+      if (!data && expectedUpdatedAt) fail(409, 'CV_REVISION_CONFLICT', 'This CV changed in another tab or device. Reload the latest version before saving again.');
       if (!data) fail(404, 'NOT_FOUND', 'This CV document is not available.');
       return { document: cvDocumentDetailDto(data as Dict) };
     }

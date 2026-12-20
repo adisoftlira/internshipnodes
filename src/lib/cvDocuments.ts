@@ -71,6 +71,15 @@ export type CvReferenceEntry = {
   email: string;
   phone: string;
 };
+export type CvHighlightEntry = {
+  id: string;
+  title: string;
+  organization: string;
+  date: string;
+  description: string;
+  url: string;
+  evidenceId?: string;
+};
 
 export type CvDocumentContent = {
   template: CvTemplateId;
@@ -81,6 +90,9 @@ export type CvDocumentContent = {
   skills: CvSkillEntry[];
   projects: CvProjectEntry[];
   certifications: CvCertificationEntry[];
+  awards: CvHighlightEntry[];
+  volunteering: CvHighlightEntry[];
+  extracurriculars: CvHighlightEntry[];
   references: CvReferenceEntry[];
   referencesAvailableOnRequest: boolean;
 };
@@ -174,6 +186,10 @@ export function normalizeCvContent(value: unknown): CvDocumentContent {
       organization: stringValue(row.organization), email: stringValue(row.email), phone: stringValue(row.phone),
     };
   });
+  const highlights = (key: string, prefix: string): CvHighlightEntry[] => array(source[key]).map((value, index) => {
+    const row = record(value);
+    return { id: entryId(row.id, prefix, index), title: stringValue(row.title), organization: stringValue(row.organization), date: stringValue(row.date), description: stringValue(row.description), url: stringValue(row.url), evidenceId: stringValue(row.evidenceId) };
+  });
 
   return {
     template: normalizeTemplate(source.template),
@@ -183,7 +199,7 @@ export function normalizeCvContent(value: unknown): CvDocumentContent {
       portfolioUrl: stringValue(personal.portfolioUrl), githubUrl: stringValue(personal.githubUrl), otherLinks,
     },
     professionalProfile: { summary: stringValue(professional.summary), targetRole: stringValue(professional.targetRole) },
-    education, workExperience, skills, projects, certifications, references,
+    education, workExperience, skills, projects, certifications, awards: highlights('awards', 'award'), volunteering: highlights('volunteering', 'volunteering'), extracurriculars: highlights('extracurriculars', 'extracurricular'), references,
     referencesAvailableOnRequest: source.referencesAvailableOnRequest === true,
   };
 }
@@ -200,8 +216,8 @@ export async function createMyCvDocument(title: string, includeProfileDetails = 
   return callApi<{ document: CvDocumentSummary }>('createMyCvDocument', { title, includeProfileDetails });
 }
 
-export async function updateMyCvDocumentContent(cvId: string, content: CvDocumentContent) {
-  return callApi<{ document: CvDocument }>('updateMyCvDocumentContent', { cvId, content: content as unknown as Record<string, unknown> });
+export async function updateMyCvDocumentContent(cvId: string, content: CvDocumentContent, expectedUpdatedAt?: string) {
+  return callApi<{ document: CvDocument }>('updateMyCvDocumentContent', { cvId, content: content as unknown as Record<string, unknown>, expectedUpdatedAt });
 }
 
 export async function renameMyCvDocument(cvId: string, title: string) {
