@@ -98,6 +98,8 @@ test('admin internship form uses the existing secure Media Library/R2 workflow a
   contains(imageField, /Refresh Media Library/, 'administrators must be able to refresh stale media choices before retrying assignment');
   contains(admin, /result\.record\.id[\s\S]*saveWebsiteImageAssignment/, 'new listings must be saved before their valid ID is used for image assignment');
   contains(admin, /saveInternship', \{ id: editingListingId \|\| undefined[\s\S]*result\.record\.id/, 'editing must update the existing listing ID before assigning or replacing its image');
+  contains(admin, /imageAssetId !== originalImageAssetId[\s\S]*saveWebsiteImageAssignment/, 'ordinary listing edits must not rewrite an unchanged image assignment');
+  contains(admin, /imageAssetId !== originalImageAssetId[\s\S]*removeWebsiteImageAssignment/, 'image removal must remain an explicit image change');
   contains(admin, /imageAssignmentNeedsRetry[\s\S]*Retry image change/, 'partial assignment failures must retain an assignment-only retry for the saved listing');
   contains(admin, /No duplicate listing was created/, 'partial failures must tell administrators the saved listing was retained');
   contains(imageField, /accept="image\/jpeg,image\/png,image\/webp,image\/gif,image\/avif"/, 'the file chooser must advertise supported image formats');
@@ -129,7 +131,7 @@ test('only authorized admins may upload, save, publish, or assign internship ima
   contains(api, /case 'saveWebsiteImageAssignment':[\s\S]*?mustAdmin\(\)/, 'assignment writes must stay administrator-only');
   contains(api, /case 'saveWebsiteImageAssignment':[\s\S]*?select\('id,status,is_public,alt_text,category'\)\.eq\('id', assetId\)\.eq\('storage_state', 'active'\)\.is\('deleted_at', null\)[\s\S]*if \(!asset\) fail\(404/, 'invalid or stale media IDs must be rejected before persistence');
   contains(api, /case 'removeWebsiteImageAssignment':[\s\S]*?mustAdmin\(\)/, 'assignment removal must stay administrator-only');
-  contains(api, /case 'saveWebsiteImageAssignment':[\s\S]*error\?\.code === '23514'[\s\S]*MEDIA_ASSET_UNAVAILABLE/, 'the safe-cleanup trigger race must return an image-specific conflict instead of generic invalid input');
+  contains(api, /case 'saveWebsiteImageAssignment':[\s\S]*error\?\.code === '23514'[\s\S]*MEDIA_ASSET_UNAVAILABLE/, 'any safe-cleanup trigger race must return an image-specific conflict instead of generic invalid input');
   contains(safeCleanupMigration, /RAISE EXCEPTION 'Media asset is no longer available for assignment' USING ERRCODE = '23514'/, 'the image conflict must match the database guard that protects active media assets');
   contains(api, /case 'removeWebsiteImageAssignment':[\s\S]*if \(!data\) return \{ slotKey, removed: false \}/, 'retrying removal after another administrator already removed the assignment must be safe and idempotent');
   contains(api, /internship_listings'\)\.select\('id,title,role,status'\)\.order\('title'\)/, 'admins must be able to retain image assignments for drafts');
