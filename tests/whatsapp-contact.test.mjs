@@ -36,7 +36,7 @@ test('builds an encoded wa.me destination and hides invalid contacts', () => {
 test('frontend and API use the shared WhatsApp contract', () => {
   assert.match(siteSettings, /export function normalizeWhatsAppNumber/);
   assert.match(siteSettings, /export function whatsappChatUrl/);
-  assert.match(appShell, /const whatsappUrl = whatsappChatUrl\(settings\.whatsappNumber, settings\.whatsappMessage\)/);
+  assert.match(appShell, /whatsappChatUrl\(settings\.whatsappNumber, settings\.whatsappMessage\)/);
   assert.match(appShell, /\{whatsappUrl && <a className="whatsapp-float" href=\{whatsappUrl\}/);
   assert.match(adminPage, /normalizeWhatsAppNumber/);
   assert.match(adminPage, /Open preview/);

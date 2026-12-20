@@ -4,12 +4,15 @@ export type SiteLink = { label: string; href: string; description: string };
 export type SiteNavigationLink = { label: string; href: string };
 export type SiteRegion = { towns: string; description: string };
 export type SiteLegalPage = { eyebrow: string; title: string; description: string; sections: { heading: string; body: string }[] };
-export type SocialPlatform = 'facebook' | 'instagram' | 'linkedin' | 'x' | 'youtube' | 'tiktok' | 'whatsapp' | 'whatsappChannel' | 'telegramChannel' | 'telegramContact' | 'website';
-export type SiteSocialLink = { platform: SocialPlatform; label?: string; url: string };
-export const socialPlatforms = ['facebook', 'instagram', 'linkedin', 'x', 'youtube', 'tiktok', 'whatsapp', 'whatsappChannel', 'telegramChannel', 'telegramContact', 'website'] as const satisfies readonly SocialPlatform[];
+export type SocialPlatform = 'facebook' | 'instagram' | 'linkedin' | 'x' | 'youtube' | 'tiktok' | 'whatsapp' | 'whatsappChannel' | 'telegramChannel' | 'telegramContact' | 'github' | 'website';
+export type SocialPlacement = 'header' | 'footer' | 'contact' | 'other';
+export type SiteSocialLink = { platform: SocialPlatform; label?: string; url: string; enabled?: boolean; order?: number; placements?: SocialPlacement[] };
+export type SiteFeature = { key: string; label: string; description: string; enabled: boolean; protected: boolean; config?: Record<string, unknown> };
+export const socialPlatforms = ['facebook', 'instagram', 'linkedin', 'x', 'youtube', 'tiktok', 'whatsapp', 'whatsappChannel', 'telegramChannel', 'telegramContact', 'github', 'website'] as const satisfies readonly SocialPlatform[];
+export const socialPlacements = ['header', 'footer', 'contact', 'other'] as const satisfies readonly SocialPlacement[];
 export const socialPlatformLabels: Record<SocialPlatform, string> = {
   facebook: 'Facebook', instagram: 'Instagram', linkedin: 'LinkedIn', x: 'X', youtube: 'YouTube', tiktok: 'TikTok',
-  whatsapp: 'WhatsApp', whatsappChannel: 'WhatsApp channel', telegramChannel: 'Telegram channel', telegramContact: 'Telegram contact', website: 'Website',
+  whatsapp: 'WhatsApp', whatsappChannel: 'WhatsApp channel', telegramChannel: 'Telegram channel', telegramContact: 'Telegram contact', github: 'GitHub', website: 'Website',
 };
 
 export function isSupportedSocialPlatform(value: unknown): value is SocialPlatform {
@@ -50,7 +53,7 @@ export function whatsappChatUrl(number: unknown, message: unknown): string | nul
 
 export function validateSocialLinks(value: unknown): string | null {
   if (!Array.isArray(value)) return 'Social links must be a list.';
-  if (value.length > 8) return 'Add no more than eight social links.';
+  if (value.length > 12) return 'Add no more than twelve social links.';
   const platforms = new Set<string>();
   for (const [index, item] of value.entries()) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) return `Social link ${index + 1} is invalid.`;
@@ -59,6 +62,9 @@ export function validateSocialLinks(value: unknown): string | null {
     if (platforms.has(link.platform)) return `Add each social platform only once (${socialPlatformLabels[link.platform]} is duplicated).`;
     platforms.add(link.platform);
     if (!isValidSocialUrl(link.url)) return `Enter a valid HTTPS URL for ${socialPlatformLabels[link.platform]}.`;
+    if (link.enabled !== undefined && typeof link.enabled !== 'boolean') return `Enabled must be true or false for ${socialPlatformLabels[link.platform]}.`;
+    if (link.order !== undefined && (!Number.isInteger(link.order) || Number(link.order) < 0 || Number(link.order) > 999)) return `Order must be a whole number from 0 to 999 for ${socialPlatformLabels[link.platform]}.`;
+    if (link.placements !== undefined && (!Array.isArray(link.placements) || link.placements.some((placement) => !socialPlacements.includes(placement as SocialPlacement)))) return `Choose valid placements for ${socialPlatformLabels[link.platform]}.`;
   }
   return null;
 }
@@ -104,6 +110,7 @@ export type SiteSettings = {
   legal: { terms: SiteLegalPage; privacy: SiteLegalPage };
   footerCopyright: string;
   socialLinks: SiteSocialLink[];
+  features: SiteFeature[];
   whatsappNumber: string;
   whatsappMessage: string;
 };
@@ -195,6 +202,14 @@ export const defaultSiteSettings: SiteSettings = {
   },
   footerCopyright: '© 2026 Adisoft Investments Limited, Uganda',
   socialLinks: [],
+  features: [
+    { key: 'publicSocialLinks', label: 'Public social links', description: 'Show enabled social icons in selected public placements.', enabled: true, protected: false },
+    { key: 'whatsappContact', label: 'WhatsApp contact', description: 'Show the floating WhatsApp contact button when a number is configured.', enabled: true, protected: false },
+    { key: 'newsletterSignup', label: 'Newsletter signup', description: 'Allow visitors to subscribe to weekly placement updates.', enabled: true, protected: false },
+    { key: 'homeAnnouncements', label: 'Homepage announcements', description: 'Show published announcements above the homepage.', enabled: true, protected: false },
+    { key: 'authentication', label: 'Authentication and account security', description: 'Required for sign-in, registration and protected workspaces.', enabled: true, protected: true },
+    { key: 'privacyAndCompliance', label: 'Privacy and compliance controls', description: 'Required legal, privacy and audit protections.', enabled: true, protected: true },
+  ],
   whatsappNumber: '',
   whatsappMessage: 'Hello InternshipNodes, I would like to learn more.',
 };
@@ -213,7 +228,8 @@ export function mergeSiteSettings(value: unknown): SiteSettings {
   const regions = mergeObject(defaultSiteSettings.home.regions, home.regions);
   const quickLinks = Array.isArray(home.quickLinks) ? home.quickLinks.filter(isRecord).map((item, index) => mergeObject(defaultSiteSettings.home.quickLinks[index] ?? defaultSiteSettings.home.quickLinks[0], item)) : defaultSiteSettings.home.quickLinks;
   const navigation = Array.isArray(value.navigation) ? value.navigation.filter(isRecord).map((item, index) => mergeObject(defaultSiteSettings.navigation[index] ?? defaultSiteSettings.navigation[0], item)) : defaultSiteSettings.navigation;
-  const socialLinks = Array.isArray(value.socialLinks) ? value.socialLinks.filter(isRecord).map((item) => ({ platform: isSupportedSocialPlatform(item.platform) ? item.platform : 'website', url: typeof item.url === 'string' ? item.url : '' })).filter((item, index, links) => isSupportedSocialPlatform(item.platform) && isValidSocialUrl(item.url) && links.findIndex((candidate) => candidate.platform === item.platform) === index) as SiteSocialLink[] : defaultSiteSettings.socialLinks;
+  const socialLinks = Array.isArray(value.socialLinks) ? value.socialLinks.filter(isRecord).map((item, index) => ({ platform: isSupportedSocialPlatform(item.platform) ? item.platform : 'website', url: typeof item.url === 'string' ? item.url : '', enabled: item.enabled !== false, order: Number.isInteger(item.order) ? Number(item.order) : index, placements: Array.isArray(item.placements) ? item.placements.filter((placement): placement is SocialPlacement => socialPlacements.includes(placement as SocialPlacement)) : ['footer'] })).filter((item, index, links) => isSupportedSocialPlatform(item.platform) && isValidSocialUrl(item.url) && links.findIndex((candidate) => candidate.platform === item.platform) === index).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)) as SiteSocialLink[] : defaultSiteSettings.socialLinks;
+  const features = Array.isArray(value.features) ? value.features.filter(isRecord).map((item) => { const fallback = defaultSiteSettings.features.find((feature) => feature.key === item.key); return fallback ? { ...fallback, ...item, enabled: fallback.protected ? true : item.enabled !== false } : null; }).filter((item): item is SiteFeature => Boolean(item)) : defaultSiteSettings.features;
   const mergeLegalPage = (page: unknown, fallback: SiteLegalPage) => {
     const result = mergeObject(fallback, page);
     const sections = isRecord(page) && Array.isArray(page.sections) ? page.sections.filter(isRecord).map((item, index) => mergeObject(fallback.sections[index] ?? fallback.sections[0], item)) : fallback.sections;
@@ -231,7 +247,13 @@ export function mergeSiteSettings(value: unknown): SiteSettings {
     legal: { terms: mergeLegalPage(legal.terms, defaultSiteSettings.legal.terms), privacy: mergeLegalPage(legal.privacy, defaultSiteSettings.legal.privacy) },
     footerCopyright: typeof value.footerCopyright === 'string' ? value.footerCopyright : defaultSiteSettings.footerCopyright,
     socialLinks,
+    features,
     whatsappNumber: normalizeWhatsAppNumber(value.whatsappNumber) || defaultSiteSettings.whatsappNumber,
     whatsappMessage: typeof value.whatsappMessage === 'string' ? value.whatsappMessage : defaultSiteSettings.whatsappMessage,
   };
+}
+
+export function isSiteFeatureEnabled(settings: Pick<SiteSettings, 'features'>, key: string): boolean {
+  const feature = settings.features.find((item) => item.key === key);
+  return feature ? feature.enabled : true;
 }
