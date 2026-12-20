@@ -30,11 +30,11 @@ test('image loading and failure paths are observable and do not allow intrinsic 
   contains(component, /internship-image--loading/, 'slow images must retain a visual loading state');
   contains(component, /Image preview unavailable/, 'broken admin previews must have an accessible fallback');
   contains(css, /\.internship-image \{[^}]*width: 100%;[^}]*min-width: 0;[^}]*overflow: hidden;/, 'the frame must clip media and remain shrinkable in grid/flex layouts');
-  contains(css, /\.internship-image__media \{[^}]*width: 100%; height: 100%;[^}]*object-fit: cover;/, 'media must fill only its explicit frame using object-fit');
+  contains(css, /\.internship-image__media \{[^}]*width: 100%; height: 100%;[^}]*object-fit: contain;/, 'media must stay inside its explicit frame without aggressive cropping');
   contains(css, /\.internship-image--card \{ aspect-ratio: 16 \/ 9; \}/, 'card images must have an explicit stable aspect ratio');
   contains(css, /\.internship-image--list \{ aspect-ratio: 4 \/ 3; \}/, 'list images must have an explicit stable aspect ratio');
   contains(css, /\.internship-image--detail \{ aspect-ratio: 16 \/ 9; max-height: 300px; \}/, 'detail images must have a bounded desktop height');
-  contains(css, /\.internship-image--admin \{ width: min\(100%, 520px\); aspect-ratio: 4 \/ 3; \}/, 'admin previews must stay inside their form column');
+  contains(css, /\.internship-image--admin \{ width: min\(100%, 480px\); max-height: 280px; aspect-ratio: 16 \/ 9; \}/, 'admin previews must stay compact inside their form column');
   assert.doesNotMatch(css, /\.placement-card__image \.public-content-image/);
   assert.doesNotMatch(css, /\.placement-detail__image \{[^}]*min-height/);
 });

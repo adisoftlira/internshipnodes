@@ -39,6 +39,7 @@ async function assertFramesFit(page, selector = '.internship-image') {
     expect(frameBox.x + frameBox.width).toBeLessThanOrEqual(viewport.width + 1);
     const media = frame.locator('.internship-image__media');
     const mediaBox = await media.boundingBox();
+    await expect(media).toHaveCSS('object-fit', 'contain');
     if (mediaBox) {
       expect(mediaBox.x).toBeGreaterThanOrEqual(frameBox.x - 1);
       expect(mediaBox.y).toBeGreaterThanOrEqual(frameBox.y - 1);
