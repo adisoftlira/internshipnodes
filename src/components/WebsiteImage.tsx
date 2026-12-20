@@ -59,6 +59,8 @@ export function WebsiteImage({
 	sizes,
 	loading = "lazy",
 	fetchPriority = "auto",
+	onLoad,
+	onError,
 }: {
 	assignment?: PublicImageAssignment;
 	className?: string;
@@ -70,6 +72,8 @@ export function WebsiteImage({
 	sizes?: string;
 	loading?: "eager" | "lazy";
 	fetchPriority?: "high" | "low" | "auto";
+	onLoad?: () => void;
+	onError?: () => void;
 }) {
 	const [failedAssignment, setFailedAssignment] = useState(false);
 	const [failedFallback, setFailedFallback] = useState(false);
@@ -117,8 +121,9 @@ export function WebsiteImage({
 					loop
 					playsInline
 					preload={loading === "eager" ? "metadata" : "none"}
-					onError={() => setFailedAssignment(true)}
-				/>
+					onError={() => { onError?.(); setFailedAssignment(true); }}
+					onLoadedData={onLoad}
+					/>
 			);
 		return (
 			<img
@@ -126,10 +131,11 @@ export function WebsiteImage({
 				src={assignment.src}
 				alt={assignment.altText}
 				loading={loading}
-				decoding="async"
-				fetchPriority={fetchPriority}
-				onError={() => setFailedAssignment(true)}
-			/>
+					decoding="async"
+					fetchPriority={fetchPriority}
+					onLoad={onLoad}
+					onError={() => { onError?.(); setFailedAssignment(true); }}
+				/>
 		);
 	}
 	if (fallbackSrc && !failedFallback)
@@ -145,8 +151,9 @@ export function WebsiteImage({
 					loading={loading}
 					decoding="async"
 					fetchPriority={fetchPriority}
-					onError={() => setFailedFallback(true)}
-				/>
+					onLoad={onLoad}
+					onError={() => { onError?.(); setFailedFallback(true); }}
+					/>
 			</picture>
 		);
 	return (

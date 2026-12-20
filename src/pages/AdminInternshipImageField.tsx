@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button } from '../components/ui';
 import { callApi } from '../lib/api';
 import { putSignedFile } from '../lib/fileUpload';
+import { InternshipImagePreview } from '../components/InternshipImage';
 
 type Asset = { id: string; originalName: string; contentType: string; sizeBytes: number; category: string; altText: string; status: string; storageState?: string };
 type PendingUpload = { assetId: string; path: string; uploadUrl: string; fileName: string; contentType: string; size: number };
@@ -112,7 +113,7 @@ export function AdminInternshipImageField({ value, onChange, listingStatus, curr
     <div><h4 id="internship-image-title">Internship image <span className="muted">(optional)</span></h4><p className="form-hint">Select a Media Library asset or upload through the secure R2 workflow. The image appears on this listing and its details; no image uses the existing host-image or accessible fallback.</p></div>
     <label>Choose a Media Library image<select value={value} disabled={loading || busy} onChange={(event) => { const asset = displayedAssets.find((item) => item.id === event.target.value); onChange(event.target.value, asset?.status === 'published'); setError(''); setMessage(''); }}>{/* The current assignment is merged in so older assets remain editable beyond the list endpoint's 200-item cap. */}<option value="">No internship-specific image</option>{displayedAssets.map((asset) => <option key={asset.id} value={asset.id} disabled={listingStatus === 'published' && asset.status !== 'published'}>{asset.originalName} · {asset.category} · {asset.status}</option>)}</select></label>
     <Button type="button" size="small" variant="quiet" disabled={loading || busy} onClick={() => void loadAssets()}>Refresh Media Library</Button>
-    <div className="website-slot__preview" aria-live="polite">{previewUrl && selected ? <img src={previewUrl} alt={selected.altText} /> : selected ? <span>Loading secure preview…</span> : <span>No internship-specific image selected</span>}</div>
+    <div aria-live="polite"><InternshipImagePreview src={previewUrl} alt={selected?.altText} fallbackLabel={selected ? 'Loading secure preview…' : 'No internship-specific image selected'} /></div>
     {selected && <div className="cluster"><span className="muted small">Alternative text: {selected.altText || 'not provided'}</span><Button type="button" size="small" variant="quiet" disabled={busy} onClick={() => { onChange('', false); setPreviewUrl(''); setError(''); setMessage('Image will be removed when you save this listing.'); }}>Remove image</Button></div>}
     {cannotPublishSelected && <p className="form-alert" role="alert">Publish this image in the Media Library before assigning it to a published internship.</p>}
     <div className="form-row"><label>Upload or replace image<input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" disabled={busy || Boolean(pendingUpload)} onChange={(event) => { setFile(event.target.files?.[0] ?? null); setError(''); setMessage(''); }} /></label><label>Image alternative text<input maxLength={500} value={altText} disabled={busy || Boolean(pendingUpload)} onChange={(event) => setAltText(event.target.value)} placeholder="Describe the image for screen-reader users" /></label></div>
