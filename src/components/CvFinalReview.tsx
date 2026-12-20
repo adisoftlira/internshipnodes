@@ -5,7 +5,7 @@ import type { CvDocumentContent, CvEvidence } from '../lib/cvDocuments';
 
 export function CvFinalReview({ content, evidence, template, onEditSection, onPreview }: { content: CvDocumentContent; evidence: CvEvidence[]; template: CvTemplateId; onEditSection: (section: string) => void; onPreview: () => void }) {
   const quality: CvQualityResult = useMemo(() => assessCvQuality(content), [content]);
-  const includedEvidence = evidence.filter((item) => content.certifications.some((entry) => entry.evidenceId === item.id));
+  const includedEvidence = evidence.filter((item) => content.education.some((entry) => entry.evidenceId === item.id) || content.certifications.some((entry) => entry.evidenceId === item.id) || content.awards.some((entry) => entry.evidenceId === item.id));
   const certificatesWithoutEvidence = content.certifications.filter((entry) => entry.name.trim() && !entry.evidenceId);
   return <section className="cv-final-review stack" aria-label="Final CV review">
     <div className="cv-readiness-card">

@@ -119,6 +119,7 @@ jobs:
           test -f supabase/migrations/20261219100000_email_missing_event_templates.sql
           test -f supabase/migrations/20261219110000_atomic_email_campaign_launch.sql
           test -f supabase/migrations/20261220110000_phase10_management_centre_settings.sql
+          test -f supabase/migrations/20261220133200_cv_evidence_document_types.sql
 
           # The target already records these three earlier migrations. Keep local
           # placeholders so db push can reconcile history without replaying them.
@@ -171,6 +172,7 @@ jobs:
           cp supabase/migrations/20261219100000_email_missing_event_templates.sql /tmp/release-migrations/
           cp supabase/migrations/20261219110000_atomic_email_campaign_launch.sql /tmp/release-migrations/
           cp supabase/migrations/20261220110000_phase10_management_centre_settings.sql /tmp/release-migrations/
+          cp supabase/migrations/20261220133200_cv_evidence_document_types.sql /tmp/release-migrations/
 
           mv supabase/migrations /tmp/repository-migrations
           mv /tmp/release-migrations supabase/migrations
