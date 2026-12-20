@@ -1,9 +1,10 @@
 import { AuthLink } from '../components/AuthLink';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button, Card, PageHeading } from '../components/ui';
 import { useAuth } from '../lib/AuthContext';
 import { supabase } from '../lib/supabase';
+import { callApi } from '../lib/api';
 
 export function EmailConfirmationPage() {
   const { loading, user } = useAuth();
@@ -17,6 +18,33 @@ export function EmailConfirmationPage() {
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
   const [resending, setResending] = useState(false);
+  const [policyHref, setPolicyHref] = useState('');
+  const [policyNotice, setPolicyNotice] = useState('');
+
+  useEffect(() => {
+    if (loading || !user || isReset) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const saved = localStorage.getItem('internshipnode_pending_policy_acceptances');
+        if (saved) {
+          const pending = JSON.parse(saved) as Array<{ versionId?: unknown; workflow?: unknown }>;
+          for (const item of pending) {
+            if (typeof item.versionId === 'string' && item.workflow === 'registration') await callApi('acceptLegalPolicyVersion', { versionId: item.versionId, workflow: 'registration' });
+          }
+          localStorage.removeItem('internshipnode_pending_policy_acceptances');
+        }
+        const result = await callApi<{ policies: Array<{ slug: string; title: string; version: number }> }>('getRequiredPolicyAcceptances');
+        if (!cancelled && result.policies.length) {
+          setPolicyHref(`/policies/${result.policies[0].slug}`);
+          setPolicyNotice(`Review and acknowledge ${result.policies[0].title}, version ${result.policies[0].version}, before continuing.`);
+        }
+      } catch {
+        if (!cancelled) setPolicyNotice('A saved registration acknowledgement could not be confirmed. Review the latest published policies before continuing.');
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [loading, user?.id, isReset]);
 
   async function updatePassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setError(''); setMessage('');
@@ -57,7 +85,7 @@ export function EmailConfirmationPage() {
   return <div className="content-narrow">
     <PageHeading eyebrow="Email confirmation" title={title} description={loading ? 'Please wait while we check your confirmation.' : user ? 'Your email address has been confirmed. You can continue to your account.' : 'If your confirmation link has expired, request a new one below. You can also return to sign in if you have already confirmed.'} />
     {!loading && <Card className="stack stack mt-16">
-      {user ? <Link to="/dashboard" className="button button--primary">Continue to your account</Link> : <>
+      {user ? <>{policyNotice && <p className="form-hint" role="status">{policyNotice}</p>}{policyHref ? <Link to={policyHref} className="button button--primary">Review required policy</Link> : <Link to="/dashboard" className="button button--primary">Continue to your account</Link>}</> : <>
         <form className="form-stack" onSubmit={(event) => void resendConfirmation(event)}>
           <label htmlFor="resend-confirmation-email">Email address<input id="resend-confirmation-email" type="email" autoComplete="email" required maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} /></label>
           {error && <p className="form-alert" role="alert">{error}</p>}
