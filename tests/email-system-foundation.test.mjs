@@ -65,7 +65,7 @@ test('newsletter consent and double opt-in preserve legacy history without auto-
   assert.match(actionBody('confirmWeeklyPlacementEmail'), /status: 'active'.*double_opt_in_status: 'confirmed'/s);
   assert.match(actionBody('unsubscribeWeeklyPlacementEmail'), /unsubscribe_token_hash/);
   assert.match(actionBody('unsubscribeWeeklyPlacementEmail'), /status: 'unsubscribed'/);
-  assert.match(page, /Unconfirmed addresses must confirm first; newsletter delivery is not active yet/);
+  assert.match(page, /Newsletter delivery starts only after you confirm/);
 });
 
 test('email metadata and newsletter deliveries reuse existing delivery infrastructure, not a new queue', () => {

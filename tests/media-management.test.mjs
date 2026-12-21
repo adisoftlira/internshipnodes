@@ -111,9 +111,10 @@ test('media-format migration is included in the controlled production release an
   contains(schemaVerifier, /media_assets_media_kind_check[\s\S]*media_assets_content_type_check[\s\S]*media_assets_size_bytes_check[\s\S]*media_assets_duration_seconds_check[\s\S]*media_assets_poster_asset_id_fkey/, 'the live schema gate must verify new constraints and the safe poster foreign key');
 });
 
-test('homepage fallbacks remain optimized, accessible, and replaceable by published Media Library assets', () => {
+test('focused homepage hero remains optimized, accessible, and replaceable by a published Media Library asset', () => {
   contains(websiteImage, /fallbackSrcSet[\s\S]*type="image\/webp"[\s\S]*fetchPriority/, 'local image fallbacks must use responsive WebP sources and explicit priority');
-  contains(home, /homePhotoDefaults[\s\S]*home\.hero[\s\S]*home\.internship-experience/, 'homepage image defaults and the experience slot must be registered');
+  contains(home, /usePublicImageMedia\(\['home\.hero'\]\)/, 'the focused homepage must load only its managed hero slot');
+  contains(home, /fallbackAltText: 'Students collaborating[\s\S]*fallbackSrcSet: heroSrcSet[\s\S]*assignment: imageAssignment/, 'the managed hero must have a responsive accessible local fallback');
   contains(carousel, /loading=\{layout === 'hero' && slot === 0 \? 'eager' : 'lazy'\}[\s\S]*fetchPriority=\{layout === 'hero' && slot === 0 && activeIndex === 0 \? 'high' : 'auto'\}/, 'the active hero image must be loaded eagerly at high priority while supporting images stay lazy');
 });
 
@@ -158,10 +159,11 @@ test('public image consumers have accessible fallbacks and cover homepage, place
   contains(websiteImage, /alt=\{assignment\.altText\}/, 'public images must use alternative text from the assignment');
   contains(websiteImage, /loading=\{loading\}/, 'public images must use responsive lazy/eager loading controls');
   contains(websiteImage, /website-image--fallback[\s\S]*aria-label=\{fallbackLabel\}/, 'missing or failed images must use an accessible visual fallback');
-  contains(home, /home\.hero[\s\S]*home\.student-opportunities[\s\S]*home\.employer-partnerships[\s\S]*home\.institution-partnerships/, 'homepage must render each distinct configured image slot');
+  contains(home, /usePublicImageMedia\(\['home\.hero'\]\)/, 'homepage must retain its managed hero-image assignment');
+  assert.doesNotMatch(home, /home\.(?:student-opportunities|employer-partnerships|institution-partnerships|internship-experience|partner-network)/, 'the focused homepage must not request images for removed secondary sections');
   contains(internships, /placement:\$\{item\.id\}/, 'placement cards must read per-placement assignments');
   contains(resources, /template:\$\{template\.id\}/, 'learning resource cards must read per-template assignments');
-  contains(resources, /institution:\$\{institution\.id\}/, 'resource-page institution cards must read institution assignments');
+  assert.doesNotMatch(resources, /getPublicInstitutions|institution:\$\{institution\.id\}/, 'the support page must not duplicate public institution listings or their image requests');
   contains(placementDetails, /organization:\$\{record\.organizationId\}/, 'placement details must read host organization imagery');
   contains(placementDetails, /institution:\$\{item\.id\}/, 'institution directory cards must read institution assignments');
 });
@@ -208,9 +210,10 @@ test('media collections are additive, admin-controlled, and public delivery is s
   contains(productionSchemaVerifier, /\('20261217130000'\)[\s\S]*media_collections[\s\S]*media_collection_assets[\s\S]*website_image_collection_mappings/, 'the production schema gate must require the collection migration and tables');
 });
 
-test('homepage galleries stay isolated by explicit section mapping and rotation settings', () => {
-  contains(home, /home\.hero[\s\S]*home\.student-opportunities[\s\S]*home\.employer-partnerships[\s\S]*home\.institution-partnerships[\s\S]*home\.internship-experience[\s\S]*home\.partner-network/, 'each homepage section must request its own collection slot');
-  contains(home, /gallery\('home\.partner-network'/, 'the partner network must not reuse the institution collection');
+test('focused homepage requests only its hero collection and preserves configured rotation behavior', () => {
+  contains(home, /const collection = imageMedia\.collections\['home\.hero'\][\s\S]*collection\?\.items[\s\S]*rotationEnabled: collection\?\.autoRotate[\s\S]*rotationIntervalMs: collection\?\.rotationIntervalMs/, 'the hero collection must preserve its published assets and rotation settings');
+  contains(home, /usePublicImageMedia\(\['home\.hero'\]\)/, 'the homepage must request only the focused hero slot');
+  assert.doesNotMatch(home, /home\.(?:student-opportunities|employer-partnerships|institution-partnerships|internship-experience|partner-network)/, 'removed homepage sections must not trigger unused image requests');
   assert.doesNotMatch(home, /const galleryImages|items=\{galleryImages\}/, 'homepage sections must not share one global gallery array');
   contains(carousel, /rotationEnabled\?\.[\s\S]*rotationIntervalMs|rotationEnabled\?: boolean/, 'carousel rotation must be configurable per section');
   contains(carousel, /Math\.max\(1000, rotationIntervalMs\)/, 'rotation interval must be bounded and instance-specific');

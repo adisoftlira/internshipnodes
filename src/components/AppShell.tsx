@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { NavLink, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../lib/AuthContext';
 import { ProfileAvatar } from './ProfileAvatar';
-import { workspacePathForRole } from '../lib/navigation';
 import { usePublishedSiteSettings } from '../lib/usePublishedSiteSettings';
 import { isSupportedSocialPlatform, isValidSocialUrl, isSiteFeatureEnabled, socialPlatformLabels, whatsappChatUrl } from '../lib/siteSettings';
 
@@ -32,54 +31,31 @@ function getInitialTheme(): Theme {
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
-const footerRoutes = [
-  ['/internships', 'Internships'], ['/deadlines', 'Deadlines'], ['/institutions', 'Institutions'], ['/students', 'Student directory'], ['/insights', 'Insights'],
-  ['/events', 'Events'], ['/resources', 'Resources'], ['/skills', 'Skills'], ['/cv', 'CV Builder'], ['/report', 'Report guidance'], ['/logbook', 'Logbook'],
-  ['/about', 'About'], ['/contact', 'Contact'], ['/policies', 'Legal & Policies'], ['/privacy', 'Privacy'], ['/terms', 'Terms'],
-] as const;
+type NavigationIcon = 'home' | 'search' | 'cv' | 'career' | 'academic' | 'organization' | 'institution' | 'account';
+type MenuDestination = { href: string; label: string; description: string };
+type PrimaryNavigationEntry =
+  | { kind: 'link'; href: string; label: string; icon: NavigationIcon }
+  | { kind: 'menu'; label: string; icon: NavigationIcon; links: MenuDestination[]; alignEnd?: boolean };
 
-const navigationGroups = [
-  {
-    label: 'Students',
-    href: '/students',
-    items: [
-      ['/internships', 'Find internships', 'Search approved placements'],
-      ['/deadlines', 'Application deadlines', 'Browse closing dates'],
-      ['/skills', 'Skills & assessments', 'Build evidence of growth'],
-      ['/cv', 'CV Builder', 'Create and organise private CV drafts'],
-      ['/events', 'Events calendar', 'Workshops and orientation'],
-    ],
-  },
-  {
-    label: 'Hosts',
-    href: '/signup?role=hostSupervisor',
-    items: [
-      ['/about', 'Why host interns', 'Benefits and expectations'],
-      ['/signup?role=hostSupervisor', 'Register your organisation', 'Start verification'],
-      ['/resources', 'Supervision guide', 'Practical host resources'],
-      ['/organization', 'Host workspace', 'Sign-in required'],
-    ],
-  },
-  {
-    label: 'Universities',
-    href: '/signup?role=universityCoordinator',
-    items: [
-      ['/signup?role=universityCoordinator', 'Partner with us', 'Coordinate placements'],
-      ['/signup?role=universityCoordinator', 'Register your institution', 'Start verification'],
-      ['/coordinator', 'Coordinator tools', 'Monitoring and visits'],
-      ['/institutions', 'Participating institutions', 'Verified directory'],
-    ],
-  },
-  {
-    label: 'About',
-    href: '/about',
-    items: [
-      ['/about', 'About InternshipNode', 'How the platform works'],
-      ['/insights', 'Insights', 'Placement trends'],
-      ['/resources', 'Resources', 'FAQs and guides'],
-      ['/contact', 'Contact', 'Support and partnerships'],
-    ],
-  },
+const navigationIconPaths: Record<NavigationIcon, string> = {
+  home: 'M3 10.75 12 3l9 7.75M5.5 9.5v10a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-10M9 20.5v-6h6v6',
+  search: 'M10.8 18.1a7.3 7.3 0 1 1 5.17-2.14L21 21',
+  cv: 'M7.5 3.5h6.5l4 4V20a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 20V5a1.5 1.5 0 0 1 1.5-1.5ZM14 3.8V8h4.2M8.5 12h7M8.5 15.5h7M8.5 19h4',
+  career: 'M3.5 8.5h17l-1.4 11H4.9ZM8 8.5V6.7A2.7 2.7 0 0 1 10.7 4h2.6A2.7 2.7 0 0 1 16 6.7v1.8M3.5 13.5h17M10 13.5v2h4v-2',
+  academic: 'M4 4.5h6.5A2.5 2.5 0 0 1 13 7v13a2.5 2.5 0 0 0-2.5-2.5H4ZM20 4.5h-4.5A2.5 2.5 0 0 0 13 7v13a2.5 2.5 0 0 1 2.5-2.5H20Z',
+  organization: 'M4 20.5h16M6 20.5V8.5L12 4l6 4.5v12M9 10.5h1.5M13.5 10.5H15M9 14h1.5M13.5 14H15M10 20.5v-3h4v3',
+  institution: 'm2 9 10-5 10 5-10 5-10-5Zm4 2.2v5c3.7 2.7 8.3 2.7 12 0v-5M22 9v6',
+  account: 'M20 20a8 8 0 0 0-16 0M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z',
+};
+
+function NavigationIconMark({ name }: { name: NavigationIcon }) {
+  return <svg className="navigation-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d={navigationIconPaths[name]} /></svg>;
+}
+
+const footerRoutes = [
+  ['/internships', 'Find placements'], ['/deadlines', 'Deadlines'], ['/organizations', 'Host organisations'], ['/institutions', 'Institutions'],
+  ['/students', 'Student directory'], ['/insights', 'Insights'], ['/events', 'Events'], ['/resources', 'Resources'],
+  ['/about', 'About'], ['/contact', 'Contact'], ['/policies', 'Legal & Policies'], ['/privacy', 'Privacy'], ['/terms', 'Terms'],
 ] as const;
 
 const accountLinks = {
@@ -94,6 +70,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const primaryNavigationRef = useRef<HTMLElement | null>(null);
+  const mobileMenuButtonRef = useRef<HTMLButtonElement | null>(null);
+  const menuTriggerRefs = useRef(new Map<string, HTMLButtonElement>());
   const [showBrandIntro, setShowBrandIntro] = useState(true);
   const [routeTransition, setRouteTransition] = useState(false);
   const [signOutError, setSignOutError] = useState('');
@@ -129,7 +108,36 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => observer.disconnect();
   }, [location.pathname]);
 
-  useEffect(() => { setMobileOpen(false); setOpenMenu(null); }, [location.pathname, location.search]);
+  useEffect(() => { setMobileOpen(false); setOpenMenu(null); }, [location.pathname, location.search, location.hash]);
+
+  useEffect(() => {
+    const closeMenusOutsideNavigation = (event: PointerEvent) => {
+      if (!(event.target instanceof Node)) return;
+      if (primaryNavigationRef.current?.contains(event.target) || mobileMenuButtonRef.current?.contains(event.target)) return;
+      setOpenMenu(null);
+      setMobileOpen(false);
+    };
+    document.addEventListener('pointerdown', closeMenusOutsideNavigation);
+    return () => document.removeEventListener('pointerdown', closeMenusOutsideNavigation);
+  }, []);
+
+  useEffect(() => {
+    if (!openMenu && !mobileOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      if (openMenu) {
+        const trigger = menuTriggerRefs.current.get(openMenu);
+        setOpenMenu(null);
+        trigger?.focus();
+      } else {
+        setMobileOpen(false);
+        mobileMenuButtonRef.current?.focus();
+      }
+    };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [openMenu, mobileOpen]);
 
   useEffect(() => {
     if (previousRoute.current === currentRoute) return;
@@ -146,6 +154,94 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, []);
 
   const toggleTheme = () => setTheme((current) => current === 'dark' ? 'light' : 'dark');
+
+  const activeStudent = profile?.role === 'student' && profile.status === 'active';
+  const activeHost = profile?.role === 'hostSupervisor' && profile.status === 'active' && Boolean(profile.organizationId);
+  const activeInstitution = (profile?.role === 'universityCoordinator' || profile?.role === 'institutionAdmin') && profile.status === 'active' && Boolean(profile.institutionId);
+  const careerLinks: MenuDestination[] = [];
+  if (activeStudent) careerLinks.push(
+    { href: '/skills', label: 'Skills & assessments', description: 'Record skills and placement progress' },
+    { href: '/report', label: 'Internship report planner', description: 'Use private, browser-local report drafts' },
+  );
+  careerLinks.push(
+    { href: '/resources#career-support', label: 'Career resources & FAQs', description: 'Guides, templates, and self-service tools' },
+    { href: '/events', label: 'Events & workshops', description: 'Browse programme events' },
+    { href: '/resources#connect-heading', label: 'Contact the support desk', description: 'Send an enquiry to the programme team' },
+  );
+  const organisationLinks: MenuDestination[] = [
+    { href: '/organizations', label: 'Organisation directory', description: 'Browse public host profiles' },
+  ];
+  if (!user) organisationLinks.push(
+    { href: '/signup?role=hostSupervisor&modal=1', label: 'Register an organisation', description: 'Start the host registration workflow' },
+    { href: '/resources#connect-heading', label: 'Discuss a partnership', description: 'Send a partnership enquiry' },
+  );
+  if (activeHost) organisationLinks.push(
+    { href: '/organization', label: 'Host workspace', description: 'Manage your authorised host account' },
+    { href: '/logbook', label: 'Interns & logbooks', description: 'Review assigned placement records' },
+    { href: '/skills', label: 'Skills & endorsements', description: 'View authorised skill records' },
+  );
+  const institutionLinks: MenuDestination[] = [
+    { href: '/institutions', label: 'Institution directory', description: 'Browse public institution profiles' },
+  ];
+  if (!user) institutionLinks.push(
+    { href: '/signup?role=universityCoordinator&modal=1', label: 'Register an institution', description: 'Start the institution registration workflow' },
+    { href: '/resources#connect-heading', label: 'Discuss an institution partnership', description: 'Send a partnership enquiry' },
+  );
+  if (profile?.role === 'universityCoordinator' && activeInstitution) institutionLinks.push(
+    { href: '/coordinator', label: 'Coordinator workspace', description: 'Monitor authorised placements' },
+    { href: '/institution-admin', label: 'Institution configuration', description: 'Manage approved institution settings' },
+    { href: '/assessments', label: 'Visits & assessments', description: 'Review assigned assessment records' },
+    { href: '/supervision', label: 'Supervision workspace', description: 'Open supervision tools' },
+  );
+  if (profile?.role === 'institutionAdmin' && activeInstitution) institutionLinks.push(
+    { href: '/institution-admin', label: 'Institution configuration', description: 'Manage approved institution settings' },
+    { href: '/coordinator', label: 'Placement monitoring', description: 'Open the authorised coordinator view' },
+  );
+  const academicLinks: MenuDestination[] = [
+    { href: '/resources#academic-support', label: 'Academic service options', description: 'Review scope and availability before enquiring' },
+    { href: '/resources?service=coursework#coursework-support', label: 'Coursework Support', description: 'Ask about current scope and availability' },
+    { href: '/resources?service=research-proposal#research-proposal-support', label: 'Research Proposal Support', description: 'Ask about current scope and availability' },
+    { href: '/resources?service=dissertation#dissertation-support', label: 'Dissertation Support', description: 'Ask about current scope and availability' },
+    { href: '/resources?service=internship-report#internship-report-support', label: 'Internship Report Support', description: 'Explore report guidance and ask an enquiry' },
+  ];
+  const navigationItems: PrimaryNavigationEntry[] = [
+    { kind: 'link', href: '/', label: 'Home', icon: 'home' },
+    { kind: 'link', href: '/internships', label: 'Find Placements', icon: 'search' },
+  ];
+  if (!user || activeStudent) navigationItems.push({ kind: 'link', href: activeStudent ? '/cv' : '/signup?role=student&modal=1', label: 'CV Builder', icon: 'cv' });
+  navigationItems.push(
+    { kind: 'menu', label: 'Career Support Desk', icon: 'career', links: careerLinks },
+    { kind: 'menu', label: 'Academic Support Desk', icon: 'academic', links: academicLinks },
+    { kind: 'menu', label: 'For Organisations', icon: 'organization', links: organisationLinks },
+    { kind: 'menu', label: 'For Institutions', icon: 'institution', links: institutionLinks, alignEnd: true },
+  );
+  if (profile?.role === 'platformAdmin' && profile.status === 'active') navigationItems.push({ kind: 'link', href: '/admin', label: 'Administration', icon: 'account' });
+  if (!user) navigationItems.push({
+    kind: 'menu', label: 'Student Account', icon: 'account', alignEnd: true,
+    links: [
+      { href: '/login?modal=1', label: 'Sign in to Student Account', description: 'Open your existing student account' },
+      { href: '/signup?role=student&modal=1', label: 'Create a student account', description: 'Start a student registration' },
+    ],
+  });
+  else if (profile?.role === 'student') navigationItems.push({
+    kind: 'menu', label: 'Student Account', icon: 'account', alignEnd: true,
+    links: profile.status === 'active'
+      ? [
+        { href: '/dashboard', label: 'Student workspace', description: 'View your placement dashboard' },
+        { href: '/profile', label: 'My profile', description: 'Review your student profile' },
+        { href: '/cv', label: 'CV Builder', description: 'Manage private CV drafts' },
+        { href: '/skills', label: 'Skills & assessments', description: 'Track placement progress' },
+        { href: '/logbook', label: 'Digital logbook', description: 'Record placement learning' },
+        { href: '/report', label: 'Internship report planner', description: 'Open private report drafts' },
+        { href: '/notifications', label: 'Notifications', description: 'View account updates' },
+      ]
+      : [
+        { href: '/dashboard', label: 'Account status', description: 'View your current account status' },
+        { href: '/profile', label: 'My profile', description: 'Review your student profile' },
+        { href: '/notifications', label: 'Notifications', description: 'View account updates' },
+      ],
+  });
+
   async function handleSignOut() {
     if (signOutPending) return;
     setSignOutError('');
@@ -175,16 +271,25 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="header-inner">
           <Link className="brand" to="/" aria-label={`${settings.brandName} home`}>
             <img className="site-logo-image" src="/PolishedInternshipNodeMonogramLogo.png" alt="" />
-            <span className="brand-text">{settings.brandName}<small>{settings.brandSubtitle}</small></span>
+            <span className="brand-text">{settings.brandName}<small>Adisoft Investment Ltd</small></span>
           </Link>
-          <button className="mobile-menu-button" type="button" aria-expanded={mobileOpen} aria-controls="primary-navigation" onClick={() => setMobileOpen((open) => !open)}><span aria-hidden="true">{mobileOpen ? '×' : '☰'}</span><span className="sr-only">{mobileOpen ? 'Close menu' : 'Open menu'}</span></button>
-          <nav id="primary-navigation" className={`primary-nav${mobileOpen ? ' primary-nav--open' : ''}`} aria-label="Main navigation">
-            {navigationGroups.map((group) => <div className={`nav-menu${openMenu === group.label ? ' nav-menu--open' : ''}`} key={group.label}>
-              <div className="nav-menu__trigger"><Link className="nav-menu__overview" to={group.href} onClick={() => setOpenMenu(null)}>{group.label}</Link><button className="nav-menu__toggle" type="button" aria-label={`Open ${group.label} menu`} aria-expanded={openMenu === group.label} onClick={() => setOpenMenu((current) => current === group.label ? null : group.label)}>▾</button></div>
-              {openMenu === group.label && <div className="nav-menu__panel">
-                {group.items.map(([href, label, description]) => <NavLink key={`${href}-${label}`} to={href} onClick={() => setOpenMenu(null)} className={({ isActive }) => isActive ? 'nav-menu__link nav-menu__link--active' : 'nav-menu__link'}><strong>{label}</strong><small>{description}</small></NavLink>)}
-              </div>}
-            </div>)}
+          <button ref={mobileMenuButtonRef} className="mobile-menu-button" type="button" aria-expanded={mobileOpen} aria-controls="primary-navigation" onClick={() => { if (mobileOpen) setOpenMenu(null); setMobileOpen((open) => !open); }}><span aria-hidden="true">{mobileOpen ? '×' : '☰'}</span><span className="sr-only">{mobileOpen ? 'Close menu' : 'Open menu'}</span></button>
+          <nav ref={primaryNavigationRef} id="primary-navigation" className={`primary-nav${mobileOpen ? ' primary-nav--open' : ''}`} aria-label="Main navigation">
+            {navigationItems.map((entry) => {
+              if (entry.kind === 'link') return <NavLink key={entry.label} to={entry.href} end={entry.href === '/'} onClick={() => { setOpenMenu(null); setMobileOpen(false); }} className={({ isActive }) => `nav-link nav-entry${isActive ? ' nav-link--active' : ''}`} state={entry.href.startsWith('/signup') ? authNavigationState : undefined}>
+                <NavigationIconMark name={entry.icon} /><span>{entry.label}</span>
+              </NavLink>;
+              const menuId = entry.label.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+              const isOpen = openMenu === entry.label;
+              return <div className={`nav-menu${isOpen ? ' nav-menu--open' : ''}${entry.alignEnd ? ' nav-menu--align-end' : ''}`} key={entry.label} data-navigation-menu={entry.label} onPointerEnter={(event) => { if (event.pointerType === 'mouse' && window.matchMedia('(min-width: 1121px)').matches) setOpenMenu(entry.label); }}>
+                <button ref={(node) => { if (node) menuTriggerRefs.current.set(entry.label, node); else menuTriggerRefs.current.delete(entry.label); }} id={`primary-menu-trigger-${menuId}`} className="nav-menu__trigger" type="button" aria-label={`${entry.label} menu`} aria-haspopup="true" aria-expanded={isOpen} aria-controls={`primary-menu-panel-${menuId}`} onClick={(event) => setOpenMenu((current) => current === entry.label && (window.matchMedia('(max-width: 1120px)').matches || event.detail === 0) ? null : entry.label)}>
+                  <NavigationIconMark name={entry.icon} /><span>{entry.label}</span><span className="nav-menu__chevron" aria-hidden="true">⌄</span>
+                </button>
+                <div className="nav-menu__panel" id={`primary-menu-panel-${menuId}`} role="region" aria-labelledby={`primary-menu-trigger-${menuId}`} hidden={!isOpen}>
+                  {entry.links.map(({ href, label, description }) => <NavLink key={`${href}-${label}`} to={href} state={href.startsWith('/signup') || href.startsWith('/login') ? authNavigationState : undefined} onClick={() => { setOpenMenu(null); setMobileOpen(false); }} className={({ isActive }) => isActive ? 'nav-menu__link nav-menu__link--active' : 'nav-menu__link'}><strong>{label}</strong><small>{description}</small></NavLink>)}
+                </div>
+              </div>;
+            })}
           </nav>
           <div className="header-actions">
             <button className="icon-button" onClick={toggleTheme} type="button" aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} title="Switch theme"><span aria-hidden="true">◐</span></button>
@@ -207,12 +312,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       <footer className="site-footer">
         <div className="site-footer__inner">
           <div className="site-footer__identity"><img className="site-footer__logo" src="/PolishedInternshipNodeMonogramLogo.png" alt="" /><div><p className="site-footer__brand">Real work. Real record.</p><p className="site-footer__subtitle">{settings.brandName} · {settings.brandSubtitle}</p></div><p className="site-footer__description">Connecting students, institutions and host organisations through structured practical learning.</p></div>
-          <div className="site-footer__column"><p className="site-footer__eyebrow">Explore</p><nav className="site-footer__links" aria-label="Footer navigation">{footerRoutes.map(([href, label]) => <Link key={href} to={href}>{label}</Link>)}{user && <><Link to="/dashboard">Dashboard</Link><Link to="/profile">Profile</Link><Link to="/notifications">Notifications</Link></>}{profile?.role === 'hostSupervisor' && profile.status === 'active' && <Link to="/organization">Host workspace</Link>}{profile?.role === 'universityCoordinator' && profile.status === 'active' && <><Link to="/coordinator">Coordinator workspace</Link><Link to="/institution-admin">Configuration & analytics</Link></>}{profile?.role === 'institutionAdmin' && profile.status === 'active' && <Link to="/institution-admin">Configuration & analytics</Link>}{profile?.role === 'platformAdmin' && profile.status === 'active' && <Link to="/admin">Administration</Link>}</nav></div>
+          <div className="site-footer__column"><p className="site-footer__eyebrow">Explore</p><nav className="site-footer__links" aria-label="Footer navigation">{footerRoutes.map(([href, label]) => <Link key={href} to={href}>{label}</Link>)}{user && <><Link to="/dashboard">Workspace</Link><Link to="/profile">Profile</Link><Link to="/notifications">Notifications</Link></>}{profile?.role === 'student' && profile.status === 'active' && <><Link to="/cv">CV Builder</Link><Link to="/skills">Skills & assessments</Link><Link to="/logbook">Digital logbook</Link><Link to="/report">Report planner</Link></>}{profile?.role === 'hostSupervisor' && profile.status === 'active' && <><Link to="/organization">Host workspace</Link><Link to="/logbook">Interns & logbooks</Link></>}{profile?.role === 'universityCoordinator' && profile.status === 'active' && <><Link to="/coordinator">Coordinator workspace</Link><Link to="/institution-admin">Configuration & analytics</Link><Link to="/assessments">Visits & assessments</Link></>}{profile?.role === 'institutionAdmin' && profile.status === 'active' && <><Link to="/institution-admin">Configuration & analytics</Link><Link to="/coordinator">Placement monitoring</Link></>}{profile?.role === 'platformAdmin' && profile.status === 'active' && <Link to="/admin">Administration</Link>}</nav></div>
           <div className="site-footer__column site-footer__connect"><p className="site-footer__eyebrow">Stay connected</p><p className="site-footer__description">Follow the InternshipNode network for new placements, programme updates, and opportunities.</p>{footerSocialLinks.length > 0 ? <nav className="site-footer__social" aria-label="Social media links">{footerSocialLinks.map((item) => <a key={`${item.platform}-${item.url}`} href={item.url} target="_blank" rel="noopener noreferrer" aria-label={socialPlatformLabels[item.platform]}><SocialMark platform={item.platform} /></a>)}</nav> : <p className="site-footer__empty">Social links will appear here when published by an administrator.</p>}</div>
         </div>
-      <nav className="reference-dock" aria-label="Quick navigation">
-        <Link to="/">Home</Link><Link to="/internships">Internships</Link><Link to={user ? workspacePathForRole(profile?.role) : '/login?modal=1'} state={!user ? authNavigationState : undefined}>{user ? 'Workspace' : 'Sign in'}</Link><Link to="/resources">Resources</Link><Link to={profile?.role === 'student' ? '/dashboard' : '/students'}>Student</Link><Link to={profile?.role === 'hostSupervisor' ? '/organization' : '/signup?role=hostSupervisor&modal=1'} state={!user ? authNavigationState : undefined}>Host</Link><Link to={profile?.role === 'universityCoordinator' ? '/coordinator' : '/signup?role=universityCoordinator&modal=1'} state={!user ? authNavigationState : undefined}>University</Link>{profile?.role === 'platformAdmin' && profile.status === 'active' && <Link to="/admin">Admin</Link>}
-      </nav>
         <div className="site-footer__bottom"><span>{settings.footerCopyright}</span><span>Built for Uganda’s next generation of professionals.</span></div>
       </footer>
       {whatsappUrl && <a className="whatsapp-float" href={whatsappUrl} target="_blank" rel="noopener noreferrer" aria-label="Chat with InternshipNode on WhatsApp" title="Open WhatsApp chat">
