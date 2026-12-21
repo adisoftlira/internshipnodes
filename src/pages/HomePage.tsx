@@ -153,8 +153,8 @@ export function HomePage() {
       <div className="section-heading"><div><p className="eyebrow">Tools & guidance</p><h2 id="home-tools-title">Small steps, useful support.</h2></div></div>
       <div className="home-redesign__tools-grid">
         <article className="home-tool-card"><span aria-hidden="true">01</span><h3>CV Builder</h3><p>Prepare a clear CV for your next opportunity and manage drafts in your account.</p><AuthLink className="home-text-link" to={activeStudent ? '/cv' : !user ? '/signup?role=student&modal=1' : '/resources#career-support'}>{activeStudent ? 'Open CV Builder' : !user ? 'Create an account to start' : 'Explore career resources'} <span aria-hidden="true">↗</span></AuthLink></article>
-        <article className="home-tool-card"><span aria-hidden="true">02</span><h3>Career Support Desk</h3><p>Explore practical career resources, application guidance, and programme FAQs.</p><Link className="home-text-link" to="/resources#career-support">Explore career support <span aria-hidden="true">↗</span></Link></article>
-        <article className="home-tool-card"><span aria-hidden="true">03</span><h3>Academic Support Desk</h3><p>Review coursework, research proposal, dissertation, and internship report support options.</p><Link className="home-text-link" to="/resources#academic-support">Explore academic support <span aria-hidden="true">↗</span></Link></article>
+        <article className="home-tool-card"><span aria-hidden="true">02</span><h3>Career Support Desk</h3><p>Explore practical career resources, application guidance, and programme FAQs.</p><Link className="home-text-link" to="/career-support">Explore career support <span aria-hidden="true">↗</span></Link></article>
+        <article className="home-tool-card"><span aria-hidden="true">03</span><h3>Academic Support Desk</h3><p>Review coursework, research proposal, dissertation, and internship report support options.</p><Link className="home-text-link" to="/support/coursework">Explore academic support <span aria-hidden="true">↗</span></Link></article>
       </div>
     </section>
 

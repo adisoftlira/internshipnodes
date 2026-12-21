@@ -42,6 +42,8 @@ const InstitutionsPage = lazy(() => import('./pages/PlacementExtensions').then((
 const PlacementDetailPage = lazy(() => import('./pages/PlacementExtensions').then((module) => ({ default: module.PlacementDetailPage })));
 const StudentDirectoryPage = lazy(() => import('./pages/PlacementExtensions').then((module) => ({ default: module.StudentDirectoryPage })));
 const StudentProfilePage = lazy(() => import('./pages/PlacementExtensions').then((module) => ({ default: module.StudentProfilePage })));
+const SupportServicePage = lazy(() => import('./pages/PublicSupportPages').then((module) => ({ default: module.SupportServicePage })));
+const HelpCentrePage = lazy(() => import('./pages/PublicSupportPages').then((module) => ({ default: module.HelpCentrePage })));
 
 type RouteState = { backgroundLocation?: Location; from?: string; modalHistoryEntry?: boolean } | null;
 const fallbackBackgroundLocation: Location = { pathname: '/', search: '', hash: '', state: null, key: 'default' };
@@ -127,6 +129,12 @@ function AppRoutes() {
               <Route path="/report" element={<ReportPage />} />
               <Route path="/events" element={<EventsPage />} />
               <Route path="/resources" element={<ResourcesPage />} />
+              <Route path="/career-support" element={<SupportServicePage serviceKey="career" />} />
+              <Route path="/support/coursework" element={<SupportServicePage serviceKey="coursework" />} />
+              <Route path="/support/research-proposal" element={<SupportServicePage serviceKey="research-proposal" />} />
+              <Route path="/support/dissertation" element={<SupportServicePage serviceKey="dissertation" />} />
+              <Route path="/support/internship-report" element={<SupportServicePage serviceKey="internship-report" />} />
+              <Route path="/help" element={<HelpCentrePage />} />
               <Route path="/unauthorized" element={<UnauthorizedPage />} />
               <Route path="/admin/*" element={<ProtectedAdminRoute><AdminPage /></ProtectedAdminRoute>} />
               <Route path="*" element={<Navigate to="/" replace />} />

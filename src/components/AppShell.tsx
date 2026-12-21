@@ -164,7 +164,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     { href: '/report', label: 'Internship report planner', description: 'Use private, browser-local report drafts' },
   );
   careerLinks.push(
-    { href: '/resources#career-support', label: 'Career resources & FAQs', description: 'Guides, templates, and self-service tools' },
+    { href: '/career-support', label: 'Career Support Desk', description: 'Guidance, tools, and current service availability' },
+    { href: '/help', label: 'FAQ / Help Centre', description: 'Search answers about accounts and placements' },
     { href: '/events', label: 'Events & workshops', description: 'Browse programme events' },
     { href: '/resources#connect-heading', label: 'Contact the support desk', description: 'Send an enquiry to the programme team' },
   );
@@ -198,11 +199,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     { href: '/coordinator', label: 'Placement monitoring', description: 'Open the authorised coordinator view' },
   );
   const academicLinks: MenuDestination[] = [
-    { href: '/resources#academic-support', label: 'Academic service options', description: 'Review scope and availability before enquiring' },
-    { href: '/resources?service=coursework#coursework-support', label: 'Coursework Support', description: 'Ask about current scope and availability' },
-    { href: '/resources?service=research-proposal#research-proposal-support', label: 'Research Proposal Support', description: 'Ask about current scope and availability' },
-    { href: '/resources?service=dissertation#dissertation-support', label: 'Dissertation Support', description: 'Ask about current scope and availability' },
-    { href: '/resources?service=internship-report#internship-report-support', label: 'Internship Report Support', description: 'Explore report guidance and ask an enquiry' },
+    { href: '/support/coursework', label: 'Coursework Support', description: 'Ask about scope, feedback, and availability' },
+    { href: '/support/research-proposal', label: 'Research Proposal Support', description: 'Explore proposal planning guidance' },
+    { href: '/support/dissertation', label: 'Dissertation Support', description: 'Review planning and feedback support' },
+    { href: '/support/internship-report', label: 'Internship Report Support', description: 'Explore report guidance and enquiry options' },
   ];
   const navigationItems: PrimaryNavigationEntry[] = [
     { kind: 'link', href: '/', label: 'Home', icon: 'home' },
