@@ -65,6 +65,17 @@ test('public effects clean up obsolete requests', () => {
   }
 });
 
+test('profile picture cleanup logs are bounded and omit object identifiers', () => {
+  const cleanupLogs = edge.split('\n').filter((line) => line.includes("event: 'profile_picture_cleanup_failed'"));
+  assert.equal(cleanupLogs.length, 2);
+  for (const line of cleanupLogs) {
+    assert.match(line, /errorType: safeErrorType\(cause\)/);
+    const serializedPayload = line.slice(line.indexOf('JSON.stringify('));
+    assert.doesNotMatch(serializedPayload, /String\(cause\)|profileId|objectKey/);
+  }
+  assert.match(edge, /function safeErrorType\(cause: unknown\): 'error' \| 'non-error'/);
+});
+
 test('public insights uses isolate-local cache and in-flight sharing', () => {
   assert.match(edge, /let publicInsightsCache/);
   assert.match(edge, /let publicInsightsInFlight/);

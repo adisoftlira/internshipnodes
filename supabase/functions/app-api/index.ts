@@ -218,6 +218,9 @@ const parseCalendarDate = (value: unknown, name: string, optional = true, timest
   return timestamp ? `${value}T00:00:00.000Z` : value;
 };
 const ok = (data: unknown, status = 200) => new Response(JSON.stringify({ data }), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
+function safeErrorType(cause: unknown): 'error' | 'non-error' {
+  return cause instanceof Error ? 'error' : 'non-error';
+}
 const failResponse = (error: unknown, requestId: string) => {
   if (error instanceof ApiError) return new Response(JSON.stringify({ error: error.message, code: error.code, requestId }), { status: error.status, headers: { 'content-type': 'application/json; charset=utf-8' } });
   const db = error as { code?: string; message?: string };
@@ -4575,7 +4578,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
         const replacement = (rpc.data as Array<{ file_id: string; replaced_object_keys: string[] }> | null)?.[0];
         if (!replacement?.file_id) throw new Error('Profile picture metadata was not created.');
         let cleanupPending = false;
-        for (const oldKey of replacement.replaced_object_keys ?? []) { try { await deleteObject(config, oldKey); } catch (cause) { cleanupPending = true; console.error(JSON.stringify({ event: 'profile_picture_cleanup_failed', profileId, objectKey: oldKey, requestId: ctx.requestId, error: String(cause) })); } }
+        for (const oldKey of replacement.replaced_object_keys ?? []) { try { await deleteObject(config, oldKey); } catch (cause) { cleanupPending = true; console.error(JSON.stringify({ event: 'profile_picture_cleanup_failed', requestId: ctx.requestId, errorType: safeErrorType(cause) })); } }
         await audit(ctx, 'profile_file_uploaded', 'profile_file', replacement.file_id, null, { kind, size: file.size, cleanupPending });
         return { id: replacement.file_id, kind, fileName: file.fileName, cleanupPending };
       }
@@ -4602,7 +4605,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       if (rpc.error) throw rpc.error;
       const objectKeys = (rpc.data as Array<{ object_keys: string[] }> | null)?.[0]?.object_keys ?? [];
       let cleanupPending = false;
-      for (const oldKey of objectKeys) { try { await deleteObject(r2Config(), oldKey); } catch (cause) { cleanupPending = true; console.error(JSON.stringify({ event: 'profile_picture_cleanup_failed', profileId: actor!.id, objectKey: oldKey, requestId: ctx.requestId, error: String(cause) })); } }
+      for (const oldKey of objectKeys) { try { await deleteObject(r2Config(), oldKey); } catch (cause) { cleanupPending = true; console.error(JSON.stringify({ event: 'profile_picture_cleanup_failed', requestId: ctx.requestId, errorType: safeErrorType(cause) })); } }
       await audit(ctx, 'profile_picture_removed', 'profile', actor!.id, null, { cleanupPending });
       return { removed: objectKeys.length > 0, cleanupPending };
     }
