@@ -35,7 +35,7 @@ test('primary navigation links and the mobile menu remain interactive', async ({
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'Open menu' }).click();
   await page.getByRole('button', { name: 'Career Support Desk menu' }).click();
-  await page.getByRole('link', { name: 'Career resources & FAQs' }).click();
-  await expect(page).toHaveURL(/\/resources#career-support$/);
+  await page.getByRole('link', { name: 'Career Support Desk' }).click();
+  await expect(page).toHaveURL(/\/career-support$/);
   await expect(page.getByRole('button', { name: 'Open menu' })).toHaveAttribute('aria-expanded', 'false');
 });

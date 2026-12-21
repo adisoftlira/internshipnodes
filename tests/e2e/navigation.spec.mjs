@@ -322,12 +322,12 @@ test('desktop dropdowns support hover, click, keyboard, outside click, and route
   const academic = page.getByRole('button', { name: 'Academic Support Desk menu' });
   await career.hover();
   await expect(career).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.getByRole('link', { name: 'Career resources & FAQs' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Career Support Desk' })).toBeVisible();
   await academic.hover();
   await expect(career).toHaveAttribute('aria-expanded', 'false');
   await expect(academic).toHaveAttribute('aria-expanded', 'true');
   await page.getByRole('link', { name: 'Coursework Support' }).click();
-  await expect(page).toHaveURL(/\/resources\?service=coursework#coursework-support$/);
+  await expect(page).toHaveURL(/\/support\/coursework$/);
   await expect(academic).toHaveAttribute('aria-expanded', 'false');
   await career.click();
   await expect(career).toHaveAttribute('aria-expanded', 'true');
@@ -349,7 +349,7 @@ test('mobile menu uses taps and closes on Escape, outside click, and route selec
   await menu.click();
   await expect(page.getByRole('button', { name: 'Close menu' })).toHaveAttribute('aria-expanded', 'true');
   await career.click();
-  await expect(page.getByRole('link', { name: 'Career resources & FAQs' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Career Support Desk' })).toBeVisible();
   await academic.click();
   await expect(career).toHaveAttribute('aria-expanded', 'false');
   await expect(academic).toHaveAttribute('aria-expanded', 'true');
@@ -443,7 +443,7 @@ test('homepage hero and primary navigation stay usable across phone, tablet, des
         await menuButton.click();
         await expect(navigation).toBeVisible();
         await page.getByRole('button', { name: 'Career Support Desk menu' }).click();
-        await expect(page.getByRole('link', { name: 'Career resources & FAQs' })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'Career Support Desk' })).toBeVisible();
         const panel = await page.locator('#primary-menu-panel-career-support-desk').boundingBox();
         expect(panel).not.toBeNull();
         expect(panel.x).toBeGreaterThanOrEqual(0);
