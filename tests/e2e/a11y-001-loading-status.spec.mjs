@@ -95,7 +95,7 @@ test('A11Y-001 removes the route loading status after initial loading completes'
 test('A11Y-001 exposes the route status during navigation and removes it after completion', async ({ page, context }) => {
   await mockApi(context);
   await page.goto('/');
-  const navigation = page.locator('.site-footer__links').getByRole('link', { name: 'Internships', exact: true });
+  const navigation = page.locator('.site-footer__links').getByRole('link', { name: 'Find placements', exact: true });
   await navigation.click({ noWaitAfter: true });
   await expect(page.getByRole('status', { name: 'Loading next page' })).toHaveCount(1);
   await expect(page).toHaveURL(/\/internships$/);

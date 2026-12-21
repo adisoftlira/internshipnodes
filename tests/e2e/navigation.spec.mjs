@@ -10,7 +10,7 @@ const roleProfile = (role) => ({
   protectedAdmin: role === 'platformAdmin',
   organizationId: role === 'hostSupervisor' ? 'org-1' : undefined,
   organizationName: role === 'hostSupervisor' ? 'Test Host' : undefined,
-  institutionId: role === 'universityCoordinator' ? 'institution-1' : undefined,
+  institutionId: ['universityCoordinator', 'institutionAdmin'].includes(role) ? 'institution-1' : undefined,
   institutionName: role === 'universityCoordinator' ? 'Test University' : undefined,
 });
 
@@ -37,7 +37,7 @@ async function seedSession(context, role) {
   }, role);
 }
 
-async function mockBackend(context, { role = null, failFirst = {}, publicImages = {} } = {}) {
+async function mockBackend(context, { role = null, failFirst = {}, publicImages = {}, publicOrganizations = [], publicInstitutions = [] } = {}) {
   const calls = [];
   const counts = new Map();
   const profile = role ? roleProfile(role) : null;
@@ -53,13 +53,19 @@ async function mockBackend(context, { role = null, failFirst = {}, publicImages 
     }
     let data = { records: [], applications: [], placements: [], entries: [], visits: [], assessments: [] };
     if (action === 'getPublicSiteSettings') data = { settings: null };
-    if (action === 'getPublicInstitutions') data = { records: [] };
+    if (action === 'getPublicInstitutions') data = { records: publicInstitutions };
+    if (action === 'getPublicOrganizations') {
+      const query = String(body.q || '').toLocaleLowerCase();
+      data = { records: publicOrganizations.filter((item) => `${item.name} ${item.industry || item.type || ''} ${item.town || ''} ${item.region || ''}`.toLocaleLowerCase().includes(query)) };
+    }
     if (action === 'getPublicInternshipListings') data = { records: [] };
     if (action === 'getPublicStudentDirectory') data = { records: [] };
     if (action === 'getPublicInsights') data = { totals: { placements: 0, slots: 0, regions: 0 }, byRegion: [], byDistrict: [], byDiscipline: [], byInstitution: [], trends: [] };
     if (action === 'getPublicContent') data = { records: [] };
     if (action === 'getPublicSiteImages') data = { images: publicImages };
     if (action === 'getPublicInternshipDetail') data = { record: { id: body.id || 'demo', title: 'Test placement', host: 'Test host', role: 'Trainee', town: 'Kampala', district: 'Kampala', region: 'Central', discipline: 'ICT', institution: 'Test University', slots: 3, applicationDeadline: null } };
+    if (action === 'getPublicInstitutionDetail') data = { institution: publicInstitutions.find((item) => item.id === body.id) || { id: body.id, name: 'Test Institution', town: 'Kampala', region: 'Central', placementCount: 0 }, listings: [] };
+    if (action === 'getPublicOrganizationDetail') data = { organization: publicOrganizations.find((item) => item.id === body.id) || { id: body.id, name: 'Test Organisation', town: 'Kampala', region: 'Central', placementCount: 0 }, listings: [] };
     if (action === 'whoAmI' && profile) data = { user: { id: profile.uid, email: profile.email }, profile };
     if (action === 'getMyDashboard') data = { applications: [], placements: [] };
     if (action === 'getMyLogbookWorkspace') data = { role: role || '', placements: [], entries: [], affiliation: role === 'hostSupervisor' ? { id: 'org-1', name: 'Test Host', status: 'verified' } : null };
@@ -98,6 +104,55 @@ test('public placement and directory routes render without runtime exceptions', 
   await assertRoutesRender(page, context, [
     '/internships', '/internships/demo', '/deadlines', '/institutions', '/students', '/insights',
   ]);
+});
+
+test('public organisation and institution directories search records, show verification badges, and handle empty results', async ({ page, context }) => {
+  const institutions = [
+    { id: 'institution-1', name: 'Mbarara Learning Institute', verified: true, town: 'Mbarara', region: 'Western', placementCount: 2 },
+    { id: 'institution-2', name: 'Kampala College', verified: false, town: 'Kampala', region: 'Central', placementCount: 0 },
+  ];
+  const organizations = [
+    { id: 'org-1', name: 'Blue River Host', verified: true, industry: 'Technology', town: 'Kampala', region: 'Central', placementCount: 1 },
+    { id: 'org-2', name: 'Green Field Works', verified: false, industry: 'Agriculture', town: 'Gulu', region: 'Northern', placementCount: 0 },
+  ];
+  await mockBackend(context, { publicInstitutions: institutions, publicOrganizations: organizations });
+  await page.goto('/institutions');
+  await expect(page.getByRole('heading', { name: 'Mbarara Learning Institute' })).toBeVisible();
+  await expect(page.locator('.verified-badge--institution')).toHaveCount(1);
+  await expect(page.locator('.verified-badge--institution').first()).toHaveAttribute('aria-label', /Verified educational institution/);
+  await page.getByRole('searchbox', { name: 'Search institutions' }).fill('Mbarara');
+  await expect(page.getByRole('heading', { name: 'Kampala College' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'View institution' }).click();
+  await expect(page).toHaveURL(/\/institutions\/institution-1$/);
+  await expect(page.getByRole('heading', { name: 'Mbarara Learning Institute' })).toBeVisible();
+
+  await page.goto('/organizations');
+  await expect(page.getByRole('heading', { name: 'Blue River Host' })).toBeVisible();
+  await expect(page.locator('.verified-badge--organization')).toHaveCount(1);
+  await expect(page.locator('.verified-badge--organization').first()).toHaveAttribute('aria-label', /Verified host organisation/);
+  await page.getByRole('searchbox', { name: 'Search organisations' }).fill('Green Field');
+  await expect(page.getByRole('heading', { name: 'Blue River Host' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'View organisation' }).click();
+  await expect(page).toHaveURL(/\/organizations\/org-2$/);
+  await expect(page.getByRole('heading', { name: 'Green Field Works' })).toBeVisible();
+
+  await page.goto('/organizations');
+  await page.getByRole('searchbox', { name: 'Search organisations' }).fill('no matching public host');
+  await expect(page.getByText('No organisations match your search')).toBeVisible();
+});
+
+test('Career and Academic Support Desk offerings are transparent and prefill the existing enquiry workflow', async ({ page, context }) => {
+  await mockBackend(context);
+  await page.goto('/resources?service=coursework#coursework-support');
+  for (const title of ['Coursework Support', 'Research Proposal Support', 'Dissertation Support', 'Internship Report Support']) {
+    await expect(page.getByRole('heading', { name: title })).toBeVisible();
+  }
+  await expect(page.getByText(/Enquiries are not bookings/).first()).toBeVisible();
+  await expect(page.getByText(/We do not complete assignments/)).toBeVisible();
+  await page.getByRole('link', { name: 'Ask about Coursework Support' }).click();
+  await expect(page).toHaveURL(/service=coursework#connect-heading$/);
+  await expect(page.getByLabel('Your message')).toHaveValue(/Coursework Support.*current scope and availability/);
+  await expect(page.getByText(/Your message is prefilled with the selected service/)).toBeVisible();
 });
 
 test('workspace and guidance routes render without runtime exceptions', async ({ page, context }) => {
@@ -197,21 +252,32 @@ test('direct auth and legacy admin URLs resolve to the login popup without trapp
   await expect(page.getByRole('dialog', { name: 'Sign in' })).toBeVisible();
 });
 
-test('role-aware Workspace navigation opens the correct workspace from another page', async ({ browser }) => {
+test('role-aware primary navigation opens only the matching account workspace from another page', async ({ browser }) => {
   const destinations = [
-    ['student', '/dashboard'],
-    ['hostSupervisor', '/organization'],
-    ['universityCoordinator', '/coordinator'],
-    ['platformAdmin', '/admin'],
+    ['student', 'Student Account menu', 'Student workspace', '/dashboard'],
+    ['hostSupervisor', 'For Organisations menu', 'Host workspace', '/organization'],
+    ['universityCoordinator', 'For Institutions menu', 'Coordinator workspace', '/coordinator'],
+    ['institutionAdmin', 'For Institutions menu', 'Institution configuration', '/institution-admin'],
+    ['platformAdmin', null, 'Administration', '/admin'],
   ];
-  for (const [role, destination] of destinations) {
+  for (const [role, menuName, destinationLink, destination] of destinations) {
     const context = await browser.newContext();
     const page = await context.newPage();
     await seedSession(context, role);
     await mockBackend(context, { role });
     await page.goto('http://127.0.0.1:4173/internships');
-    await expect(page.locator('.reference-dock')).toBeVisible();
-    await page.locator('.reference-dock').getByRole('link', { name: 'Workspace' }).click();
+    const navigation = page.getByRole('navigation', { name: 'Main navigation' });
+    const mobileMenu = page.getByRole('button', { name: 'Open menu' });
+    if (await mobileMenu.isVisible()) await mobileMenu.click();
+    if (role === 'student') {
+      await expect(navigation.getByRole('link', { name: 'CV Builder' })).toBeVisible();
+      await expect(navigation.getByRole('button', { name: 'For Organisations menu' })).toBeVisible();
+    } else {
+      await expect(navigation.getByRole('link', { name: 'CV Builder' })).toHaveCount(0);
+      await expect(navigation.getByRole('button', { name: 'Student Account menu' })).toHaveCount(0);
+    }
+    if (menuName) await navigation.getByRole('button', { name: menuName }).click();
+    await navigation.getByRole('link', { name: destinationLink }).click();
     expect(new URL(page.url()).pathname).toBe(destination);
     await context.close();
   }
@@ -222,6 +288,7 @@ test('active roles redirect away from the login popup to their own workspace', a
     ['student', '/dashboard'],
     ['hostSupervisor', '/organization'],
     ['universityCoordinator', '/coordinator'],
+    ['institutionAdmin', '/institution-admin'],
     ['platformAdmin', '/admin'],
   ];
   for (const [role, destination] of destinations) {
@@ -247,16 +314,59 @@ test('wrong-role direct workspace navigation shows an access explanation', async
   await expect(page.getByRole('heading', { name: 'Access denied' })).toBeVisible();
 });
 
-test('mobile navigation opens, follows a destination, and closes after navigation', async ({ page, context }) => {
-  test.skip((page.viewportSize()?.width ?? 1280) > 600, 'mobile menu is only rendered at the mobile breakpoint');
+test('desktop dropdowns support hover, click, keyboard, outside click, and route closure', async ({ page, context }) => {
   await mockBackend(context);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  const career = page.getByRole('button', { name: 'Career Support Desk menu' });
+  const academic = page.getByRole('button', { name: 'Academic Support Desk menu' });
+  await career.hover();
+  await expect(career).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('link', { name: 'Career resources & FAQs' })).toBeVisible();
+  await academic.hover();
+  await expect(career).toHaveAttribute('aria-expanded', 'false');
+  await expect(academic).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('link', { name: 'Coursework Support' }).click();
+  await expect(page).toHaveURL(/\/resources\?service=coursework#coursework-support$/);
+  await expect(academic).toHaveAttribute('aria-expanded', 'false');
+  await career.click();
+  await expect(career).toHaveAttribute('aria-expanded', 'true');
+  await page.locator('main.site-main').click({ position: { x: 8, y: 180 } });
+  await expect(career).toHaveAttribute('aria-expanded', 'false');
+  await career.hover();
+  await page.keyboard.press('Escape');
+  await expect(career).toHaveAttribute('aria-expanded', 'false');
+  await expect(career).toBeFocused();
+});
+
+test('mobile menu uses taps and closes on Escape, outside click, and route selection', async ({ page, context }) => {
+  await mockBackend(context);
+  await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/');
   const menu = page.getByRole('button', { name: 'Open menu' });
+  const career = page.getByRole('button', { name: 'Career Support Desk menu' });
+  const academic = page.getByRole('button', { name: 'Academic Support Desk menu' });
   await menu.click();
   await expect(page.getByRole('button', { name: 'Close menu' })).toHaveAttribute('aria-expanded', 'true');
-  await page.getByRole('button', { name: 'Open Students menu' }).click();
-  await page.getByRole('link', { name: 'Application deadlines' }).click();
-  await expect(page).toHaveURL(/\/deadlines$/);
+  await career.click();
+  await expect(page.getByRole('link', { name: 'Career resources & FAQs' })).toBeVisible();
+  await academic.click();
+  await expect(career).toHaveAttribute('aria-expanded', 'false');
+  await expect(academic).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
+  await expect(academic).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('button', { name: 'Close menu' })).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Open menu' })).toHaveAttribute('aria-expanded', 'false');
+
+  await menu.click();
+  await career.click();
+  await page.locator('main.site-main').click({ position: { x: 8, y: 180 } });
+  await expect(page.getByRole('button', { name: 'Open menu' })).toHaveAttribute('aria-expanded', 'false');
+  await menu.click();
+  await page.getByRole('button', { name: 'For Organisations menu' }).click();
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Organisation directory' }).click();
+  await expect(page).toHaveURL(/\/organizations$/);
   await expect(page.getByRole('button', { name: 'Open menu' })).toHaveAttribute('aria-expanded', 'false');
 });
 
@@ -295,66 +405,70 @@ test('unknown direct paths recover to the home route', async ({ page, context })
 });
 
 
-test('homepage photos and quick navigation stay usable across phone, tablet, desktop, and ultrawide widths', async ({ page, context }) => {
+test('homepage hero and primary navigation stay usable across phone, tablet, desktop, and ultrawide widths', async ({ page, context }) => {
   await mockBackend(context);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
   await expect(page.locator('.editorial-hero img.home-managed-image--hero')).toHaveAttribute('loading', 'eager');
   await expect(page.locator('.editorial-hero img.home-managed-image--hero')).toHaveAttribute('fetchpriority', 'high');
-  await expect(page.locator('.lifecycle-feature__image .editorial-gallery__frame--1 img')).toHaveAttribute('loading', 'lazy');
-  await page.locator('.site-main img.home-managed-image').evaluateAll((images) => images.forEach((image) => { image.loading = 'eager'; }));
-  await expect.poll(() => page.locator('.site-main img.home-managed-image').evaluateAll((images) => images.every((image) => image.complete && image.naturalWidth > 0))).toBe(true);
+  await expect.poll(() => page.locator('.editorial-hero img.home-managed-image--hero').evaluate((image) => image.complete && image.naturalWidth > 0)).toBe(true);
   const sizes = [375, 768, 1024, 1366, 1440, 1920, 2560];
-  const dock = page.getByRole('navigation', { name: 'Quick navigation' });
   for (const width of sizes) {
     await page.setViewportSize({ width, height: 950 });
     const geometry = await page.evaluate(() => {
       const hero = document.querySelector('.editorial-hero');
-      const search = document.querySelector('.hero-search');
-      const dock = document.querySelector('.reference-dock');
       const heroImage = document.querySelector('.home-managed-image--hero');
       const heroRect = hero?.getBoundingClientRect();
-      const searchRect = search?.getBoundingClientRect();
-      const dockRect = dock?.getBoundingClientRect();
       const imageRect = heroImage?.getBoundingClientRect();
       return {
         scrollWidth: document.documentElement.scrollWidth,
         viewportWidth: window.innerWidth,
-        dockPosition: dock ? getComputedStyle(dock).position : '',
-        searchBottom: searchRect?.bottom ?? 0,
-        dockLeft: dockRect?.left ?? 0,
-        dockTop: dockRect?.top ?? 0,
-        dockWidth: dockRect?.width ?? 0,
-        dockBottom: dockRect?.bottom ?? 0,
         heroWidth: heroRect?.width ?? 0,
         imageWidth: imageRect?.width ?? 0,
         imageHeight: imageRect?.height ?? 0,
       };
     });
     expect(geometry.scrollWidth, `horizontal overflow at ${width}px`).toBeLessThanOrEqual(geometry.viewportWidth);
-    expect(geometry.dockPosition).toBe('fixed');
-    expect(geometry.dockTop, `quick navigation overlaps hero search at ${width}px`).toBeGreaterThan(geometry.searchBottom);
-    expect(Math.abs(geometry.dockLeft + geometry.dockWidth / 2 - geometry.viewportWidth / 2)).toBeLessThanOrEqual(2);
-    expect(950 - geometry.dockBottom).toBeGreaterThanOrEqual(13);
-    expect(geometry.heroWidth, `homepage container should use available width at ${width}px`).toBeGreaterThan(width > 1800 ? 1450 : width * 0.78);
+    expect(geometry.heroWidth, `homepage hero should remain visible at ${width}px`).toBeGreaterThan(280);
+    expect(geometry.heroWidth).toBeLessThanOrEqual(geometry.viewportWidth);
     expect(geometry.imageWidth).toBeGreaterThan(0);
     expect(geometry.imageHeight).toBeGreaterThan(0);
-    if (width >= 1024) expect(geometry.imageWidth / geometry.imageHeight, `hero aspect ratio at ${width}px`).toBeGreaterThan(1.3);
-    await page.screenshot({ path: `/tmp/internshipnodes-homepage-${width}.png`, fullPage: true, animations: 'disabled' });
+    if (width > 1120) expect(geometry.imageWidth / geometry.imageHeight, `hero aspect ratio at ${width}px`).toBeGreaterThan(1.3);
+    const menuButton = page.getByRole('button', { name: 'Open menu' });
+    const navigation = page.getByRole('navigation', { name: 'Main navigation' });
+    if (width <= 1120) {
+      await expect(menuButton).toBeVisible();
+      await expect(navigation).toBeHidden();
+      if (width === 375) {
+        await menuButton.click();
+        await expect(navigation).toBeVisible();
+        await page.getByRole('button', { name: 'Career Support Desk menu' }).click();
+        await expect(page.getByRole('link', { name: 'Career resources & FAQs' })).toBeVisible();
+        const panel = await page.locator('#primary-menu-panel-career-support-desk').boundingBox();
+        expect(panel).not.toBeNull();
+        expect(panel.x).toBeGreaterThanOrEqual(0);
+        expect(panel.x + panel.width).toBeLessThanOrEqual(width);
+        await page.getByRole('button', { name: 'Close menu' }).click();
+      }
+    } else {
+      await expect(menuButton).toBeHidden();
+      await expect(navigation).toBeVisible();
+    }
   }
+});
 
-  const studentCard = page.locator('.door--green');
-  await expect(studentCard).toBeVisible();
-  await expect(studentCard.getByRole('link')).toBeVisible();
-  await expect(studentCard.getByRole('region', { name: 'Student opportunity gallery' })).toBeVisible();
-  await expect(studentCard.locator('.home-photo-caption')).toHaveText('Find your next opportunity');
-  await expect(studentCard.locator('.editorial-gallery__frame--1 img')).toHaveAttribute('alt', 'Students collaborating while exploring opportunities');
-  await expect(page.getByRole('link', { name: /Explore the digital logbook/ })).toBeVisible();
-  await expect(page.locator('.lifecycle-feature__image .editorial-gallery__frame--1 img')).toHaveAttribute('alt', 'Colleagues learning together during a workplace project');
-  await page.setViewportSize({ width: 1440, height: 950 });
-  await studentCard.hover();
-  await expect.poll(() => studentCard.locator('.editorial-gallery__frame--1 .home-managed-image--tile').evaluate((image) => getComputedStyle(image).transform)).not.toBe('none');
-  await page.setViewportSize({ width: 375, height: 812 });
-  await expect(studentCard.locator('.home-photo-caption')).toBeVisible();
-  await expect(dock.getByRole('link', { name: 'Internships' })).toBeVisible();
+
+test('homepage presents student, host, institution, career, academic, and directory entry points', async ({ page, context }) => {
+  await mockBackend(context);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Find your next placement.' })).toBeVisible();
+  await expect(page.locator('.home-audience-card')).toHaveCount(3);
+  await expect(page.getByRole('link', { name: 'Find placements', exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Browse organisations' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Browse institutions' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Explore career support' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Explore academic support' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Search organisation directory' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Search institution directory' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Create a student account' })).toBeVisible();
 });
