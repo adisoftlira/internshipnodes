@@ -43,6 +43,6 @@ test('staleness and due-retry counters use explicit bounded time thresholds and 
 test('admin UI refreshes on a bounded interval and discloses that queue counts do not prove workers run', () => {
   assert.match(page, /window\.setInterval\(run, 60_000\)/);
   assert.match(page, /does not offer retry, cancel, or delivery controls/);
-  assert.match(page, /not proof that a background worker is deployed/);
+  assert.match(page, /do not confirm that a background worker is running/);
   assert.match(page, /aria-labelledby="operations-health-title"/);
 });

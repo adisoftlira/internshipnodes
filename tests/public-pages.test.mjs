@@ -17,7 +17,7 @@ test('public support inventory has dedicated routes without replacing the existi
 });
 
 test('support pages state legitimate scope and link enquiries through the existing contact flow', () => {
-  assert.match(support, /We do not ghostwrite, fabricate research or evidence/);
+  assert.match(support, /We do not ghostwrite, fabricate research or evidence, or submit assessed work/);
   assert.match(support, /resources\?service=/);
   assert.match(support, /usePublishedRecords<Faq>/);
   assert.match(support, /type=\"search\"/);

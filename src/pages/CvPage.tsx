@@ -171,7 +171,7 @@ export function CvPage() {
   if (authLoading) return <Card><p className="form-hint" role="status">Checking your account…</p></Card>;
 
   if (!profile) return <>
-    <PageHeading eyebrow="Student workspace" title="CV Builder" description="Create private CV drafts from your profile, then organise several versions for different opportunities." />
+    <PageHeading eyebrow="Student workspace" title="CV Builder" description="Create private CVs from your profile and tailor separate versions for different placements." />
     <Card className="stack">
       <EmptyState title="Sign in to manage your CVs">Your saved CV documents are private to your student account.</EmptyState>
       <div className="cluster"><Link className="button button--primary" to="/login?modal=1">Sign in</Link><Link className="button button--secondary" to="/signup?role=student">Create a student account</Link></div>
@@ -204,13 +204,13 @@ export function CvPage() {
     <PageHeading
       eyebrow="Student workspace"
       title="CV Builder"
-      description="Create private CV drafts from your profile, then organise several versions for different opportunities."
+      description="Create private CVs from your profile and tailor separate versions for different placements."
       action={<Button variant="primary" onClick={() => { setShowCreate((current) => !current); setError(''); }}>Create a CV</Button>}
     />
     {error && <p className="form-alert" role="alert">{error}</p>}
     {notice && <p className="form-success" role="status">{notice}</p>}
     {showCreate && <Card className="stack section" aria-label="Create a CV">
-      <div><p className="eyebrow">New document</p><h2>Name your CV</h2><p className="muted small">Your profile is only copied if you choose it below. Future edits to this CV will never change your profile.</p></div>
+      <div><p className="eyebrow">New document</p><h2>Name your CV</h2><p className="muted small">Choose whether to copy your current profile details. Editing this CV later will not change your profile.</p></div>
       <form className="form-stack" onSubmit={createDocument}>
         <label htmlFor="new-cv-title">CV name<input id="new-cv-title" value={title} onChange={(event) => setTitle(event.target.value)} maxLength={120} required /></label>
         <label className="checkbox-row cv-profile-copy-option"><input type="checkbox" checked={includeProfileDetails} onChange={(event) => setIncludeProfileDetails(event.target.checked)} /><span><strong>Copy available details from my profile</strong><small>Name, contact details, education, skills and biography will be copied into this CV. Nothing is changed on your profile.</small></span></label>

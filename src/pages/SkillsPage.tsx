@@ -93,7 +93,7 @@ export function SkillsPage() {
       <PageHeading eyebrow="Practice · reflect · grow" title="Skills portfolio" description="Browse, describe, and track skills developed through your internship. Supervisors assess only skills submitted for their assigned placement." />
       {loading && <p className="form-hint" role="status" aria-live="polite">Loading your private skills…</p>}
       {error && <p className="form-alert" role="alert">{error} <Button size="small" onClick={() => void load()}>Try again</Button></p>}
-      <Card className="notice-card"><p className="strong">Self-reported learning is not a certification</p><p className="muted small">Your practice estimate and description are self-reported. Assessment or endorsement means a supervisor observed your work on an assigned placement; it is not a professional certification.</p></Card>
+      <Card className="notice-card"><p className="strong">Your skill estimate is not a professional certification.</p><p className="muted small">Your proficiency estimate and description are based on your own reflection. A supervisor endorsement records an observation from your assigned placement; it does not certify a professional qualification.</p></Card>
       <section className="section grid grid--three" aria-label="Skills progress summary">
         <Card><p className="eyebrow">Portfolio</p><strong>{records.length} skills</strong><p className="muted small">Across your chosen categories</p></Card>
         <Card><p className="eyebrow">Self-reported proficiency</p><strong>{averageProgress}% average</strong><ProgressBar value={averageProgress} label="Average self-reported proficiency" /></Card>

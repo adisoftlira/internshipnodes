@@ -38,7 +38,7 @@ test('students can read, add, edit, submit, and remove only their own eligible s
   assert.match(migration, /p\.student_id = NEW\.student_id\s+AND p\.status = 'active'/);
   assert.match(migration, /status = 'selfReported'/);
   assert.match(skillsPage, /window\.confirm\(/);
-  assert.match(skillsPage, /Self-reported learning is not a certification/);
+  assert.match(skillsPage, /Your skill estimate is not a professional certification/);
   assert.match(skillsPage, /Categories are open-ended/);
 });
 
