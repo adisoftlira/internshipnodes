@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 const root = new URL('../', import.meta.url);
-const [migration, api, routes, pages, placement, navigation, workflow, verifier] = await Promise.all([
+const [migration, api, routes, pages, placement, navigation, workflow, verifier, dashboard] = await Promise.all([
   readFile(new URL('supabase/migrations/20261222100000_student_saved_placements.sql', root), 'utf8'),
   readFile(new URL('supabase/functions/app-api/index.ts', root), 'utf8'),
   readFile(new URL('src/App.tsx', root), 'utf8'),
@@ -12,6 +12,7 @@ const [migration, api, routes, pages, placement, navigation, workflow, verifier]
   readFile(new URL('src/components/AppShell.tsx', root), 'utf8'),
   readFile(new URL('.github/workflows/apply-supabase-migrations.yml', root), 'utf8'),
   readFile(new URL('scripts/verify-production-schema.sh', root), 'utf8'),
+  readFile(new URL('src/pages/DashboardPage.tsx', root), 'utf8'),
 ]);
 
 function actionCase(action) {
@@ -59,4 +60,13 @@ test('saved placements enforce active student ownership and only save published 
   assert.match(workflow, /20261222100000_student_saved_placements\.sql/);
   assert.match(verifier, /\('20261222100000'\)/);
   assert.match(verifier, /student_saved_placements_select_own_active_student/);
+});
+
+test('student dashboard summarizes saved placements, CVs and unread notifications without inventing service records', () => {
+  assert.match(dashboard, /callApi<\{ records: SavedPlacement\[\] \}>\('getMySavedPlacements'\)/);
+  assert.match(dashboard, /callApi<\{ documents: CvDocument\[\] \}>\('getMyCvDocuments'\)/);
+  assert.match(dashboard, /filter\(\(item\) => !item\.read\)\.length/);
+  for (const route of ['/saved-placements', '/cv', '/notifications', '/academic-services']) assert.ok(dashboard.includes(`to="${route}"`), `missing dashboard link to ${route}`);
+  assert.match(dashboard, /Request tracking is not connected yet/);
+  assert.match(dashboard, /does not yet store service requests, quotations, payments, revisions, or deliverables/);
 });
