@@ -116,7 +116,7 @@ test('host can endorse only the assigned placement skill with an observation not
   await expect(page.getByRole('heading', { name: 'Skill assessments' })).toBeVisible();
   await expect(page.getByRole('cell', { name: 'Assigned Student', exact: true })).toBeVisible();
   await page.getByLabel('Feedback / observation note').fill('Reviewed the reporting sheet during the assigned placement.');
-  await page.getByRole('button', { name: 'Endorse observed skill' }).click();
+  await page.getByRole('button', { name: 'Record observed skill' }).click();
   await expect(page.getByRole('heading', { name: 'No skills awaiting assessment' })).toBeVisible();
   expect(calls.some(({ action, payload }) => action === 'createSkillEndorsement' && payload.placementId === placementId && payload.skillId === skillId && payload.studentUid === studentId && payload.note.includes('assigned placement'))).toBe(true);
 });
