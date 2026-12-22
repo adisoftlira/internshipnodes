@@ -19,8 +19,10 @@ const previewStats: Record<ViewId, DashboardStats> = {
 };
 type LiveRow = Record<string, unknown> & { id: string; status?: string; internshipTitle?: string; host?: string; hostName?: string; supervisorName?: string; supervisorEmail?: string; createdAt?: string | null; startDate?: string | null; endDate?: string | null; durationWeeks?: number | null };
 type Entry = LiveRow & { placementId: string; week: number; hours: number; topic?: string; submittedAt?: string | null; reviewedAt?: string | null; reviewerName?: string; reviewNote?: string };
-type DashboardData = { applications: LiveRow[]; placements: LiveRow[] };
+type DashboardData = { applications: LiveRow[]; placements: LiveRow[]; notifications?: { id: string; read?: boolean }[] };
 type Workspace = { placements: LiveRow[]; entries: Entry[]; entriesMayBeTruncated?: boolean; placementsMayBeTruncated?: boolean };
+type SavedPlacement = { internshipId: string; listing: { title?: string; role?: string } | null };
+type CvDocument = { id: string; title: string; status: string };
 type Listing = { id: string; status: string; title: string; role: string; host: string; town: string; region: string; slots: number; applicationDeadline?: string | null; description?: string };
 function formatDate(value?: string | null) { if (!value) return 'Not recorded'; const date = new Date(value); return Number.isNaN(date.getTime()) ? 'Not recorded' : new Intl.DateTimeFormat('en-UG', { dateStyle: 'medium' }).format(date); }
 
@@ -28,6 +30,11 @@ export function DashboardPage() {
   const [view, setView] = useLocalStorage<ViewId>('dashboard-view', 'student');
   const [applications, setApplications] = useState<LiveRow[]>([]);
   const [placements, setPlacements] = useState<LiveRow[]>([]);
+  const [savedPlacements, setSavedPlacements] = useState<SavedPlacement[]>([]);
+  const [cvDocuments, setCvDocuments] = useState<CvDocument[]>([]);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [studentSummaryLoading, setStudentSummaryLoading] = useState(false);
+  const [studentSummaryError, setStudentSummaryError] = useState('');
   const [entries, setEntries] = useState<Entry[]>([]);
   const [entriesMayBeTruncated, setEntriesMayBeTruncated] = useState(false);
   const [placementsMayBeTruncated, setPlacementsMayBeTruncated] = useState(false);
@@ -56,11 +63,30 @@ export function DashboardPage() {
     ]).then(([dashboard, workspace]) => {
       if (!active) return;
       setApplications(dashboard.applications); setPlacements(dashboard.placements);
+      setUnreadNotifications((dashboard.notifications ?? []).filter((item) => !item.read).length);
       if (workspace) { setPlacements(workspace.placements); setEntries(workspace.entries); setEntriesMayBeTruncated(Boolean(workspace.entriesMayBeTruncated)); setPlacementsMayBeTruncated(Boolean(workspace.placementsMayBeTruncated)); }
     }).catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : 'Dashboard records could not be loaded.'); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [user, profile]);
+
+  useEffect(() => {
+    if (profile?.role !== 'student' || profile.status !== 'active' || !supabaseConfigured) return;
+    let active = true;
+    setStudentSummaryLoading(true);
+    setStudentSummaryError('');
+    Promise.all([
+      callApi<{ records: SavedPlacement[] }>('getMySavedPlacements'),
+      callApi<{ documents: CvDocument[] }>('getMyCvDocuments'),
+    ]).then(([saved, cvs]) => {
+      if (!active) return;
+      setSavedPlacements(saved.records);
+      setCvDocuments(cvs.documents);
+    }).catch((cause: unknown) => {
+      if (active) setStudentSummaryError(cause instanceof Error ? cause.message : 'Some student summary records could not be loaded.');
+    }).finally(() => { if (active) setStudentSummaryLoading(false); });
+    return () => { active = false; };
+  }, [profile?.role, profile?.status]);
 
   useEffect(() => {
     if (profile?.role !== 'student' || !supabaseConfigured) return;
@@ -152,6 +178,13 @@ export function DashboardPage() {
     {loading && <p className="form-hint" role="status">Loading your records…</p>}{retrievalNotice && <p className="form-hint" role="status">Some older records may be outside the workspace retrieval bound.</p>}{error && <p className="form-alert" role="alert">Your records could not be loaded: {error}</p>}
     {isStudent ? <>
       <div className="next"><div><span className="k k text-ink">Your next action</span><h3 className="mt-8">{currentPlacement ? (currentEntries.some((entry) => entry.status === 'returned') ? 'Address a returned logbook entry.' : 'Keep your weekly logbook current.') : openApplications ? `${openApplications} application${openApplications === 1 ? '' : 's'} awaiting a decision.` : 'Browse a published placement that fits your programme.'}</h3><p>{currentPlacement ? `${currentPlacement.internshipTitle || 'Your placement'} · ${currentEntries.length} recorded entr${currentEntries.length === 1 ? 'y' : 'ies'}.` : 'Published listings and application status stay connected to your account.'}</p></div><Link className="button button button-ink" to={currentPlacement ? '/logbook' : '/internships'}>{currentPlacement ? 'Open logbook →' : 'Find placements →'}</Link></div>
+      <section className="section" aria-label="Your student records"><div className="g3">
+        <Card><span className="k">Saved placements</span><h3>{studentSummaryLoading ? '…' : studentSummaryError ? '—' : savedPlacements.length}</h3><p className="muted small">Opportunities you saved for later.</p><Link className="button button--quiet button--small" to="/saved-placements">View saved placements</Link></Card>
+        <Card><span className="k">CV documents</span><h3>{studentSummaryLoading ? '…' : studentSummaryError ? '—' : cvDocuments.length}</h3><p className="muted small">CVs stored in your private workspace.</p><Link className="button button--quiet button--small" to="/cv">Open CV builder</Link></Card>
+        <Card><span className="k">Unread notifications</span><h3>{unreadNotifications}</h3><p className="muted small">Updates associated with your account.</p><Link className="button button--quiet button--small" to="/notifications">View notifications</Link></Card>
+      </div>{studentSummaryError && <p className="form-alert mt-10" role="alert">Saved placements and CV summaries could not be loaded: {studentSummaryError}</p>}
+        <Card className="mt-12"><div className="cluster cluster--between"><div><span className="k">Academic Services</span><h3 className="mt-8">Request tracking is not connected yet</h3><p className="muted small">This workspace does not yet store service requests, quotations, payments, revisions, or deliverables. No request history is available here.</p></div><Link className="button button--secondary button--small" to="/academic-services">View service information</Link></div></Card>
+      </section>
       <div className="card card mt-20"><div className="cluster cluster--between"><div><h3>Internship journey</h3><p className="muted small">Your current placement and application records determine progress.</p></div><Tag tone={currentPlacement ? 'success' : 'warning'}>{currentPlacement ? currentPlacement.status : 'Seeking placement'}</Tag></div><ol className="jr" aria-label="Internship stages"><li className={applications.length ? 'd' : ''}>Registered</li><li className={applications.length ? 'd' : ''}>Applied</li><li className={currentPlacement ? 'd' : 'c'}>{currentPlacement ? 'Selected' : 'Choose'}</li><li className={currentPlacement ? 'd' : ''}>Confirmed</li><li className={currentPlacement ? 'd' : ''}>Orientation</li><li className={currentPlacement?.status === 'active' ? 'c' : ''}>Active</li><li>Assessment</li><li>Completed</li></ol></div>
       <div className="g3"><div className="pad inline-weekly-entry"><span className="k">This week’s entry</span>{currentPlacement ? <><label htmlFor="dashboard-weekly-entry" className="sr-only">Weekly learning entry</label><textarea id="dashboard-weekly-entry" rows={5} maxLength={2000} value={inlineDraftText} onChange={(event) => { setInlineDraftText(event.target.value); setInlineDraftMessage(''); }} placeholder="What did you work on, learn, or notice this week?" /><div className="cluster cluster--between"><Link className="button button--quiet button--small" to="/logbook">Open full logbook</Link><Button variant="primary" size="small" disabled={inlineDraftBusy || !inlineDraftText.trim()} onClick={() => void saveInlineDraft()}>{inlineDraftBusy ? 'Saving…' : 'Save draft'}</Button></div>{inlineDraftMessage && <p className="form-hint" role="status">{inlineDraftMessage}</p>}</> : <><p className="muted muted my-18">A logbook becomes available after a placement is assigned.</p><Link className="button button--secondary" to="/internships">Browse placements</Link></>}</div><div className="card card text-center"><h3>Profile completeness</h3><div className="ring"><svg width="140" height="140" viewBox="0 0 140 140"><circle cx="70" cy="70" r="60" fill="none" stroke="var(--line)" strokeWidth="12"/><circle cx="70" cy="70" r="60" fill="none" stroke="var(--g)" strokeWidth="12" strokeLinecap="round" strokeDasharray="377" strokeDashoffset={377 - (377 * skillsPercent / 100)} /></svg><b>{skillsPercent}%</b></div><p className="hint">{completion} of {completionFields.length} profile details complete</p><Link className="button button--quiet button--small" to="/profile">Update profile</Link></div></div>
       <div className="card ov card ov mt-20"><div className="cluster cluster--between"><h3>Logbook history</h3><Link className="button button--quiet button--small" to="/logbook">Open full logbook</Link></div>{currentPlacement && currentSummary ? <table><thead><tr><th>Placement</th><th>Entries</th><th>Approved weeks</th><th>Hours</th><th>Status</th></tr></thead><tbody><tr><td>{currentPlacement.internshipTitle || 'Field placement'}</td><td>{currentSummary.totalEntries}</td><td>{approvedWeeks}{expectedWeeks ? ` / ${expectedWeeks}` : ''}</td><td>{currentSummary.totalHours}</td><td><Tag tone={currentEntries.some((entry) => entry.status === 'returned') ? 'accent' : 'success'}>{currentEntries.some((entry) => entry.status === 'returned') ? 'Action needed' : 'Live record'}</Tag></td></tr></tbody></table> : <EmptyState title="No placement logbook yet">Accepted applications and assigned placements will appear here.</EmptyState>}</div>
