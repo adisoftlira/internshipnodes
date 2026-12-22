@@ -44,6 +44,13 @@ const StudentDirectoryPage = lazy(() => import('./pages/PlacementExtensions').th
 const StudentProfilePage = lazy(() => import('./pages/PlacementExtensions').then((module) => ({ default: module.StudentProfilePage })));
 const SupportServicePage = lazy(() => import('./pages/PublicSupportPages').then((module) => ({ default: module.SupportServicePage })));
 const HelpCentrePage = lazy(() => import('./pages/PublicSupportPages').then((module) => ({ default: module.HelpCentrePage })));
+const ProfileRoutePage = lazy(() => import('./pages/StudentPages').then((module) => ({ default: module.ProfileRoutePage })));
+const MyApplicationsPage = lazy(() => import('./pages/StudentPages').then((module) => ({ default: module.MyApplicationsPage })));
+const ApplicationDetailsPage = lazy(() => import('./pages/StudentPages').then((module) => ({ default: module.ApplicationDetailsPage })));
+const SavedPlacementsPage = lazy(() => import('./pages/StudentPages').then((module) => ({ default: module.SavedPlacementsPage })));
+const MyAcademicServicesPage = lazy(() => import('./pages/StudentPages').then((module) => ({ default: module.MyAcademicServicesPage })));
+const ServiceRequestDetailsPage = lazy(() => import('./pages/StudentPages').then((module) => ({ default: module.ServiceRequestDetailsPage })));
+const AccountSettingsPage = lazy(() => import('./pages/StudentPages').then((module) => ({ default: module.AccountSettingsPage })));
 
 type RouteState = { backgroundLocation?: Location; from?: string; modalHistoryEntry?: boolean } | null;
 const fallbackBackgroundLocation: Location = { pathname: '/', search: '', hash: '', state: null, key: 'default' };
@@ -115,7 +122,14 @@ function AppRoutes() {
               <Route path="/newsletter/unsubscribe" element={<NewsletterPage mode="unsubscribe" />} />
               <Route path="/admin/login" element={<Navigate to="/login?modal=1" replace />} />
               <Route path="/dashboard" element={<DashboardPage />} />
-              <Route path="/profile" element={<ProfilePage />} />
+              <Route path="/profile" element={<ProfileRoutePage />} />
+              <Route path="/profile/edit" element={<ProfilePage />} />
+              <Route path="/applications" element={<MyApplicationsPage />} />
+              <Route path="/applications/:applicationId" element={<ApplicationDetailsPage />} />
+              <Route path="/saved-placements" element={<SavedPlacementsPage />} />
+              <Route path="/academic-services" element={<MyAcademicServicesPage />} />
+              <Route path="/academic-services/requests/:requestId" element={<ServiceRequestDetailsPage />} />
+              <Route path="/account/settings" element={<AccountSettingsPage />} />
               <Route path="/notifications" element={<NotificationsPage />} />
               <Route path="/organization" element={<OrganizationDashboardPage />} />
               <Route path="/coordinator" element={<CoordinatorDashboardPage />} />

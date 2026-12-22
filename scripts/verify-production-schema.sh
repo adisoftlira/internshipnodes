@@ -43,7 +43,8 @@ insert into expected_migrations(version) values
   ('20261219100000'),
   ('20261219110000'),
   ('20261220133200'),
-  ('20261220150000');
+  ('20261220150000'),
+  ('20261222100000');
 
 do $$
 declare missing text;
@@ -70,7 +71,7 @@ insert into expected_tables(name) values
   ('student_skills'), ('skill_endorsements'), ('media_collections'),
   ('media_collection_assets'), ('website_image_collection_mappings'),
   ('student_cv_documents'), ('student_cv_evidence'), ('email_categories'), ('email_preferences'), ('email_preference_events'),
-  ('email_suppressions'), ('newsletter_subscription_events'), ('email_templates'), ('email_campaigns'), ('email_provider_events'), ('email_one_off_messages'), ('legal_documents'), ('legal_document_versions');
+  ('email_suppressions'), ('newsletter_subscription_events'), ('email_templates'), ('email_campaigns'), ('email_provider_events'), ('email_one_off_messages'), ('legal_documents'), ('legal_document_versions'), ('student_saved_placements');
 
 do $$
 declare missing text;
@@ -327,6 +328,36 @@ begin
       and c.contype = 'f' and c.confdeltype = 'n' and c.convalidated
   ) then
     raise exception 'Media poster references must use ON DELETE SET NULL';
+  end if;
+end $$;
+
+do $$
+declare missing text;
+begin
+  select string_agg(required.policy_name, ', ' order by required.policy_name) into missing
+  from (values
+    ('student_saved_placements_select_own_active_student', 'SELECT'),
+    ('student_saved_placements_insert_own_active_student', 'INSERT'),
+    ('student_saved_placements_delete_own_active_student', 'DELETE')
+  ) as required(policy_name, command)
+  where not exists (
+    select 1 from pg_policies p
+    where p.schemaname = 'public' and p.tablename = 'student_saved_placements'
+      and p.policyname = required.policy_name and p.cmd = required.command
+      and p.roles @> ARRAY['authenticated']::name[]
+      and (coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '')) ilike '%student_id%'
+      and (coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '')) ilike '%auth.uid%'
+      and (coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '')) ilike '%student%'
+      and (coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '')) ilike '%active%'
+  );
+  if missing is not null then raise exception 'Saved-placement owner policies are missing or incomplete: %', missing; end if;
+  if has_table_privilege('anon', 'public.student_saved_placements', 'SELECT')
+    or has_table_privilege('anon', 'public.student_saved_placements', 'INSERT')
+    or has_table_privilege('anon', 'public.student_saved_placements', 'DELETE')
+    or has_column_privilege('authenticated', 'public.student_saved_placements', 'student_id', 'INSERT')
+    or has_column_privilege('authenticated', 'public.student_saved_placements', 'student_id', 'UPDATE')
+    or has_table_privilege('authenticated', 'public.student_saved_placements', 'UPDATE') then
+    raise exception 'Saved-placement grants do not match owner-only insert/delete expectations';
   end if;
 end $$;
 
