@@ -141,7 +141,7 @@ test('public organisation and institution directories search records, show verif
   await expect(page.getByText('No organisations match your search')).toBeVisible();
 });
 
-test('Career and Academic Support Desk offerings are transparent and prefill the existing enquiry workflow', async ({ page, context }) => {
+test('Career and academic support offerings are transparent and prefill the existing enquiry workflow', async ({ page, context }) => {
   await mockBackend(context);
   await page.goto('/resources?service=coursework#coursework-support');
   for (const title of ['Coursework Support', 'Research Proposal Support', 'Dissertation Support', 'Internship Report Support']) {
@@ -170,7 +170,7 @@ test('account routes open and close the sign-in modal without runtime exceptions
   await page.goto('/profile', { waitUntil: 'domcontentloaded' });
   await expect(page).toHaveURL(/\/login\?modal=1/);
   await expect(page.getByRole('dialog', { name: 'Sign in' })).toBeVisible();
-  await expect(page.locator('main.site-main')).toContainText('Attachment that builds careers across Uganda');
+  await expect(page.locator('main.site-main')).toContainText('One clear path from learning to work');
   await page.getByRole('button', { name: 'Close' }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -318,11 +318,11 @@ test('desktop dropdowns support hover, click, keyboard, outside click, and route
   await mockBackend(context);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
-  const career = page.getByRole('button', { name: 'Career Support Desk menu' });
-  const academic = page.getByRole('button', { name: 'Academic Support Desk menu' });
+  const career = page.getByRole('button', { name: 'Career support menu' });
+  const academic = page.getByRole('button', { name: 'Academic support menu' });
   await career.hover();
   await expect(career).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.getByRole('link', { name: 'Career Support Desk' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: /^Career support/ })).toBeVisible();
   await academic.hover();
   await expect(career).toHaveAttribute('aria-expanded', 'false');
   await expect(academic).toHaveAttribute('aria-expanded', 'true');
@@ -344,12 +344,12 @@ test('mobile menu uses taps and closes on Escape, outside click, and route selec
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/');
   const menu = page.getByRole('button', { name: 'Open menu' });
-  const career = page.getByRole('button', { name: 'Career Support Desk menu' });
-  const academic = page.getByRole('button', { name: 'Academic Support Desk menu' });
+  const career = page.getByRole('button', { name: 'Career support menu' });
+  const academic = page.getByRole('button', { name: 'Academic support menu' });
   await menu.click();
   await expect(page.getByRole('button', { name: 'Close menu' })).toHaveAttribute('aria-expanded', 'true');
   await career.click();
-  await expect(page.getByRole('link', { name: 'Career Support Desk' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: /^Career support/ })).toBeVisible();
   await academic.click();
   await expect(career).toHaveAttribute('aria-expanded', 'false');
   await expect(academic).toHaveAttribute('aria-expanded', 'true');
@@ -401,7 +401,7 @@ test('unknown direct paths recover to the home route', async ({ page, context })
   await mockBackend(context);
   await page.goto('/not-a-real-route');
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole('heading', { name: /Attachment that builds careers across Uganda/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /One clear path from learning to work/i })).toBeVisible();
 });
 
 
@@ -442,9 +442,9 @@ test('homepage hero and primary navigation stay usable across phone, tablet, des
       if (width === 375) {
         await menuButton.click();
         await expect(navigation).toBeVisible();
-        await page.getByRole('button', { name: 'Career Support Desk menu' }).click();
-        await expect(page.getByRole('link', { name: 'Career Support Desk' })).toBeVisible();
-        const panel = await page.locator('#primary-menu-panel-career-support-desk').boundingBox();
+        await page.getByRole('button', { name: 'Career support menu' }).click();
+        await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: /^Career support/ })).toBeVisible();
+        const panel = await page.locator('#primary-menu-panel-career-support').boundingBox();
         expect(panel).not.toBeNull();
         expect(panel.x).toBeGreaterThanOrEqual(0);
         expect(panel.x + panel.width).toBeLessThanOrEqual(width);
