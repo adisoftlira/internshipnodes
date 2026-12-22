@@ -69,7 +69,7 @@ export function AdminSitePagesPanel() {
   }
 
   return <section className="stack">
-    <div><h2>Edit public pages</h2><p className="muted small">Edit text for the homepage, About/Contact, Terms, Privacy, and report guidance. The CV Builder is a student workspace. Page layout, navigation structure, forms, and workflow rules are not editable here.</p></div>
+    <div><h2>Edit public pages</h2><p className="muted small">Edit copy for public pages and report guidance. The CV Builder is a student workspace. Layout, navigation, forms, and workflow rules are fixed.</p></div>
     <Card className="stack">
       <label htmlFor="site-page-key">Page<select id="site-page-key" value={key} onChange={(event) => { setKey(event.target.value as SitePageKey); setError(''); setMessage(''); }}>
         {sitePageKeys.map((pageKey) => <option value={pageKey} key={pageKey}>{sitePageLabels[pageKey]}{pages[pageKey].status === 'published' ? ' · Published' : ' · Draft'}</option>)}

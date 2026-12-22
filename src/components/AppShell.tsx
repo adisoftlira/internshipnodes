@@ -164,10 +164,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     { href: '/report', label: 'Internship report planner', description: 'Use private, browser-local report drafts' },
   );
   careerLinks.push(
-    { href: '/career-support', label: 'Career Support Desk', description: 'Guidance, tools, and current service availability' },
-    { href: '/help', label: 'FAQ / Help Centre', description: 'Search answers about accounts and placements' },
-    { href: '/events', label: 'Events & workshops', description: 'Browse programme events' },
-    { href: '/resources#connect-heading', label: 'Contact the support desk', description: 'Send an enquiry to the programme team' },
+    { href: '/career-support', label: 'Career support', description: 'CV, applications, and placement guidance' },
+    { href: '/help', label: 'Help centre', description: 'Answers about accounts and placements' },
+    { href: '/events', label: 'Events and workshops', description: 'Browse upcoming events' },
+    { href: '/resources#connect-heading', label: 'Contact the team', description: 'Send an enquiry' },
   );
   const organisationLinks: MenuDestination[] = [
     { href: '/organizations', label: 'Organisation directory', description: 'Browse public host profiles' },
@@ -199,10 +199,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     { href: '/coordinator', label: 'Placement monitoring', description: 'Open the authorised coordinator view' },
   );
   const academicLinks: MenuDestination[] = [
-    { href: '/support/coursework', label: 'Coursework Support', description: 'Ask about scope, feedback, and availability' },
-    { href: '/support/research-proposal', label: 'Research Proposal Support', description: 'Explore proposal planning guidance' },
-    { href: '/support/dissertation', label: 'Dissertation Support', description: 'Review planning and feedback support' },
-    { href: '/support/internship-report', label: 'Internship Report Support', description: 'Explore report guidance and enquiry options' },
+    { href: '/support/coursework', label: 'Coursework support', description: 'Scope, feedback, and availability' },
+    { href: '/support/research-proposal', label: 'Research proposal support', description: 'Proposal planning and feedback' },
+    { href: '/support/dissertation', label: 'Dissertation support', description: 'Planning, structure, and feedback' },
+    { href: '/support/internship-report', label: 'Internship report support', description: 'Report planning and feedback' },
   ];
   const navigationItems: PrimaryNavigationEntry[] = [
     { kind: 'link', href: '/', label: 'Home', icon: 'home' },
@@ -210,8 +210,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   ];
   if (!user || activeStudent) navigationItems.push({ kind: 'link', href: activeStudent ? '/cv' : '/signup?role=student&modal=1', label: 'CV Builder', icon: 'cv' });
   navigationItems.push(
-    { kind: 'menu', label: 'Career Support Desk', icon: 'career', links: careerLinks },
-    { kind: 'menu', label: 'Academic Support Desk', icon: 'academic', links: academicLinks },
+    { kind: 'menu', label: 'Career support', icon: 'career', links: careerLinks },
+    { kind: 'menu', label: 'Academic support', icon: 'academic', links: academicLinks },
     { kind: 'menu', label: 'For Organisations', icon: 'organization', links: organisationLinks },
     { kind: 'menu', label: 'For Institutions', icon: 'institution', links: institutionLinks, alignEnd: true },
   );

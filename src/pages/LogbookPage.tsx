@@ -62,7 +62,7 @@ function PrototypeLogbookPage() {
       ? { ...item, status: 'signed', supervisorNote: note }
       : item));
     setNotes((current) => ({ ...current, [entry.id]: '' }));
-    showToast('Practice sign-off saved. No supervisor was contacted.');
+    showToast('Mark as practice-reviewed saved. No supervisor was contacted.');
   }
 
   return (
@@ -76,8 +76,8 @@ function PrototypeLogbookPage() {
       <Card className="notice-card">
         <div className="cluster cluster--between">
           <div>
-            <p className="strong">Practice logbook</p>
-            <p className="muted small">Entries and review notes are saved only on this device. They are not sent to a supervisor.</p>
+            <p className="strong">Local logbook practice</p>
+            <p className="muted small">These practice entries stay in this browser and are not submitted to your supervisor.</p>
           </div>
           <Tag tone="warning">Not submitted</Tag>
         </div>
@@ -92,7 +92,7 @@ function PrototypeLogbookPage() {
             </div>
             <Tag>{entries.length} entries</Tag>
           </div>
-          {entries.length === 0 ? <Card><EmptyState title="No entries yet">Use the form to practise writing a weekly learning record.</EmptyState></Card> : entries.map((entry) => (
+          {entries.length === 0 ? <Card><EmptyState title="No entries yet">Start a practice entry to organise what you did, learned, and achieved each week.</EmptyState></Card> : entries.map((entry) => (
             <Card key={entry.id}>
               <div className="cluster cluster--between">
                 <div>
@@ -130,7 +130,7 @@ function PrototypeLogbookPage() {
                       rows={3}
                     />
                   </label>
-                  <Button type="button" variant="secondary" onClick={() => simulateSignOff(entry)}>Practice sign-off</Button>
+                  <Button type="button" variant="secondary" onClick={() => simulateSignOff(entry)}>Mark as practice-reviewed</Button>
                 </div>
               )}
             </Card>
@@ -138,7 +138,7 @@ function PrototypeLogbookPage() {
         </div>
 
         <Card>
-          <p className="eyebrow">Practice logbook</p>
+          <p className="eyebrow">Local logbook practice</p>
           <h2 className="heading-with-gap">Add a weekly entry</h2>
           <form className="form-stack" onSubmit={addEntry} noValidate>
             <div className="form-row">
@@ -169,7 +169,7 @@ function PrototypeLogbookPage() {
 }
 
 function LogbookUnavailablePage() {
-  return <Card className="notice-card" role="alert"><PageHeading eyebrow="Practical learning · Uganda" title="Logbook service unavailable" description="The connected logbook could not be initialized for this deployment." /><p className="muted">Your entries are not being saved. Please try again later or contact the platform team. The practice-only local logbook is available only during local development.</p></Card>;
+  return <Card className="notice-card" role="alert"><PageHeading eyebrow="Practical learning · Uganda" title="Your digital logbook is temporarily unavailable" description="We couldn’t connect to the logbook service. Try again later or contact the programme team." /><p className="muted">Your entries are not being saved. Please try again later or contact the platform team. The practice-only local logbook is available only during local development.</p></Card>;
 }
 
 export function LogbookPage() {

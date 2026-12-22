@@ -141,12 +141,12 @@ test('audit query is immutable, filterable, exact-counted, continuation-bounded,
   assert.match(implementation, /actor_id/);
   assert.match(implementation, /target_id/);
   assert.match(implementation, /institution_id/);
-  assert.match(auditUi, /server-side/);
+  assert.match(auditUi, /filters, pagination, and exact record counts/);
   assert.match(auditUi, /Export all filtered results/);
   assert.match(auditUi, /Export all filtered results/);
   assert.match(auditUi, /exportHighWaterMark/);
   assert.doesNotMatch(auditUi, /<Button[^>]*>\s*(?:Edit|Delete|Update audit)/i);
-  assert.match(auditUi, /Severity filtering is unavailable/);
+  assert.match(auditUi, /Severity filters are not available/);
   assert.match(verifier, /20261214110000/);
   assert.match(verifier, /audit_logs_immutable/);
 });

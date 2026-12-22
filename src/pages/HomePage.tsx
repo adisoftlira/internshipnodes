@@ -115,18 +115,18 @@ export function HomePage() {
           <Link className="button button--primary" to={home.primaryCtaHref}>{home.primaryCtaLabel}<span aria-hidden="true">↗</span></Link>
           <Link className="button button--secondary" to={home.secondaryCtaHref}>{home.secondaryCtaLabel}<span aria-hidden="true">↗</span></Link>
         </div>
-        {isPrototype && <p className="form-hint">Example placements are shown until published opportunities load. Open Find Placements for the current public listings.</p>}
+        {isPrototype && <p className="form-hint">These sample listings are for illustration only. Browse Find placements for current published opportunities.</p>}
       </div>
       <div className="home-hero-photo"><EditorialImageCarousel {...heroGallery} layout="hero" label="Students and mentors learning together" /></div>
     </section>
 
     <section className="home-redesign__intro" aria-labelledby="home-intro-title">
       <div><p className="eyebrow">InternshipNode · Adisoft Investment Ltd</p><h2 id="home-intro-title">One clear path from learning to work.</h2></div>
-      <p>Discover approved placements, build practical evidence, and connect students, host organisations, and institutions through a guided experience.</p>
+      <p>Find approved placements, keep a clear record of your learning, and stay connected with your university and host organisation.</p>
     </section>
 
     <section className="home-redesign__audiences section" aria-labelledby="home-audiences-title">
-      <div className="section-heading"><div><p className="eyebrow">Choose your starting point</p><h2 id="home-audiences-title">A practical route for every partner.</h2></div></div>
+      <div className="section-heading"><div><p className="eyebrow">Choose your starting point</p><h2 id="home-audiences-title">Choose the path that fits you.</h2></div></div>
       <div className="home-redesign__audience-grid">
         <article className="home-audience-card home-audience-card--student"><span className="home-audience-card__number">01 · STUDENTS</span><h3>Find your next placement.</h3><p>Search current opportunities, prepare a CV, and keep your learning progress together.</p><div className="home-audience-card__actions"><Link className="button button--primary button--small" to="/internships">Find placements</Link><AuthLink className="home-text-link" to={studentHref}>{studentAction} <span aria-hidden="true">↗</span></AuthLink></div></article>
         <article className="home-audience-card home-audience-card--host"><span className="home-audience-card__number">02 · HOSTS</span><h3>Offer meaningful experience.</h3><p>Explore the public host directory or learn how a verified organisation can support learners.</p><div className="home-audience-card__actions"><Link className="button button--secondary button--small" to="/organizations">Browse organisations</Link><AuthLink className="home-text-link" to={hostHref}>{hostAction} <span aria-hidden="true">↗</span></AuthLink></div></article>
@@ -166,6 +166,6 @@ export function HomePage() {
       </div>
     </section>
 
-    {showNewsletter && <section className="home-redesign__newsletter section" aria-labelledby="newsletter-title"><Card className="newsletter-card"><p className="eyebrow">Weekly placement email</p><h2 id="newsletter-title">Keep the next opportunity close.</h2><p className="muted small">Receive optional updates about published placements. We will email a confirmation link first; delivery starts only after you confirm.</p><form className="newsletter-form" onSubmit={(event) => void subscribe(event)}><input type="text" maxLength={160} value={subscriberName} onChange={(event) => setSubscriberName(event.target.value)} placeholder="Your name (optional)" aria-label="Name (optional)" /><input type="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" aria-label="Email address" /><Button type="submit" variant="primary" disabled={submitting}>{submitting ? 'Saving…' : 'Subscribe'}</Button></form>{subscriptionMessage && <p className="form-hint" role="status">{subscriptionMessage}</p>}</Card></section>}
+    {showNewsletter && <section className="home-redesign__newsletter section" aria-labelledby="newsletter-title"><Card className="newsletter-card"><p className="eyebrow">Weekly placement email</p><h2 id="newsletter-title">Keep the next opportunity close.</h2><p className="muted small">Get occasional email updates about new placements. We’ll send a confirmation link first; emails start only after you confirm.</p><form className="newsletter-form" onSubmit={(event) => void subscribe(event)}><input type="text" maxLength={160} value={subscriberName} onChange={(event) => setSubscriberName(event.target.value)} placeholder="Your name (optional)" aria-label="Name (optional)" /><input type="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" aria-label="Email address" /><Button type="submit" variant="primary" disabled={submitting}>{submitting ? 'Saving…' : 'Subscribe'}</Button></form>{subscriptionMessage && <p className="form-hint" role="status">{subscriptionMessage}</p>}</Card></section>}
   </div>;
 }

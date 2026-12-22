@@ -63,8 +63,8 @@ test('phase 2 frontend exposes loading, error, empty, metrics and accessible sta
   assert.match(page, /role="status"/);
   assert.match(page, /role="alert"/);
   assert.match(page, /No assigned placements/);
-  assert.match(page, /No competencies assigned/);
-  assert.match(page, /No assessments assigned/);
+  assert.match(page, /No learning outcomes assigned yet/);
+  assert.match(page, /No assessments are available yet/);
   assert.match(page, /aria-label="Supervision metrics"/);
   assert.match(page, /Schedule a supervision visit/);
 });

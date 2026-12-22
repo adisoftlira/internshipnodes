@@ -87,8 +87,8 @@ export function LoginPage() {
       <div className="auth reference-auth">
         <aside>
           <span className="k k text-sun" >Account access</span>
-          <h1>Welcome <em className="text-sun">back</em>.</h1>
-          <p className="lead">Open the private workspace that keeps your applications, placement record, logbook, and role-specific actions together.</p>
+          <h1>Sign in to your <em className="text-sun">workspace</em>.</h1>
+          <p className="lead">Access your applications, placement record, logbook, and role-specific tools.</p>
           <div className="auth-entry-list" aria-label="Choose a route">
             <Link className="auth-entry" to="/students" state={null}><span className="auth-entry__number">01</span><span><strong>Students</strong><small>Browse placements and follow your record.</small></span><span aria-hidden="true">↗</span></Link>
             <Link className="auth-entry" to="/signup?role=hostSupervisor&modal=1" state={authState}><span className="auth-entry__number">02</span><span><strong>Host organisations</strong><small>Register for the supervised host workflow.</small></span><span aria-hidden="true">↗</span></Link>
@@ -99,7 +99,7 @@ export function LoginPage() {
         <main>
           <p className="k">Secure sign in</p>
           <h2 className="mt-14">Open your workspace</h2>
-          <p className="hint hint mt-10" >Your role and account status determine which tools become available after authentication.</p>
+          <p className="hint hint mt-10" >Available tools depend on your role and account status.</p>
           <form className="reference-form" onSubmit={submit} noValidate>
             <label>Email address<input type="email" autoComplete="username" required maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} /></label>
             <label>Password<div className="input-with-action"><input type={showPassword ? 'text' : 'password'} autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /><button type="button" className="input-action" onClick={() => setShowPassword((value) => !value)}>{showPassword ? 'Hide' : 'Show'}</button></div></label>
@@ -110,7 +110,7 @@ export function LoginPage() {
             <Button type="submit" variant="primary" disabled={pending || loading || !configured}>{pending ? 'Please wait…' : 'Sign in'}</Button>
           </form>
           <button type="button" className="button button--quiet" onClick={() => void resetPassword()} disabled={!configured || resetPending || pending}>{resetPending ? 'Sending reset link…' : 'Forgot password? Send a reset link'}</button>
-          <p className="form-hint form-hint mt-20" >Administrator access is assigned separately and cannot be self-created.</p>
+          <p className="form-hint form-hint mt-20" >Administrator access is assigned separately; it cannot be created through sign-up.</p>
           <Link to="/internships" state={null} className="button button--secondary button button--secondary mt-14" >Browse internships first</Link>
         </main>
       </div>

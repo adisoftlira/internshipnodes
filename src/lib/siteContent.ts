@@ -26,22 +26,22 @@ export const sitePageLabels: Record<SitePageKey, string> = {
 
 export const sitePageDefaults: Record<SitePageKey, SitePage> = {
   home: {
-    eyebrow: 'Practical experience, within reach',
-    title: 'Attachment that builds careers across Uganda.',
-    description: 'Explore field attachment opportunities, find useful student resources, and make each week of practical experience count—from Kampala to Gulu, Jinja to Mbarara.',
+    eyebrow: 'Field attachment in Uganda',
+    title: 'Find practical experience that fits.',
+    description: 'Find approved placements, prepare for applications, and keep your learning record in one place.',
     announcement: '',
   },
   about: {
     eyebrow: 'About InternshipNode',
-    title: 'Practical experience, connected.',
+    title: 'A clearer way to coordinate placements.',
     description: 'InternshipNode supports the people and institutions involved in field attachment and internship coordination in Uganda.',
-    body: '## What the platform does\nInternshipNode connects students, host organisations, and university coordinators around opportunities, placement progress, and practical learning.\n\n## A shared workflow\nStudents can explore published opportunities and record their learning. Approved supervisors and coordinators use role-based workspaces to support placement activity.',
+    body: '## What InternshipNode does\nInternshipNode connects students, host organisations, and institutions around placements and practical learning.\n\n## One shared record\nStudents can explore published opportunities and record their learning. Approved supervisors and coordinators use role-based workspaces to support placement activity.',
   },
   contact: {
     eyebrow: 'Get in touch',
-    title: 'Connect with the programme',
-    description: 'Contact the programme team about student support, a host organisation, or a potential partnership.',
-    body: '## Partnership interest\nFor a university, college, or organisation exploring a partnership.\n\n## General enquiry\nSend a question to the programme team using the enquiry form.',
+    title: 'Contact the programme team',
+    description: 'Ask about student support, hosting interns, institution partnerships, or your account.',
+    body: '## Partnerships\nTell us about a university, college, or organisation partnership.\n\n## General enquiries\nUse the form to send a question to the programme team.',
   },
   terms: {
     eyebrow: 'Legal', title: 'Terms of Service', description: 'The basic rules for using InternshipNode Uganda.',
@@ -53,13 +53,13 @@ export const sitePageDefaults: Record<SitePageKey, SitePage> = {
   },
   cv: {
     eyebrow: 'CV Builder', title: 'Create and manage your CVs',
-    description: 'Build private CV documents using details from your student profile.',
+    description: 'Build private CVs from your student profile and tailor them for different opportunities.',
     body: 'Create separate drafts for different opportunities. Your CV documents are private to your student account.',
     checklist: cvChecklist.join('\n'),
   },
   report: {
     eyebrow: 'Report writing', title: 'Build your attachment report',
-    description: 'Work through the report one chapter at a time. Drafts autosave in this browser, with no account required.',
+    description: 'Plan your report chapter by chapter. Drafts save in this browser; no account is required.',
     body: '## Writing your report\nUse specific examples from your placement, connect practical tasks to what you learned, and follow your institution’s report requirements.',
     chapters: reportChapters.join('\n'),
     chapterGuidance: [

@@ -28,7 +28,7 @@ test('student routes reuse existing CV and notifications features and expose new
   assert.match(navigation, /\['\/saved-placements', 'Saved placements'\]/);
   assert.match(navigation, /\['\/academic-services', 'Academic Services'\]/);
   assert.match(navigation, /\['\/account\/settings', 'Account settings'\]/);
-  assert.match(pages, /No private request records are available/);
+  assert.match(pages, /Academic Services request tracking is not available yet/);
   assert.match(pages, /there is no Academic Services customer-request record system/i);
 });
 
@@ -68,5 +68,5 @@ test('student dashboard summarizes saved placements, CVs and unread notification
   assert.match(dashboard, /filter\(\(item\) => !item\.read\)\.length/);
   for (const route of ['/saved-placements', '/cv', '/notifications', '/academic-services']) assert.ok(dashboard.includes(`to="${route}"`), `missing dashboard link to ${route}`);
   assert.match(dashboard, /Request tracking is not connected yet/);
-  assert.match(dashboard, /does not yet store service requests, quotations, payments, revisions, or deliverables/);
+  assert.match(dashboard, /Academic Services request tracking is not available in this version/);
 });

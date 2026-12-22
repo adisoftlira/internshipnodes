@@ -278,9 +278,9 @@ export function SignupPage() {
     <div className="reference-auth-page">
       <div className="auth reference-auth">
         <aside>
-          <span className="k k text-sun" >Join Internship Node</span>
-          <h1>Your workspace in <em className="text-sun">two minutes</em>.</h1>
-          <p className="lead">A verified account gives you a clear path from opportunity to completed practical learning.</p>
+          <span className="k k text-sun" >Join InternshipNode</span>
+          <h1>Set up your <em className="text-sun">workspace</em>.</h1>
+          <p className="lead">Choose your role, add your details, and access the tools you need for practical learning.</p>
           <ul className="plain"><li>Your profile helps hosts match you to relevant placements.</li><li>You decide which information can be visible in the directory.</li><li>Hosts and universities are reviewed before privileged access is enabled.</li></ul>
           <p className="auth-footnote">{user ? `You are already signed in${profile?.displayName ? ` as ${profile.displayName}` : ''}.` : <>Already registered? <Link to="/login?modal=1" state={authState}>Sign in</Link></>}</p>
         </aside>
@@ -295,8 +295,8 @@ export function SignupPage() {
           <p className="k">Step {Math.min(step + 1, 5)} of 5 · {stepLabels[Math.min(step, 4)]} · {currentRole.label} account</p>
           <form className="reference-form" onSubmit={submit} noValidate>
             {step === 0 && <section className="auth-step">
-              <h2>Let’s start with you</h2>
-              <p className="hint">{currentRole.description} Start with the contact details used for account setup and authorization.</p>
+              <h2>Your account</h2>
+              <p className="hint">{currentRole.description} Enter the contact details used for account setup.</p>
               <div className="form-row">{input('Full name', fullName, setFullName, { autoComplete: 'name', maxLength: 120 })}{input('Email address', email, setEmail, { type: 'email', autoComplete: 'email', maxLength: 254 })}</div>
               <div className="form-row">{input('Phone number', phone, setPhone, { type: 'tel', autoComplete: 'tel', maxLength: 40 })}{input('Town or district', town, setTown, { maxLength: 100 })}</div>
               <label>Uganda region<select value={region} onChange={(event) => setRegion(event.target.value)}>{['Central', 'Eastern', 'Northern', 'Western'].map((item) => <option key={item}>{item}</option>)}</select></label>
