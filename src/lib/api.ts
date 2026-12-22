@@ -20,7 +20,7 @@ const READ_ACTIONS = new Set([
   'getPublicInternshipListings', 'getPublicInternshipDetail', 'getPublicContent', 'getPublicSitePage',
   'getPublicSiteSettings', 'getPublicInstitutions', 'getPublicInstitutionDetail', 'getPublicOrganizations', 'getPublicOrganizationDetail', 'getPublicInsights', 'getPublicStudentDirectory', 'getPublicStudentProfile',
   'getPublicSiteImages', 'getPublishedLegalDocuments', 'getPublishedLegalDocument',
-  'getMyDashboard', 'getMyOrganizationProfile', 'getMyInstitutionProfile', 'getMyLogbookWorkspace', 'getMyCoordinatorWorkspace', 'getMyCoordinatorVisits',
+  'getMyDashboard', 'getMyApplicationDetails', 'getMySavedPlacements', 'getMyOrganizationProfile', 'getMyInstitutionProfile', 'getMyLogbookWorkspace', 'getMyCoordinatorWorkspace', 'getMyCoordinatorVisits',
   'getMyCvDocuments', 'getMyCvDocument',
   'getMySkills',
   'getMyCoordinatorPlacementDetails', 'getMyCoordinatorSkillEndorsements', 'getMyNotifications',

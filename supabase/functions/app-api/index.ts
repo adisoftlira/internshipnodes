@@ -1461,6 +1461,47 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const mappedPlacements = placed.map((row) => { const listing = placedListingMap.get(String(row.internship_id)) ?? {}; return { id: row.id, studentUid: row.student_id, supervisorUid: row.supervisor_id, institutionId: row.institution_id, internshipId: row.internship_id, internshipTitle: listing.title ?? listing.role ?? '', host: orgMap.get(String(listing.organization_id)) ?? '', status: row.status, startDate: row.start_date, endDate: row.end_date, createdAt: row.assigned_at }; });
       return { profile: profileDto(actor!.profile), applications: mappedApplications, placements: mappedPlacements, notifications: (notifications ?? []).map((row) => ({ ...asDict(camel(row)), read: Boolean((row as Dict).read_at) })) };
     }
+    case 'getMyApplicationDetails': {
+      active('student');
+      const applicationId = uuid(payload.applicationId, 'Application ID');
+      const { data: application, error } = await db!.from('applications').select('id,internship_id,status,submitted_at,reviewed_at,decision_note').eq('id', applicationId).eq('student_id', actor!.id).maybeSingle();
+      if (error) throw error;
+      if (!application) fail(404, 'NOT_FOUND', 'This application is not available.');
+      const { data: listing, error: listingError } = await db!.from('public_internship_listings').select('*').eq('id', application.internship_id).maybeSingle();
+      if (listingError) throw listingError;
+      const placement = listing ? listingDto(listing as Dict) : null;
+      return { application: { id: application.id, internshipId: application.internship_id, status: application.status, submittedAt: application.submitted_at, reviewedAt: application.reviewed_at, decisionNote: application.decision_note, placement } };
+    }
+    case 'getMySavedPlacements': {
+      active('student');
+      const { data: saved, error } = await db!.from('student_saved_placements').select('internship_id,created_at').eq('student_id', actor!.id).order('created_at', { ascending: false }).limit(200);
+      if (error) throw error;
+      const ids = (saved ?? []).map((row) => String(row.internship_id));
+      const { data: listings, error: listingsError } = ids.length
+        ? await db!.from('public_internship_listings').select('*').in('id', ids)
+        : { data: [], error: null };
+      if (listingsError) throw listingsError;
+      const listingById = new Map((listings ?? []).map((row) => [String((row as Dict).id), listingDto(row as Dict)]));
+      return { records: (saved ?? []).map((row) => ({ internshipId: row.internship_id, createdAt: row.created_at, listing: listingById.get(String(row.internship_id)) ?? null })) };
+    }
+    case 'saveMyPlacement': {
+      active('student');
+      const internshipId = uuid(payload.internshipId, 'Placement ID');
+      const existing = await db!.from('student_saved_placements').select('internship_id').eq('student_id', actor!.id).eq('internship_id', internshipId).maybeSingle();
+      if (existing.error) throw existing.error;
+      if (existing.data) return { saved: true, internshipId };
+      const { error } = await db!.from('student_saved_placements').insert({ internship_id: internshipId });
+      if (error?.code === '23505') return { saved: true, internshipId };
+      if (error) throw error;
+      return { saved: true, internshipId };
+    }
+    case 'removeMySavedPlacement': {
+      active('student');
+      const internshipId = uuid(payload.internshipId, 'Placement ID');
+      const { data, error } = await db!.from('student_saved_placements').delete().eq('student_id', actor!.id).eq('internship_id', internshipId).select('internship_id').maybeSingle();
+      if (error) throw error;
+      return { removed: Boolean(data), internshipId };
+    }
     case 'getMyCvDocuments': {
       active('student');
       const { data, error } = await db!.from('student_cv_documents').select('id,title,status,created_at,updated_at').eq('student_id', actor!.id).order('updated_at', { ascending: false }).limit(200);

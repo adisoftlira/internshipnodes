@@ -59,7 +59,7 @@ const footerRoutes = [
 ] as const;
 
 const accountLinks = {
-  student: [['/dashboard', 'My workspace'], ['/internships', 'Find internships'], ['/logbook', 'Digital logbook'], ['/skills', 'Skills & assessments'], ['/cv', 'CV Builder'], ['/notifications', 'Notifications'], ['/profile', 'My profile']],
+  student: [['/dashboard', 'My workspace'], ['/internships', 'Find internships'], ['/applications', 'My applications'], ['/saved-placements', 'Saved placements'], ['/academic-services', 'Academic Services'], ['/logbook', 'Digital logbook'], ['/skills', 'Skills & assessments'], ['/cv', 'CV Builder'], ['/notifications', 'Notifications'], ['/profile', 'My profile'], ['/account/settings', 'Account settings']],
   hostSupervisor: [['/organization', 'Host workspace'], ['/logbook', 'Interns & logbooks'], ['/skills', 'Skills & endorsements'], ['/profile', 'Organisation profile'], ['/notifications', 'Notifications']],
   universityCoordinator: [['/coordinator', 'Coordinator dashboard'], ['/coordinator#student-progress', 'Students on placement'], ['/institution-admin', 'Configuration & analytics'], ['/assessments', 'Visits & assessments'], ['/profile', 'Institution profile'], ['/notifications', 'Notifications']],
   institutionAdmin: [['/institution-admin', 'Configuration & analytics'], ['/coordinator', 'Placement monitoring'], ['/profile', 'Institution profile'], ['/notifications', 'Notifications']],
@@ -229,11 +229,15 @@ export function AppShell({ children }: { children: ReactNode }) {
       ? [
         { href: '/dashboard', label: 'Student workspace', description: 'View your placement dashboard' },
         { href: '/profile', label: 'My profile', description: 'Review your student profile' },
+        { href: '/applications', label: 'My applications', description: 'Track applications and open details' },
+        { href: '/saved-placements', label: 'Saved placements', description: 'Review opportunities you saved' },
+        { href: '/academic-services', label: 'Academic Services', description: 'View available student support information' },
         { href: '/cv', label: 'CV Builder', description: 'Manage private CV drafts' },
         { href: '/skills', label: 'Skills & assessments', description: 'Track placement progress' },
         { href: '/logbook', label: 'Digital logbook', description: 'Record placement learning' },
         { href: '/report', label: 'Internship report planner', description: 'Open private report drafts' },
         { href: '/notifications', label: 'Notifications', description: 'View account updates' },
+        { href: '/account/settings', label: 'Account settings', description: 'Manage your account preferences' },
       ]
       : [
         { href: '/dashboard', label: 'Account status', description: 'View your current account status' },
