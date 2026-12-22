@@ -28,6 +28,10 @@ test('dashboard and public pages expose profile/media and organisation-linked in
   assert.match(dashboard, /getMyOrganizationProfile/);
   assert.match(dashboard, /createOrganizationImageUpload/);
   assert.match(dashboard, /removeOrganizationImage/);
+  assert.match(dashboard, /getMyNotifications/);
+  assert.match(dashboard, /Profile readiness/);
+  assert.match(dashboard, /Placement requests/);
+  assert.match(dashboard, /href="#host-placement-request-form"/);
   assert.match(pages, /export function OrganizationsPage/);
   assert.match(pages, /export function OrganizationProfilePage/);
   assert.match(pages, /getPublicOrganizationDetail/);

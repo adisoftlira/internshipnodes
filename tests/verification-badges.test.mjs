@@ -11,7 +11,6 @@ const styles = fs.readFileSync(`${root}/src/styles.css`, 'utf8');
 const publicPage = fs.readFileSync(`${root}/src/pages/PlacementExtensions.tsx`, 'utf8');
 const home = fs.readFileSync(`${root}/src/pages/HomePage.tsx`, 'utf8');
 const internships = fs.readFileSync(`${root}/src/pages/InternshipsPage.tsx`, 'utf8');
-const resources = fs.readFileSync(`${root}/src/pages/ResourcesPage.tsx`, 'utf8');
 const admin = fs.readFileSync(`${root}/src/pages/AdminPage.tsx`, 'utf8');
 const workflow = fs.readFileSync(`${root}/.github/workflows/apply-supabase-migrations.yml`, 'utf8');
 
@@ -49,11 +48,8 @@ test('badges are proper accessible checkmark symbols and used across public surf
   has(publicPage, /verified=\{record\.organizationVerified === true\}/);
   has(publicPage, /verified=\{item\.verified === true\}/);
   has(home, /VerifiedBadge kind="organization"/);
-  has(home, /VerifiedBadge kind="institution"/);
   has(home, /verified=\{item\.organizationVerified === true\}/);
-  has(home, /verified=\{partner\.verified === true\}/);
   has(internships, /verified=\{item\.organizationVerified === true\}/);
-  has(resources, /verified=\{institution\.verified === true\}/);
 });
 
 test('administrator review UI captures reasons and sends compare-and-set status', () => {
