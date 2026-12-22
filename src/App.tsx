@@ -28,6 +28,7 @@ const LegalPolicyPage = lazy(() => import('./pages/LegalPoliciesPage').then((mod
 const ProfilePage = lazy(() => import('./pages/ProfilePage').then((module) => ({ default: module.ProfilePage })));
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage').then((module) => ({ default: module.NotificationsPage })));
 const CoordinatorDashboardPage = lazy(() => import('./pages/CoordinatorDashboardPage').then((module) => ({ default: module.CoordinatorDashboardPage })));
+const InstitutionDashboardPage = lazy(() => import('./pages/InstitutionDashboardPage').then((module) => ({ default: module.InstitutionDashboardPage })));
 const UniversitySupervisionPage = lazy(() => import('./pages/UniversitySupervisionPage').then((module) => ({ default: module.UniversitySupervisionPage })));
 const InstitutionConfigurationPage = lazy(() => import('./pages/InstitutionConfigurationPage').then((module) => ({ default: module.InstitutionConfigurationPage })));
 const AboutPage = lazy(() => import('./pages/AboutContactPages').then((module) => ({ default: module.AboutPage })));
@@ -133,6 +134,7 @@ function AppRoutes() {
               <Route path="/notifications" element={<NotificationsPage />} />
               <Route path="/organization" element={<OrganizationDashboardPage />} />
               <Route path="/coordinator" element={<CoordinatorDashboardPage />} />
+              <Route path="/institution" element={<InstitutionDashboardPage />} />
               <Route path="/supervision" element={<UniversitySupervisionPage />} />
               <Route path="/institution-admin" element={<InstitutionConfigurationPage />} />
               <Route path="/assessments" element={<AssessmentsPage />} />

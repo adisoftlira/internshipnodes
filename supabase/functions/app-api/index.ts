@@ -2953,7 +2953,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
     }
     case 'getMyInstitutionProfile': {
       mustInstitutionManager(); const institutionId = institutionScope();
-      const institution = await service().from('institutions').select('id,name,type,industry,town,region,address,website,description,contact_email,official_email,official_phone,status,accreditation_details').eq('id', institutionId).maybeSingle(); if (institution.error) throw institution.error; if (!institution.data) fail(404, 'NOT_FOUND', 'Your institution profile is unavailable.');
+      const institution = await service().from('institutions').select('id,name,type,industry,town,region,address,website,description,contact_email,official_email,official_phone,status,verification_note,accreditation_details').eq('id', institutionId).maybeSingle(); if (institution.error) throw institution.error; if (!institution.data) fail(404, 'NOT_FOUND', 'Your institution profile is unavailable.');
       const media = await service().from('institution_media').select('kind,object_key,content_type').eq('institution_id', institutionId).eq('active', true); if (media.error) throw media.error; const images: Dict = {}; for (const row of (media.data ?? []) as Dict[]) images[String(row.kind) + 'Url'] = await signedDownloadUrl(r2Config(), String(row.object_key), String(row.content_type), 300);
       return { institution: { ...asDict(camel(institution.data)), ...images } };
     }

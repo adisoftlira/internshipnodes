@@ -61,8 +61,8 @@ const footerRoutes = [
 const accountLinks = {
   student: [['/dashboard', 'My workspace'], ['/internships', 'Find internships'], ['/applications', 'My applications'], ['/saved-placements', 'Saved placements'], ['/academic-services', 'Academic Services'], ['/logbook', 'Digital logbook'], ['/skills', 'Skills & assessments'], ['/cv', 'CV Builder'], ['/notifications', 'Notifications'], ['/profile', 'My profile'], ['/account/settings', 'Account settings']],
   hostSupervisor: [['/organization', 'Host workspace'], ['/logbook', 'Interns & logbooks'], ['/skills', 'Skills & endorsements'], ['/profile', 'Organisation profile'], ['/notifications', 'Notifications']],
-  universityCoordinator: [['/coordinator', 'Coordinator dashboard'], ['/coordinator#student-progress', 'Students on placement'], ['/institution-admin', 'Configuration & analytics'], ['/assessments', 'Visits & assessments'], ['/profile', 'Institution profile'], ['/notifications', 'Notifications']],
-  institutionAdmin: [['/institution-admin', 'Configuration & analytics'], ['/coordinator', 'Placement monitoring'], ['/profile', 'Institution profile'], ['/notifications', 'Notifications']],
+  universityCoordinator: [['/institution', 'Institution dashboard'], ['/coordinator', 'Coordinator dashboard'], ['/coordinator#student-progress', 'Students on placement'], ['/institution-admin', 'Configuration & analytics'], ['/assessments', 'Visits & assessments'], ['/profile', 'Institution profile'], ['/notifications', 'Notifications'], ['/account/settings', 'Account settings']],
+  institutionAdmin: [['/institution', 'Institution dashboard'], ['/institution-admin', 'Configuration & analytics'], ['/coordinator', 'Placement monitoring'], ['/profile', 'Institution profile'], ['/notifications', 'Notifications'], ['/account/settings', 'Account settings']],
   platformAdmin: [['/admin', 'Admin dashboard'], ['/admin?section=placementRequests', 'Placement approvals'], ['/admin?section=users', 'Users & verification'], ['/admin?section=siteSettings', 'Site settings'], ['/admin?section=audit', 'Audit log']],
 } as const;
 

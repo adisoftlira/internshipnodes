@@ -226,6 +226,10 @@ th { color: var(--muted); font-size: .74rem; font-weight: 700; text-transform: u
 .signup-step h3 { margin-bottom: 5px; font-size: 1rem; }
 .notice-card { border-left: 4px solid var(--yellow); }
 .notice-card__icon { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 12px; background: var(--yellow); color: #16130e; font-size: 1.15rem; }
+.verification-status { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); box-shadow: 0 0 0 4px color-mix(in srgb, var(--muted) 14%, transparent); }
+.verification-status--verified { background: #16864a; box-shadow: 0 0 0 4px rgba(22, 134, 74, .14); }
+.verification-status--pending { background: var(--yellow); box-shadow: 0 0 0 4px rgba(240, 192, 64, .18); }
+.verification-status--rejected { background: var(--red); box-shadow: 0 0 0 4px rgba(196, 68, 45, .14); }
 .input-with-action { position: relative; display: flex; align-items: stretch; }
 .input-with-action input { padding-right: 68px; }
 .input-action { position: absolute; right: 5px; top: 5px; bottom: 5px; padding: 0 9px; border: 0; border-radius: 7px; background: var(--surface-alt); color: var(--muted); font-size: .75rem; font-weight: 700; }
