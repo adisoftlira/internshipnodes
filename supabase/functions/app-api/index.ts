@@ -1262,17 +1262,21 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       return { images, collections: collectionsBySlot };
     }
     case 'getPublicOrganizations': {
-      let query = client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY')).from('public_organizations').select('*').order('name').limit(300);
+      // Resolve the directory projection server-side. The public view remains
+      // available for direct public listing reads, but this endpoint must not
+      // depend on the caller's base-table grants/RLS state for its verified
+      // directory rows or placement counts.
+      let query = service().from('organizations').select('id,name,type,industry,town,region,address,website,description').eq('status', 'verified').order('name').limit(300);
       const q = payload.q ? text(payload.q, 'Search', 100).replace(/[^\p{L}\p{N}\s-]/gu, ' ').trim() : '';
       if (q) query = query.or(`name.ilike.%${q}%,town.ilike.%${q}%,region.ilike.%${q}%,industry.ilike.%${q}%`);
       if (payload.region) query = query.eq('region', enumValue(payload.region, 'Region', [...REGIONS]));
       const { data, error } = await query; if (error) throw error;
       const rows = (data ?? []) as Dict[]; const ids = rows.map((row) => String(row.id));
-      const listings = ids.length ? await client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY')).from('public_internship_listings').select('organization_id').in('organization_id', ids) : { data: [], error: null };
+      const listings = ids.length ? await service().from('internship_listings').select('organization_id').in('organization_id', ids).eq('status', 'published') : { data: [], error: null };
       if (listings.error) throw listings.error; const counts = new Map<string, number>(); for (const row of (listings.data ?? []) as Dict[]) counts.set(String(row.organization_id), (counts.get(String(row.organization_id)) ?? 0) + 1);
       const media = ids.length ? await service().from('organization_media').select('organization_id,kind,object_key,content_type').in('organization_id', ids).eq('active', true) : { data: [], error: null }; if (media.error) throw media.error;
       const images = new Map<string, Dict>(); for (const row of (media.data ?? []) as Dict[]) { const key = `${row.organization_id}:${row.kind}Url`; images.set(key, await signedDownloadUrl(r2Config(), String(row.object_key), String(row.content_type), 300)); }
-      return { records: rows.map((row) => ({ ...asDict(camel(row)), placementCount: counts.get(String(row.id)) ?? 0, logoUrl: images.get(`${row.id}:logoUrl`) })) };
+      return { records: rows.map((row) => ({ ...asDict(camel(row)), verified: true, placementCount: counts.get(String(row.id)) ?? 0, logoUrl: images.get(`${row.id}:logoUrl`) })) };
     }
     case 'getPublicOrganizationDetail': {
       const id = uuid(payload.id, 'Organisation ID'); const pub = client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY'));
@@ -1291,17 +1295,20 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       return { institution: { ...asDict(camel(data)), ...images }, listings: (listings.data ?? []).map((row) => listingDto(row as Dict)) };
     }
     case 'getPublicInstitutions': {
-      const pub = client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY'));
-      const [{ data, error }, { data: listings, error: listingsError }] = await Promise.all([
-        pub.from('public_institutions').select('id,name,type,industry,town,region,address,website,description,verified').order('name').limit(300),
-        pub.from('public_internship_listings').select('institution_id').not('institution_id', 'is', null).limit(2000),
+      const db = service();
+      const [{ data, error }, { data: listings, error: listingsError }, { data: organizations, error: organizationsError }] = await Promise.all([
+        db.from('institutions').select('id,name,type,industry,town,region,address,website,description').eq('status', 'verified').order('name').limit(300),
+        db.from('internship_listings').select('institution_id,organization_id').not('institution_id', 'is', null).eq('status', 'published').limit(2000),
+        db.from('organizations').select('id').eq('status', 'verified'),
       ]);
       if (error) throw error;
-      if (listingsError && listingsError.code !== '42703') throw listingsError;
+      if (listingsError) throw listingsError;
+      if (organizationsError) throw organizationsError;
       const counts = new Map<string, number>();
-      for (const row of listings ?? []) { const institutionId = (row as Dict).institution_id; if (institutionId) counts.set(String(institutionId), (counts.get(String(institutionId)) ?? 0) + 1); }
+      const verifiedOrganizationIds = new Set((organizations ?? []).map((row) => String((row as Dict).id)));
+      for (const row of listings ?? []) { const institutionId = (row as Dict).institution_id; const organizationId = (row as Dict).organization_id; if (institutionId && verifiedOrganizationIds.has(String(organizationId))) counts.set(String(institutionId), (counts.get(String(institutionId)) ?? 0) + 1); }
       const ids = (data ?? []).map((row) => String((row as Dict).id)); const media = ids.length ? await service().from('institution_media').select('institution_id,kind,object_key,content_type').in('institution_id', ids).eq('active', true) : { data: [], error: null }; if (media.error) throw media.error; const logos = new Map<string, string>(); for (const row of (media.data ?? []) as Dict[]) if (row.kind === 'logo') logos.set(String(row.institution_id), await signedDownloadUrl(r2Config(), String(row.object_key), String(row.content_type), 300));
-      return { records: (data ?? []).map((row) => ({ ...asDict(camel(row)), placementCount: counts.get(String((row as Dict).id)) ?? 0, logoUrl: logos.get(String((row as Dict).id)) })) };
+      return { records: (data ?? []).map((row) => ({ ...asDict(camel(row)), verified: true, placementCount: counts.get(String((row as Dict).id)) ?? 0, logoUrl: logos.get(String((row as Dict).id)) })) };
     }
     case 'getPublicInsights': {
       const now = Date.now();
