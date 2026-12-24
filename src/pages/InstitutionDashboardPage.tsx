@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AuthLink } from '../components/AuthLink';
 import { Button, Card, EmptyState, MetricCard, PageHeading, ProgressBar, Tag } from '../components/ui';
+import { WorkspaceHeader } from '../components/WorkspaceLayout';
 import { useAuth } from '../lib/AuthContext';
 import { callApi } from '../lib/api';
 
@@ -82,8 +83,7 @@ export function InstitutionDashboardPage() {
   if (!profile || profile.status !== 'active') return <Card role="status"><p>Your institution workspace is unavailable until your account is active.</p></Card>;
   if (!allowed) return <Card className="notice-card"><PageHeading eyebrow="Institution workspace" title="Institution access required" description="This workspace is available to active institution administrators, university coordinators, and platform administrators." /><Link className="button button--secondary" to="/dashboard">Open your dashboard</Link></Card>;
 
-  return <div className="reference-workspace institution-dashboard">
-    <PageHeading eyebrow="Institution workspace" title={institution?.name || profile.institutionName || 'Your institution'} description="Review your institution profile, verification status, placement activity, coordination records, and updates." action={<div className="cluster"><Button variant="secondary" onClick={() => void load()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</Button><Tag tone={statusTone}>{formatStatus(institution?.status)}</Tag></div>} />
+  return <><WorkspaceHeader eyebrow="Institution workspace" title={institution?.name || profile.institutionName || 'Your institution'} description="Review your institution profile, verification status, placement activity, coordination records, and updates."><div className="cluster"><Button variant="secondary" onClick={() => void load()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</Button><Tag tone={statusTone}>{formatStatus(institution?.status)}</Tag></div></WorkspaceHeader><div className="reference-workspace institution-dashboard">
     {loading && <p className="form-hint" role="status" aria-live="polite">Loading institution-scoped information…</p>}
     {error && <p className="form-alert" role="alert">{error} <Button size="small" onClick={() => void load()}>Try again</Button></p>}
     {institution && <section className="section grid grid--wide" aria-label="Institution overview">
@@ -102,5 +102,5 @@ export function InstitutionDashboardPage() {
       <Card><div className="section-heading"><div><p className="eyebrow">Account activity</p><h2>Recent notifications</h2></div><Link className="button button--secondary button--small" to="/notifications">View all</Link></div>{notifications.length ? <div className="stack">{notifications.map((item) => <Link className="detail-block" key={item.id} to={item.href || '/notifications'}><div className="cluster cluster--between"><strong>{item.title}</strong><Tag tone={item.read ? 'neutral' : 'accent'}>{item.read ? 'Read' : 'New'}</Tag></div><span className="muted small">{formatDate(item.createdAt)}</span><p className="muted small">{item.message}</p></Link>)}</div> : <EmptyState title="No recent notifications">Verification, placement, and coordination updates will appear here through the existing notification centre.</EmptyState>}</Card>
     </section>
     <Card className="notice-card section"><p className="strong">What your institution account can access.</p><p className="muted small">Your workspace is scoped to the institution linked to your active account. Student information appears only through authorised placement and coordination workflows. Institution representatives cannot approve verification, publish placements, or access unrelated student records.</p><div className="cluster mt-10"><Link className="button button--secondary button--small" to="/institution-admin">Configuration and analytics</Link><Link className="button button--secondary button--small" to="/account/settings">Account settings</Link></div></Card>
-  </div>;
+  </div></>;
 }

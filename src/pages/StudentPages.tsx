@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
-import { Button, Card, EmptyState, PageHeading, Tag } from '../components/ui';
+import { Button, Card, EmptyState, Tag } from '../components/ui';
+import { WorkspaceHeader } from '../components/WorkspaceLayout';
+import { PageBody } from '../components/shared/panels';
 import { ProfilePage } from './ProfilePage';
 import { useAuth } from '../lib/AuthContext';
 import { callApi } from '../lib/api';
@@ -14,6 +16,10 @@ type Application = {
 type Listing = { id: string; title?: string; role?: string; host?: string; town?: string; region?: string; applicationDeadline?: string | null; status?: string };
 type SavedPlacement = { internshipId: string; createdAt: string; listing: Listing | null };
 type Dashboard = { applications: Application[] };
+
+function WorkspacePage({ eyebrow, title, description, action, children }: { eyebrow: string; title: string; description?: string; action?: React.ReactNode; children: React.ReactNode }) {
+  return <><WorkspaceHeader eyebrow={eyebrow} title={title} description={description}>{action}</WorkspaceHeader><PageBody>{children}</PageBody></>;
+}
 
 function date(value?: string | null) {
   if (!value) return 'Not recorded';
@@ -38,7 +44,7 @@ function useStudentApplications() {
     try { const result = await callApi<Dashboard>('getMyDashboard'); setApplications(result.applications ?? []); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Applications could not be loaded.'); }
     finally { setLoading(false); }
-  }, [profile?.role, profile?.status, profile?.uid]);
+  }, [profile]);
   useEffect(() => { void load(); }, [load]);
   return { applications, loading, error, reload: load };
 }
@@ -56,8 +62,7 @@ export function StudentProfileViewPage() {
   ];
   const filled = fields.filter(([, value]) => value.trim()).length + (profile.displayName ? 1 : 0) + (profile.skillsAndInterests ? 1 : 0);
   const completion = Math.round(filled / (fields.length + 2) * 100);
-  return <>
-    <PageHeading eyebrow="Student account" title={profile.displayName || 'My profile'} description="Review the profile information used for placement matching. You control which optional details appear publicly." action={<Link className="button button--primary" to="/profile/edit">Edit profile</Link>} />
+  return <WorkspacePage eyebrow="Student account" title={profile.displayName || 'My profile'} description="Review the profile information used for placement matching. You control which optional details appear publicly." action={<Link className="button button--primary" to="/profile/edit">Edit profile</Link>}>
     <Card className="stack">
       <div className="cluster cluster--between"><h2>Profile completion</h2><Tag tone={completion >= 80 ? 'success' : 'warning'}>{completion}%</Tag></div>
       <progress max="100" value={completion} aria-label={`Profile ${completion}% complete`} />
@@ -68,7 +73,7 @@ export function StudentProfileViewPage() {
       <section><h2>Skills and interests</h2><p>{profile.skillsAndInterests || <span className="muted">Add your skills and interests.</span>}</p></section>
       <div className="cluster"><Link className="button button--secondary" to="/cv">Manage my CVs</Link></div>
     </Card>
-  </>;
+  </WorkspacePage>;
 }
 
 export function ProfileRoutePage() {
@@ -83,16 +88,15 @@ export function MyApplicationsPage() {
   const [status, setStatus] = useState('all');
   const statuses = useMemo(() => [...new Set(applications.map((item) => item.status))].sort(), [applications]);
   const filtered = applications.filter((item) => (status === 'all' || item.status === status) && `${item.internshipTitle} ${item.host}`.toLowerCase().includes(query.trim().toLowerCase()));
-  return <>
-    <PageHeading eyebrow="Student workspace" title="My applications" description="Track the status and decision updates for applications submitted from your account." action={<Button variant="secondary" onClick={() => void reload()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</Button>} />
-    {error && <p className="form-alert" role="alert">{error} <button className="button button--quiet button--small" onClick={() => void reload()}>Try again</button></p>}
+  return <WorkspacePage eyebrow="Student workspace" title="Applications" description="Every placement you have applied to, with its current stage and what happens next." action={<><Link className="button button--primary" to="/internships">Find placements</Link><Button variant="secondary" onClick={() => void reload()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</Button></>}>
+    {error && <p className="form-alert" role="alert">{error} <button type="button" className="button button--quiet button--small" onClick={() => void reload()}>Try again</button></p>}
     <Card className="stack">
       <div className="form-row"><label>Search applications<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Placement or host" /></label><label>Filter by status<select value={status} onChange={(event) => setStatus(event.target.value)}><option value="all">All statuses</option>{statuses.map((item) => <option value={item} key={item}>{titleCase(item)}</option>)}</select></label></div>
       {loading && <p role="status" className="form-hint">Loading your applications…</p>}
       {!loading && !error && filtered.length === 0 && <EmptyState title={applications.length ? 'No applications match these filters' : 'No applications yet'}>{applications.length ? 'Try another search or status.' : 'Your application status and host updates will appear here after you apply.'}</EmptyState>}
       {!loading && filtered.length > 0 && <div className="table-scroll"><table><thead><tr><th>Placement</th><th>Host</th><th>Submitted</th><th>Status</th><th></th></tr></thead><tbody>{filtered.map((item) => <tr key={item.id}><td>{item.internshipTitle || 'Placement'}</td><td>{item.host || 'Not recorded'}</td><td>{date(item.submittedAt)}</td><td><Tag tone={statusTone(item.status)}>{titleCase(item.status)}</Tag></td><td><Link className="button button--secondary button--small" to={`/applications/${item.id}`}>View details</Link></td></tr>)}</tbody></table></div>}
     </Card>
-  </>;
+  </WorkspacePage>;
 }
 
 export function ApplicationDetailsPage() {
@@ -110,19 +114,18 @@ export function ApplicationDetailsPage() {
       .catch((cause) => { if (current) { setApplication(null); setError(cause instanceof Error ? cause.message : 'Application details could not be loaded.'); } })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
-  }, [applicationId, profile?.role, profile?.status, profile?.uid]);
+  }, [applicationId, profile]);
   if (loading) return <Card><p role="status">Loading application details…</p></Card>;
   if (error) return <Card><p role="alert" className="form-alert">{error}</p><Link to="/applications">Back to applications</Link></Card>;
   if (!application) return <Card><EmptyState title="Application not found">This application is unavailable to your account. It may not exist or belong to another student.</EmptyState><Link className="button button--secondary" to="/applications">Back to applications</Link></Card>;
-  return <>
-    <PageHeading eyebrow="My applications" title={application.placement?.title || application.placement?.role || application.internshipTitle || 'Application details'} description={application.placement?.host || application.host ? `Submitted to ${application.placement?.host || application.host}` : 'Review the details recorded for your application.'} action={<Link className="button button--secondary" to="/applications">All applications</Link>} />
+  return <WorkspacePage eyebrow="My applications" title={application.placement?.title || application.placement?.role || application.internshipTitle || 'Application details'} description={application.placement?.host || application.host ? `Submitted to ${application.placement?.host || application.host}` : 'Review the details recorded for your application.'} action={<Link className="button button--secondary" to="/applications">All applications</Link>}>
     <Card className="stack"><div className="cluster cluster--between"><h2>Current status</h2><Tag tone={statusTone(application.status)}>{titleCase(application.status)}</Tag></div>
       <dl className="detail-list"><div><dt>Submitted</dt><dd>{date(application.submittedAt)}</dd></div><div><dt>Last reviewed</dt><dd>{date(application.reviewedAt)}</dd></div><div><dt>Host</dt><dd>{application.placement?.host || application.host || 'Not recorded'}</dd></div><div><dt>Location</dt><dd>{[application.placement?.town, application.placement?.region].filter(Boolean).join(', ') || 'Not recorded'}</dd></div></dl>
       {application.decisionNote && <section><h2>Update from the host</h2><p className="pre-wrap">{application.decisionNote}</p></section>}
       {application.internshipId && <Link className="button button--secondary" to={`/internships/${application.internshipId}`}>View placement information</Link>}
       {application.status === 'applied' && <p className="form-hint">Applications cannot be edited here. Use the placement page or contact the programme team if you need help.</p>}
     </Card>
-  </>;
+  </WorkspacePage>;
 }
 
 export function SavedPlacementsPage() {
@@ -137,7 +140,7 @@ export function SavedPlacementsPage() {
     try { const result = await callApi<{ records: SavedPlacement[] }>('getMySavedPlacements'); setRecords(result.records ?? []); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Saved placements could not be loaded.'); }
     finally { setLoading(false); }
-  }, [profile?.role, profile?.status, profile?.uid]);
+  }, [profile]);
   useEffect(() => { void load(); }, [load]);
   async function remove(id: string) {
     setBusy(id); setError('');
@@ -145,13 +148,12 @@ export function SavedPlacementsPage() {
     catch (cause) { setError(cause instanceof Error ? cause.message : 'This placement could not be removed.'); }
     finally { setBusy(''); }
   }
-  return <>
-    <PageHeading eyebrow="Student workspace" title="Saved placements" description="Keep opportunities you want to revisit. Saved records are linked to your signed-in student account." action={<Button variant="secondary" onClick={() => void load()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</Button>} />
+  return <WorkspacePage eyebrow="Student workspace" title="Saved placements" description="Placements you bookmarked. We’ll remind you three days before each deadline." action={<><Link className="button button--secondary" to="/internships">Browse more</Link><Button variant="secondary" onClick={() => void load()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</Button></>}>
     {error && <p className="form-alert" role="alert">{error}</p>}
     {loading && <Card><p role="status">Loading your saved placements…</p></Card>}
     {!loading && !error && records.length === 0 && <Card><EmptyState title="No saved placements yet">Browse current openings and save opportunities you want to review later.</EmptyState><Link className="button button--primary" to="/internships">Find placements</Link></Card>}
     {!loading && records.length > 0 && <div className="grid">{records.map((item) => <Card className="stack" key={item.internshipId}><div className="cluster cluster--between"><h2>{item.listing?.title || item.listing?.role || 'Placement'}</h2><Tag>{item.listing?.status === 'published' ? 'Open listing' : 'No longer open'}</Tag></div><p>{[item.listing?.host, item.listing?.town, item.listing?.region].filter(Boolean).join(' · ') || 'Placement details may have changed.'}</p><p className="muted small">Saved {date(item.createdAt)}</p><div className="cluster"><Link className="button button--primary button--small" to={`/internships/${item.internshipId}`}>View placement</Link><Button variant="secondary" size="small" disabled={busy === item.internshipId} onClick={() => void remove(item.internshipId)}>{busy === item.internshipId ? 'Removing…' : 'Remove saved placement'}</Button></div></Card>)}</div>}
-  </>;
+  </WorkspacePage>;
 }
 
 export function AccountSettingsPage() {
@@ -180,12 +182,11 @@ export function AccountSettingsPage() {
   }
   if (loading) return <Card><p role="status">Checking your account…</p></Card>;
   if (!user || !profile || !['student', 'hostSupervisor'].includes(profile.role)) return <Card><EmptyState title="Account sign-in required">Sign in with a supported account to manage authentication settings.</EmptyState><Link to="/login?modal=1">Sign in</Link></Card>;
-  return <>
-    <PageHeading eyebrow={profile.role === 'hostSupervisor' ? 'Host account' : 'Student account'} title="Account settings" description="Authentication settings are managed by the sign-in service; editable organisation, career, and contact details remain on your profile." />
+  return <WorkspacePage eyebrow={profile.role === 'hostSupervisor' ? 'Host account' : 'Student account'} title="Settings" description="Account details, sign-in security, notifications and privacy.">
     {message && <p className="form-success" role="status">{message}</p>}{error && <p className="form-alert" role="alert">{error}</p>}
     <Card className="stack"><h2>Sign-in email</h2><p className="muted">Current authentication email: <strong>{user.email || 'Unavailable'}</strong>. This is distinct from the contact email on your profile.</p><form className="form-stack" onSubmit={(event) => void updateEmail(event)}><label htmlFor="account-email">Change sign-in email</label><input id="account-email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /><Button type="submit" variant="primary" disabled={busy !== '' || !email.trim() || email.trim().toLowerCase() === (user.email ?? '').toLowerCase()}>{busy === 'email' ? 'Requesting…' : 'Request email change'}</Button></form></Card>
     <Card className="stack section"><h2>Password</h2><p className="muted">Choose a unique password of at least 10 characters.</p><form className="form-stack" onSubmit={(event) => void updatePassword(event)}><label htmlFor="account-password">New password</label><input id="account-password" type="password" autoComplete="new-password" minLength={10} value={password} onChange={(event) => setPassword(event.target.value)} required /><Button type="submit" variant="primary" disabled={busy !== '' || password.length < 10}>{busy === 'password' ? 'Updating…' : 'Update password'}</Button></form></Card>
     <Card className="stack section"><h2>Notification preferences</h2><p>Manage in-app, email, and optional email-category preferences in the existing notification centre.</p><Link className="button button--secondary" to="/notifications">Open notification preferences</Link></Card>
     <Card className="stack section"><h2>Profile details</h2><p>{profile.role === 'hostSupervisor' ? 'Your name, supervisor contact details, organisation information, and verification evidence are profile fields—not authentication credentials.' : 'Names, phone, education, skills and career preferences are profile fields—not authentication credentials.'}</p><div className="cluster"><Link className="button button--secondary" to="/profile/edit">Edit profile details</Link>{profile.role === 'hostSupervisor' && <Link className="button button--secondary" to="/organization">Open organisation workspace</Link>}</div></Card>
-  </>;
+  </WorkspacePage>;
 }

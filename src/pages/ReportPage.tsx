@@ -1,9 +1,11 @@
 import { useState } from 'react';
-import { Button, Card, PageHeading, Tag } from '../components/ui';
+import { Button, Card, Tag } from '../components/ui';
 import { SitePageBody } from '../components/SitePageBody';
 import { reportChapters } from '../data/content';
 import { sitePageDefaults, useSitePage } from '../lib/siteContent';
 import { useLocalStorage } from '../lib/storage';
+import { WorkspaceHeader } from '../components/WorkspaceLayout';
+import { PageBody } from '../components/shared/panels';
 
 function countWords(text: string) {
   const trimmed = text.trim();
@@ -26,7 +28,8 @@ export function ReportPage() {
 
   return (
     <>
-      <PageHeading eyebrow={page.eyebrow} title={page.title} description={page.description} />
+      <WorkspaceHeader eyebrow={page.eyebrow} title={page.title} description={page.description} />
+      <PageBody>
       <Card className="section"><SitePageBody content={page.body ?? ''} /></Card>
 
       <Card className="stack stack mb-18">
@@ -39,7 +42,7 @@ export function ReportPage() {
         </div>
         <ol className="list">
           {chapters.map((item, index) => (
-            <li key={`${item}-${index}`} className="cluster cluster align-start">
+            <li key={item} className="cluster cluster align-start">
               <Tag>{String(index + 1).padStart(2, '0')}</Tag>
               <span>{item}</span>
             </li>
@@ -52,7 +55,7 @@ export function ReportPage() {
         <div className="cluster" role="tablist" aria-label="Report chapters">
           {chapters.map((item, index) => (
             <Button
-              key={`${item}-${index}`}
+              key={item}
               id={`report-tab-${index}`}
               role="tab"
               aria-selected={activeIndex === index}
@@ -91,6 +94,7 @@ export function ReportPage() {
           <p className="form-alert">This is a private local draft workspace. Nothing here is sent to a coach or any other person.</p>
         </Card>
       </section>
+      </PageBody>
     </>
   );
 }

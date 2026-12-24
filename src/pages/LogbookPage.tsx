@@ -4,6 +4,8 @@ import { starterLogbook, type LogEntry } from '../data/content';
 import { useLocalStorage } from '../lib/storage';
 import { supabaseConfigured } from '../lib/supabase';
 import { ConnectedLogbook } from './ConnectedLogbook';
+import { WorkspaceHeader } from '../components/WorkspaceLayout';
+import { PageBody } from '../components/shared/panels';
 
 type EntryDraft = { week: string; topic: string; tasks: string; result: string; hours: string };
 const blankDraft: EntryDraft = { week: '', topic: '', tasks: '', result: '', hours: '' };
@@ -67,12 +69,12 @@ function PrototypeLogbookPage() {
 
   return (
     <>
-      <PageHeading
+      <WorkspaceHeader
         eyebrow="Practical learning · Uganda"
         title="Weekly logbook"
         description="Record the theory you applied, tasks completed, outcomes, and hours for each week of your field attachment."
       />
-
+      <PageBody>
       <Card className="notice-card">
         <div className="cluster cluster--between">
           <div>
@@ -164,6 +166,7 @@ function PrototypeLogbookPage() {
           </form>
         </Card>
       </section>
+      </PageBody>
     </>
   );
 }

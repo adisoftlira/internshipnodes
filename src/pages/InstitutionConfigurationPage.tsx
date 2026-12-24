@@ -1,8 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Card, EmptyState, MetricCard, PageHeading, Tag } from '../components/ui';
 import { useAuth } from '../lib/AuthContext';
 import { callApi } from '../lib/api';
+import { WorkspaceHeader } from '../components/WorkspaceLayout';
 
 type Configuration = { id?: string; version?: number; programmeKey?: string | null; status?: string; configuration?: Record<string, unknown> };
 type Analytics = { metrics: Record<string, number | null>; scope: { institutionId: string; programmeKey: string; placementStatus: string | null }; completeness?: { complete: boolean; rowCounts: Record<string, number> }; generatedAt: string };
@@ -32,7 +33,7 @@ export function InstitutionConfigurationPage() {
 
   const allowed = profile?.role === 'platformAdmin' || profile?.role === 'institutionAdmin' || profile?.role === 'universityCoordinator';
 
-  async function load(nextProgramme = programmeKey) {
+  const load = useCallback(async (nextProgramme = programmeKey) => {
     setError('');
     try {
       const [loaded, summary, profileResult] = await Promise.all([
@@ -45,9 +46,9 @@ export function InstitutionConfigurationPage() {
       const current = loaded.configurations[0]?.configuration;
       if (current) setConfig({ ...defaultConfig, ...Object.fromEntries(Object.entries(current).map(([key, value]) => [key, Array.isArray(value) ? value.join(', ') : String(value ?? '')])) } as typeof defaultConfig);
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'The institution workspace could not be loaded.'); }
-  }
+  }, [programmeKey]);
 
-  useEffect(() => { if (user && allowed) void load(); }, [user, allowed]);
+  useEffect(() => { if (user && allowed) void load(); }, [user, allowed, load]);
   useEffect(() => {
     if (!printReport) return;
     const afterPrint = () => setPrintReport(null);
@@ -102,7 +103,7 @@ export function InstitutionConfigurationPage() {
     { title: 'Supervision visits', records: printReport.visits },
   ] : [];
   return <div className="reference-workspace">
-    <PageHeading eyebrow="Institution configuration" title="Set the rules once. Keep every record trustworthy." description="Publish institution and programme settings without rewriting historical logbooks, reviews, visits, or assessments." />
+    <WorkspaceHeader eyebrow="Institution configuration" title="Set the rules once. Keep every record trustworthy." description="Publish institution and programme settings without rewriting historical logbooks, reviews, visits, or assessments." />
     {error && <p className="form-alert" role="alert">{error}</p>}
     {status && <p className="form-hint" role="status" aria-live="polite">{status}</p>}
     <section className="grid grid--wide" aria-label="Institution analytics">

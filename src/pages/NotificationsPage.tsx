@@ -2,6 +2,8 @@ import { AuthLink } from '../components/AuthLink';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Card, EmptyState, PageHeading, Tag, useToast } from '../components/ui';
+import { WorkspaceHeader } from '../components/WorkspaceLayout';
+import { PageBody } from '../components/shared/panels';
 import { useAuth } from '../lib/AuthContext';
 import { callApi } from '../lib/api';
 
@@ -97,7 +99,8 @@ export function NotificationsPage() {
   if (!profile || profile.status !== 'active') return <Card role="status"><p>Notifications are available after your account is active.</p></Card>;
 
   return <>
-    <PageHeading eyebrow="Account updates" title="Notifications" description="Important placement, application, logbook, and account updates for your role." action={<Button variant="secondary" onClick={() => void load()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</Button>} />
+    <WorkspaceHeader eyebrow="Account updates" title="Notifications" description="Important placement, application, logbook, and account updates for your role."><Button variant="secondary" onClick={() => void load()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</Button></WorkspaceHeader>
+    <PageBody>
     {error && <p className="form-alert section" role="alert">{error} <Button size="small" onClick={() => void load()}>Try again</Button></p>}
     {loading && <p className="form-hint" role="status" aria-live="polite">Loading your notifications…</p>}
     <section className="section" aria-label="Notification preferences">
@@ -125,5 +128,6 @@ export function NotificationsPage() {
         <div className="cluster cluster mt-12"><Link className="button button--secondary button--small" to={item.href || '/dashboard'} onClick={() => { if (!item.read) void markRead(item); }}>Open related page</Link></div>
       </Card>) : !loading && <Card><EmptyState title="You’re all caught up">New account and placement updates will appear here.</EmptyState></Card>}
     </section>
+    </PageBody>
   </>;
 }

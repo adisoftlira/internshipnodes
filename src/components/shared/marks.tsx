@@ -67,7 +67,7 @@ export function StudentMark({ initials, className }: { initials: string; classNa
 export function VerifiedBadge({ kind, className }: { kind: 'organisation' | 'institution'; className?: string }) {
   const isOrg = kind === 'organisation'
   const Icon = isOrg ? BadgeCheck : ShieldCheck
-  const label = isOrg ? 'Verified organisation' : 'Verified institution'
+  const label = isOrg ? 'Verified organisation' : 'Verified educational institution'
   const detail = isOrg
     ? 'Registration documents and a named supervisor were checked by the InternshipNode team.'
     : 'Accreditation and the placement office contact were confirmed by the InternshipNode team.'
@@ -76,8 +76,12 @@ export function VerifiedBadge({ kind, className }: { kind: 'organisation' | 'ins
       <TooltipTrigger
         render={
           <span
+            role="img"
             tabIndex={0}
+            aria-label={`${label}. ${detail}`}
             className={cn(
+              'verified-badge',
+              isOrg ? 'verified-badge--organisation' : 'verified-badge--institution',
               'inline-flex shrink-0 items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring',
               isOrg ? 'text-verify-org' : 'text-verify-inst',
               className,

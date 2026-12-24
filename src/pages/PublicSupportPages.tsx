@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Card, EmptyState, PageHeading } from '../components/ui';
 import { usePublishedRecords } from '../lib/usePublishedRecords';
+import { ArrowRight, ShieldCheck } from 'lucide-react';
 
 export type SupportServiceKey = 'career' | 'coursework' | 'research-proposal' | 'dissertation' | 'internship-report';
 
@@ -67,13 +68,24 @@ const prototypeFaqs: Faq[] = [
 ];
 
 function SupportNavigation({ current }: { current: SupportServiceKey }) {
-  return <nav className="support-service-nav" aria-label="Support services">{Object.values(services).map((service) => <Link key={service.key} className={service.key === current ? 'is-active' : ''} to={service.key === 'career' ? '/career-support' : `/support/${service.key}`}>{service.eyebrow.replace('Academic Support Desk · ', '')}</Link>)}</nav>;
+  return <nav className="flex flex-wrap gap-2" aria-label="Support services">{Object.values(services).map((service) => <Link key={service.key} className={`rounded-full border px-3 py-1.5 text-sm transition-colors ${service.key === current ? 'border-foreground bg-foreground text-background' : 'border-border bg-card text-muted-foreground hover:text-foreground'}`} to={service.key === 'career' ? '/career-support' : `/support/${service.key}`}>{service.eyebrow.replace('Academic Support Desk · ', '')}</Link>)}</nav>;
 }
 
 export function SupportServicePage({ serviceKey }: { serviceKey: SupportServiceKey }) {
   const service = services[serviceKey];
   useEffect(() => { document.title = `${service.title} · InternshipNode`; return () => { document.title = 'InternshipNode Uganda · Adisoft Investments Limited'; }; }, [service.title]);
-  return <div className="support-service-page"><PageHeading eyebrow={service.eyebrow} title={service.title} description={service.description} /><SupportNavigation current={serviceKey} /><div className="grid grid--two"><Card className="stack"><h2>What this covers</h2><ul>{service.scope.map((item) => <li key={item}>{item}</li>)}</ul></Card><Card className="stack"><h2>What you can expect</h2><ul>{service.deliverables.map((item) => <li key={item}>{item}</li>)}</ul></Card></div><Card className="stack support-service-page__notice"><h2>Scope and enquiry</h2><p>After you enquire, the programme team will confirm whether support is available, what it includes, and any applicable fee. An enquiry is not a booking and does not guarantee a response time or academic outcome.</p><p>We do not ghostwrite, fabricate research or evidence, or submit assessed work on a student’s behalf. We provide guidance only.</p><Link className="button button--primary" to={`/resources?service=${service.key}#connect-heading`}>Ask about {service.key === 'career' ? 'career support' : service.eyebrow.replace('Academic Support Desk · ', '')}</Link></Card><p className="form-hint"><Link to="/resources">Browse all resources and FAQs</Link> · <Link to="/contact">Contact the programme team</Link></p></div>;
+  return <div className="flex flex-col">
+    <section className="mx-auto grid w-full max-w-7xl gap-8 px-4 py-12 md:px-6 md:py-16 lg:grid-cols-[1fr_28rem] lg:items-center">
+      <div className="flex flex-col gap-5"><p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">{service.eyebrow}</p><h1 className="max-w-3xl text-4xl font-semibold leading-tight tracking-tight md:text-6xl">{service.title}</h1><p className="max-w-2xl text-lg leading-relaxed text-muted-foreground">{service.description}</p><SupportNavigation current={serviceKey} /></div>
+      <div className="relative aspect-[4/3] overflow-hidden rounded-2xl border bg-muted"><img src="/images/support-desk.png" alt="An adviser reviewing a printed report with a student at a desk" className="size-full object-cover" /></div>
+    </section>
+    <section className="border-y bg-card"><div className="mx-auto flex w-full max-w-7xl flex-col gap-3 px-4 py-6 md:flex-row md:items-center md:gap-6 md:px-6"><ShieldCheck className="size-6 shrink-0" aria-hidden="true" /><p className="font-medium">Your work remains yours</p><p className="text-sm leading-relaxed text-muted-foreground md:flex-1">We provide guidance and feedback only. We do not ghostwrite, fabricate research or evidence, or submit assessed work on your behalf.</p></div></section>
+    <section className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 py-12 md:px-6 md:py-16">
+      <div className="grid gap-4 md:grid-cols-2"><Card className="flex flex-col gap-4 rounded-xl border bg-card p-6"><h2 className="text-xl font-semibold">What this covers</h2><ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-muted-foreground">{service.scope.map((item) => <li key={item}>{item}</li>)}</ul></Card><Card className="flex flex-col gap-4 rounded-xl border bg-card p-6"><h2 className="text-xl font-semibold">What you can expect</h2><ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-muted-foreground">{service.deliverables.map((item) => <li key={item}>{item}</li>)}</ul></Card></div>
+      <Card className="flex flex-col gap-4 rounded-xl border bg-card p-6"><div><p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Scope and enquiry</p><h2 className="mt-2 text-xl font-semibold">Check availability before you book</h2></div><p className="max-w-4xl text-sm leading-relaxed text-muted-foreground">After you enquire, the programme team will confirm whether support is available, what it includes, and any applicable fee. An enquiry is not a booking and does not guarantee a response time or academic outcome.</p><Link className="inline-flex w-fit items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground" to={`/resources?service=${service.key}#connect-heading`}>Ask about {service.key === 'career' ? 'career support' : service.eyebrow.replace('Academic Support Desk · ', '')}<ArrowRight className="size-4" aria-hidden="true" /></Link></Card>
+      <p className="text-sm text-muted-foreground"><Link className="underline underline-offset-4" to="/resources">Browse all resources and FAQs</Link> · <Link className="underline underline-offset-4" to="/contact">Contact the programme team</Link></p>
+    </section>
+  </div>;
 }
 
 export function HelpCentrePage() {

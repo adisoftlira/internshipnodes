@@ -9,13 +9,14 @@ type LinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> & {
   replace?: boolean;
   prefetch?: boolean;
   scroll?: boolean;
+  state?: unknown;
 };
 
 export const Link = forwardRef<HTMLAnchorElement, LinkProps>(function Link(
-  { href, replace, prefetch: _prefetch, scroll: _scroll, ...props },
+  { href, replace, state, prefetch: _prefetch, scroll: _scroll, ...props },
   ref,
 ) {
-  return <RouterLink ref={ref} to={href} replace={replace} {...props} />;
+  return <RouterLink ref={ref} to={href} replace={replace} state={state} {...props} />;
 });
 
 export function usePathname(): string {
