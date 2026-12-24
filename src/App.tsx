@@ -13,6 +13,10 @@ const EmailConfirmationPage = lazy(() => import('./pages/EmailConfirmationPage')
 const NewsletterPage = lazy(() => import('./pages/NewsletterPage').then((module) => ({ default: module.NewsletterPage })));
 const DashboardPage = lazy(() => import('./pages/DashboardPage').then((module) => ({ default: module.DashboardPage })));
 const OrganizationDashboardPage = lazy(() => import('./pages/OrganizationDashboardPage').then((module) => ({ default: module.OrganizationDashboardPage })));
+const StudentDocumentsPage = lazy(() => import('./pages/StudentDocumentsPage').then((module) => ({ default: module.StudentDocumentsPage })));
+const StudentServiceRequestsPage = lazy(() => import('./pages/StudentServiceRequestsPage').then((module) => ({ default: module.StudentServiceRequestsPage })));
+const StudentServiceRequestDetailsPage = lazy(() => import('./pages/StudentServiceRequestsPage').then((module) => ({ default: module.StudentServiceRequestDetailsPage })));
+const HostPlacementRequestPage = lazy(() => import('./pages/HostPlacementRequestPage').then((module) => ({ default: module.HostPlacementRequestPage })));
 const LogbookPage = lazy(() => import('./pages/LogbookPage').then((module) => ({ default: module.LogbookPage })));
 const SkillsPage = lazy(() => import('./pages/SkillsPage').then((module) => ({ default: module.SkillsPage })));
 const CvPage = lazy(() => import('./pages/CvPage').then((module) => ({ default: module.CvPage })));
@@ -49,8 +53,7 @@ const ProfileRoutePage = lazy(() => import('./pages/StudentPages').then((module)
 const MyApplicationsPage = lazy(() => import('./pages/StudentPages').then((module) => ({ default: module.MyApplicationsPage })));
 const ApplicationDetailsPage = lazy(() => import('./pages/StudentPages').then((module) => ({ default: module.ApplicationDetailsPage })));
 const SavedPlacementsPage = lazy(() => import('./pages/StudentPages').then((module) => ({ default: module.SavedPlacementsPage })));
-const MyAcademicServicesPage = lazy(() => import('./pages/StudentPages').then((module) => ({ default: module.MyAcademicServicesPage })));
-const ServiceRequestDetailsPage = lazy(() => import('./pages/StudentPages').then((module) => ({ default: module.ServiceRequestDetailsPage })));
+
 const AccountSettingsPage = lazy(() => import('./pages/StudentPages').then((module) => ({ default: module.AccountSettingsPage })));
 
 type RouteState = { backgroundLocation?: Location; from?: string; modalHistoryEntry?: boolean } | null;
@@ -142,10 +145,11 @@ function AppRoutes() {
               <Route path="/applications" element={<MyApplicationsPage />} />
               <Route path="/applications/:applicationId" element={<ApplicationDetailsPage />} />
               <Route path="/saved-placements" element={<SavedPlacementsPage />} />
-              <Route path="/academic-services" element={<MyAcademicServicesPage />} />
-              <Route path="/academic-services/requests/:requestId" element={<ServiceRequestDetailsPage />} />
+              <Route path="/academic-services" element={<StudentServiceRequestsPage />} />
+              <Route path="/academic-services/requests/:requestId" element={<StudentServiceRequestDetailsPage />} />
               <Route path="/account/settings" element={<AccountSettingsPage />} />
               <Route path="/notifications" element={<NotificationsPage />} />
+              <Route path="/organization/requests/new" element={<HostPlacementRequestPage />} />
               <Route path="/organization" element={<OrganizationDashboardPage />} />
               <Route path="/coordinator" element={<CoordinatorDashboardPage />} />
               <Route path="/institution" element={<InstitutionDashboardPage />} />
@@ -156,6 +160,7 @@ function AppRoutes() {
               <Route path="/skills" element={<SkillsPage />} />
               <Route path="/cv/:cvId" element={<CvPage />} />
               <Route path="/cv" element={<CvPage />} />
+              <Route path="/documents" element={<StudentDocumentsPage />} />
               <Route path="/report" element={<ReportPage />} />
               <Route path="/events" element={<EventsPage />} />
               <Route path="/resources" element={<ResourcesPage />} />

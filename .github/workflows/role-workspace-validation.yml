@@ -1,0 +1,48 @@
+name: Validate role workspace PR
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: role-workspace-validation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    env:
+      VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+      VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+      VITE_SUPABASE_APP_API_URL: ${{ vars.VITE_SUPABASE_APP_API_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install Chromium for Playwright
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Run required validation suites
+        shell: bash
+        run: |
+          set +e
+          failed=0
+          run_check() {
+            label="$1"; shift
+            echo "::group::${label}"
+            "$@"
+            result=$?
+            echo "::endgroup::"
+            if [ "$result" -ne 0 ]; then echo "FAILED: ${label}"; failed=1; else echo "PASSED: ${label}"; fi
+          }
+          run_check "TypeScript typecheck" pnpm typecheck
+          run_check "Lint" pnpm lint
+          run_check "Production build" pnpm build
+          run_check "Complete test suite" pnpm test:all
+          run_check "Production readiness tests" pnpm test:phase4
+          run_check "Playwright end-to-end tests" pnpm test:e2e
+          exit "$failed"

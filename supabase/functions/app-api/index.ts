@@ -1916,6 +1916,69 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const studentMap = new Map((students ?? []).map((row) => [String((row as Dict).id), String((row as Dict).display_name ?? '')]));
       return { records: rows.map((row) => { const listing = listingMap.get(placementMap.get(String(row.placement_id)) ?? '') ?? {}; return { ...asDict(camel(row)), studentName: studentMap.get(String(row.student_id)) ?? '', placementTitle: listing.title ?? listing.role ?? '', overdue: Boolean(row.due_date && new Date(String(row.due_date)) < new Date() && !['completed', 'signed'].includes(String(row.status))) }; }) };
     }
+    case 'getMyStudentServiceRequests': {
+      active('student');
+      const { data, error } = await db!.from('student_service_requests').select('id,service_key,subject,status,created_at,updated_at').eq('student_id', actor!.id).order('updated_at', { ascending: false }).limit(100);
+      if (error) throw error;
+      return { records: (data ?? []).map((row) => camel(row)) };
+    }
+    case 'getAdminStudentServiceRequests': {
+      active('platformAdmin');
+      const { data, error } = await service().from('student_service_requests').select('id,student_id,service_key,subject,status,created_at,updated_at').order('updated_at', { ascending: false }).limit(100);
+      if (error) throw error;
+      const ids = [...new Set(((data ?? []) as Dict[]).map((row) => String(row.student_id)))];
+      const profiles = ids.length ? await service().from('profiles').select('id,display_name').in('id', ids) : { data: [], error: null };
+      if (profiles.error) throw profiles.error;
+      const names = new Map(((profiles.data ?? []) as Dict[]).map((row) => [String(row.id), String(row.display_name ?? 'Student')]));
+      return { records: ((data ?? []) as Dict[]).map((row) => ({ ...asDict(camel(row)), studentName: names.get(String(row.student_id)) ?? 'Student' })) };
+    }
+    case 'getStudentServiceRequest': {
+      active();
+      if (!['student', 'platformAdmin'].includes(String(actor!.profile.role))) fail(403, 'FORBIDDEN', 'This request is not available to your role.');
+      const requestId = uuid(payload.requestId, 'Request ID');
+      let query = db!.from('student_service_requests').select('id,student_id,service_key,subject,status,created_at,updated_at').eq('id', requestId);
+      if (actor!.profile.role === 'student') query = query.eq('student_id', actor!.id);
+      const { data, error } = await query.maybeSingle();
+      if (error) throw error;
+      if (!data) fail(404, 'NOT_FOUND', 'This request is not available.');
+      const { data: messages, error: messagesError } = await db!.from('student_service_request_messages').select('id,request_id,sender_id,sender_role,body,created_at').eq('request_id', requestId).order('created_at', { ascending: true }).order('id', { ascending: true }).limit(500);
+      if (messagesError) throw messagesError;
+      let studentName: string | undefined;
+      if (actor!.profile.role === 'platformAdmin') {
+        const profileResult = await service().from('profiles').select('display_name').eq('id', String((data as Dict).student_id)).maybeSingle();
+        if (profileResult.error) throw profileResult.error;
+        studentName = String(profileResult.data?.display_name ?? 'Student');
+      }
+      return { request: { ...asDict(camel(data)), ...(studentName ? { studentName } : {}), messages: (messages ?? []).map((row) => camel(row)) } };
+    }
+    case 'createStudentServiceRequest': {
+      active('student');
+      const serviceKey = enumValue(payload.serviceKey, 'Service', ['career', 'coursework', 'research-proposal', 'dissertation', 'internship-report']);
+      const subject = text(payload.subject, 'Subject', 140); const message = text(payload.message, 'Message', 4000);
+      const { data, error } = await db!.rpc('create_student_service_request', { p_service_key: serviceKey, p_subject: subject, p_message: message });
+      if (error) throw error; if (!data) throw new Error('The support request could not be created.');
+      await audit(ctx, 'student_service_request_created', 'student_service_request', String(data), null, { serviceKey });
+      return { id: String(data), status: 'open' };
+    }
+    case 'replyStudentServiceRequest': {
+      active();
+      if (!['student', 'platformAdmin'].includes(String(actor!.profile.role))) fail(403, 'FORBIDDEN', 'This request is not available to your role.');
+      const requestId = uuid(payload.requestId, 'Request ID'); const message = text(payload.message, 'Message', 4000);
+      const { data, error } = await db!.rpc('reply_student_service_request', { p_request_id: requestId, p_message: message });
+      if (error?.code === 'P0002') fail(404, 'NOT_FOUND', 'This request is not available.');
+      if (error?.code === '42501') fail(403, 'FORBIDDEN', 'This request is not available.');
+      if (error) throw error;
+      await audit(ctx, 'student_service_request_message_sent', 'student_service_request', requestId, null, { senderRole: actor!.profile.role });
+      return { id: String(data), sent: true };
+    }
+    case 'updateStudentServiceRequestStatus': {
+      active('platformAdmin');
+      const requestId = uuid(payload.requestId, 'Request ID'); const status = enumValue(payload.status, 'Request status', ['open', 'in_progress', 'resolved', 'closed']);
+      const { data, error } = await service().from('student_service_requests').update({ status }).eq('id', requestId).select('id,status').maybeSingle();
+      if (error) throw error; if (!data) fail(404, 'NOT_FOUND', 'This request is not available.');
+      await audit(ctx, 'student_service_request_status_updated', 'student_service_request', requestId, null, { status });
+      return { id: requestId, status };
+    }
     case 'getMyNotifications': {
       active();
       const { data, error } = await db!.from('notifications').select('id,type,title,message,href,read_at,created_at').eq('recipient_id', actor!.id).order('created_at', { ascending: false }).limit(100);
@@ -4656,6 +4719,23 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       for (const oldKey of objectKeys) { try { await deleteObject(r2Config(), oldKey); } catch (cause) { cleanupPending = true; console.error(JSON.stringify({ event: 'profile_picture_cleanup_failed', requestId: ctx.requestId, errorType: safeErrorType(cause) })); } }
       await audit(ctx, 'profile_picture_removed', 'profile', actor!.id, null, { cleanupPending });
       return { removed: objectKeys.length > 0, cleanupPending };
+    }
+    case 'cleanupIncompleteCvEvidenceUpload': {
+      active('student');
+      const file = fileValidation('cvEvidence', payload.fileName, payload.contentType, payload.size);
+      const key = assertR2Key(payload.path, `profiles/${actor!.id}`, file.extension);
+      const existing = await service().from('profile_files').select('id').eq('profile_id', actor!.id).eq('kind', 'cvEvidence').eq('object_key', key).maybeSingle();
+      if (existing.error) throw existing.error;
+      if (existing.data) {
+        const linked = await service().from('student_cv_evidence').select('id').eq('profile_file_id', existing.data.id).maybeSingle();
+        if (linked.error) throw linked.error;
+        if (linked.data) return { deleted: false, retained: true };
+        const deactivated = await service().from('profile_files').update({ active: false }).eq('id', existing.data.id).eq('profile_id', actor!.id);
+        if (deactivated.error) throw deactivated.error;
+      }
+      try { await deleteObject(r2Config(), key); } catch (cause) { if (!isMissingR2ObjectError(cause)) throw cause; }
+      await audit(ctx, 'cv_evidence_upload_cleanup', 'profile_file', actor!.id, null, { kind: 'cvEvidence' });
+      return { deleted: true };
     }
     case 'createProfileDownload': {
       active();

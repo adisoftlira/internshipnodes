@@ -4,11 +4,11 @@ The Phase 2 migration `migrations/20261208230000_initial_application_schema.sql`
 
 ## Tables and relationships
 
-The schema includes `profiles` linked to `auth.users`; `organizations` and `institutions`; `internship_listings`; host `placement_requests` and `placement_change_requests`; student `applications`; assigned `placements`; `logbook_entries` and `logbook_reviews`; `student_skills` and `skill_endorsements`; `coordinator_visits`; `assessments`; `notifications`; public `events`, `resources`, `faqs`, `templates`, `news`, `testimonials`, `site_pages`, and `site_settings`; `enquiries`; `support_conversations` and `support_messages`; `content_reports`; `audit_logs`; `weekly_email_subscriptions`; and private file metadata tables `profile_files` and `logbook_attachments`.
+The schema includes `profiles` linked to `auth.users`; `organizations` and `institutions`; `internship_listings`; host `placement_requests` and `placement_change_requests`; student `applications`; assigned `placements`; `logbook_entries` and `logbook_reviews`; `student_skills` and `skill_endorsements`; `coordinator_visits`; `assessments`; `notifications`; public `events`, `resources`, `faqs`, `templates`, `news`, `testimonials`, `site_pages`, and `site_settings`; `enquiries`; `support_conversations` and `support_messages`; `content_reports`; `audit_logs`; `weekly_email_subscriptions`; private file metadata tables `profile_files` and `logbook_attachments`; and student-only support request/message records.
 
 Foreign keys connect applications to students and listings, placements to accepted applications and students/listings/organizations/institutions, logbooks to placements, skills to students, endorsements to skills/placements, and visits and assessments to placements. Unique constraints prevent duplicate applications and duplicate student skill keys. Triggers maintain update timestamps, bootstrap a profile for a new Auth user, protect profile privilege fields, and make audit records append-only. Check constraints enforce enumerated states, regions, capacities, and required values.
 
-CV/report drafts and saved-event bookmarks remain browser-local. Event content exists, but there is no RSVP or attendee table. There is no general user-to-user messaging table; support conversations are for host/admin support only.
+CV/report drafts and saved-event bookmarks remain browser-local. Event content exists, but there is no RSVP or attendee table. There is no general user-to-user messaging table; host/admin support conversations remain separate from student academic-service request and message records.
 
 The Phase 2 migration contains 81 literal `CREATE POLICY` declarations. The Phase 3 migration replaces selected policies to correct authorization or scope. This count is based on the checked-in migration text, rather than an inherited estimate.
 
@@ -31,6 +31,11 @@ Phase 2 grants broad table-level `SELECT` on several content and organization ta
 Privileged API operations use the Edge Function service-role key only after server-side authorization. The key is never sent to the browser. Ordinary user-scoped reads and writes continue to rely on RLS.
 
 The SEC-001 hardening migration `migrations/20261217090000_sec001_organization_update_hardening.sql` removes authenticated table-level `UPDATE` on `organizations` and grants authenticated clients only the reviewed host profile columns. The `organization_member_update` policy repeats the active host and own-organisation predicate in both `USING` and `WITH CHECK`. A database trigger rejects changes to organisation verification, ownership, registration, and media identity fields unless the operation runs as `service_role` or an active platform administrator. Verification remains an administrator-controlled operation through the server API.
+
+
+## Student academic-service requests
+
+`student_service_requests` and `student_service_request_messages` persist student guidance requests and their conversation. Active students can read only requests they own; active platform administrators can review and respond. Creation and replies use transactional, role-checking database functions reached through the Edge Function API. The tables are not anonymously readable, status changes are server-authorized, and no public file URLs or local-only message state are used.
 
 ## Applying migrations
 

@@ -21,7 +21,7 @@ const READ_ACTIONS = new Set([
   'getPublicSiteSettings', 'getPublicInstitutions', 'getPublicInstitutionDetail', 'getPublicOrganizations', 'getPublicOrganizationDetail', 'getPublicInsights', 'getPublicStudentDirectory', 'getPublicStudentProfile',
   'getPublicSiteImages', 'getPublishedLegalDocuments', 'getPublishedLegalDocument',
   'getMyDashboard', 'getMyApplicationDetails', 'getMySavedPlacements', 'getMyOrganizationProfile', 'getMyInstitutionProfile', 'getMyLogbookWorkspace', 'getMyCoordinatorWorkspace', 'getMyCoordinatorVisits',
-  'getMyCvDocuments', 'getMyCvDocument',
+  'getMyCvDocuments', 'getMyCvDocument', 'listMyCvEvidence', 'getMyStudentServiceRequests', 'getStudentServiceRequest', 'getAdminStudentServiceRequests',
   'getMySkills',
   'getMyCoordinatorPlacementDetails', 'getMyCoordinatorSkillEndorsements', 'getMyNotifications',
   'getMyNotificationPreferences', 'getMySkillWorkspace', 'getMyPublishedListings', 'getMySupportConversations',

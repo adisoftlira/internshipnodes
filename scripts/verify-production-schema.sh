@@ -44,7 +44,8 @@ insert into expected_migrations(version) values
   ('20261219110000'),
   ('20261220133200'),
   ('20261220150000'),
-  ('20261222100000');
+  ('20261222100000'),
+  ('20261224180000');
 
 do $$
 declare missing text;
@@ -71,7 +72,8 @@ insert into expected_tables(name) values
   ('student_skills'), ('skill_endorsements'), ('media_collections'),
   ('media_collection_assets'), ('website_image_collection_mappings'),
   ('student_cv_documents'), ('student_cv_evidence'), ('email_categories'), ('email_preferences'), ('email_preference_events'),
-  ('email_suppressions'), ('newsletter_subscription_events'), ('email_templates'), ('email_campaigns'), ('email_provider_events'), ('email_one_off_messages'), ('legal_documents'), ('legal_document_versions'), ('student_saved_placements');
+  ('email_suppressions'), ('newsletter_subscription_events'), ('email_templates'), ('email_campaigns'), ('email_provider_events'), ('email_one_off_messages'), ('legal_documents'), ('legal_document_versions'), ('student_saved_placements'),
+  ('student_service_requests'), ('student_service_request_messages');
 
 do $$
 declare missing text;
@@ -124,6 +126,81 @@ begin
   );
   if missing is not null then
     raise exception 'Required owner-scoped student CV policies are missing or incomplete: %', missing;
+  end if;
+end $$;
+
+do $$
+declare missing text;
+begin
+  select string_agg(required.policy_name, ', ' order by required.policy_name) into missing
+  from (values
+    ('student_service_requests_select_owner_or_admin', 'student_service_requests'),
+    ('student_service_messages_select_owner_or_admin', 'student_service_request_messages')
+  ) as required(policy_name, table_name)
+  where not exists (
+    select 1 from pg_policies p
+    where p.schemaname = 'public'
+      and p.tablename = required.table_name
+      and p.policyname = required.policy_name
+      and p.cmd = 'SELECT'
+      and p.roles @> ARRAY['authenticated']::name[]
+      and coalesce(p.qual, '') ilike '%auth.uid%'
+      and coalesce(p.qual, '') ilike '%student%'
+      and coalesce(p.qual, '') ilike '%platformAdmin%'
+      and coalesce(p.qual, '') ilike '%active%'
+  );
+  if missing is not null then
+    raise exception 'Required owner/admin student service request policies are missing or incomplete: %', missing;
+  end if;
+end $$;
+
+do $$
+begin
+  if has_table_privilege('anon', 'public.student_service_requests', 'SELECT')
+    or has_table_privilege('anon', 'public.student_service_requests', 'INSERT')
+    or has_table_privilege('anon', 'public.student_service_requests', 'UPDATE')
+    or has_table_privilege('anon', 'public.student_service_requests', 'DELETE')
+    or has_table_privilege('anon', 'public.student_service_request_messages', 'SELECT')
+    or has_table_privilege('anon', 'public.student_service_request_messages', 'INSERT')
+    or has_table_privilege('anon', 'public.student_service_request_messages', 'UPDATE')
+    or has_table_privilege('anon', 'public.student_service_request_messages', 'DELETE') then
+    raise exception 'Anonymous role has access to student service requests or messages';
+  end if;
+  if has_table_privilege('authenticated', 'public.student_service_requests', 'INSERT')
+    or has_table_privilege('authenticated', 'public.student_service_requests', 'UPDATE')
+    or has_table_privilege('authenticated', 'public.student_service_requests', 'DELETE')
+    or has_table_privilege('authenticated', 'public.student_service_request_messages', 'INSERT')
+    or has_table_privilege('authenticated', 'public.student_service_request_messages', 'UPDATE')
+    or has_table_privilege('authenticated', 'public.student_service_request_messages', 'DELETE')
+    or not has_column_privilege('authenticated', 'public.student_service_requests', 'id', 'SELECT')
+    or not has_column_privilege('authenticated', 'public.student_service_requests', 'student_id', 'SELECT')
+    or not has_column_privilege('authenticated', 'public.student_service_requests', 'status', 'SELECT')
+    or not has_column_privilege('authenticated', 'public.student_service_request_messages', 'request_id', 'SELECT')
+    or not has_column_privilege('authenticated', 'public.student_service_request_messages', 'body', 'SELECT') then
+    raise exception 'Student service request grants do not match read-only client access expectations';
+  end if;
+  if not has_function_privilege('authenticated', 'public.create_student_service_request(text,text,text)', 'EXECUTE')
+    or not has_function_privilege('authenticated', 'public.reply_student_service_request(uuid,text)', 'EXECUTE')
+    or has_function_privilege('anon', 'public.create_student_service_request(text,text,text)', 'EXECUTE')
+    or has_function_privilege('anon', 'public.reply_student_service_request(uuid,text)', 'EXECUTE') then
+    raise exception 'Student service request RPC grants are missing or exposed to anonymous clients';
+  end if;
+  if not exists (
+    select 1 from pg_proc p
+    where p.oid = to_regprocedure('public.create_student_service_request(text,text,text)')
+      and p.prosecdef and exists (
+        select 1 from unnest(p.proconfig) as cfg(setting)
+        where replace(cfg.setting, ' ', '') = 'search_path=pg_catalog,public'
+      )
+  ) or not exists (
+    select 1 from pg_proc p
+    where p.oid = to_regprocedure('public.reply_student_service_request(uuid,text)')
+      and p.prosecdef and exists (
+        select 1 from unnest(p.proconfig) as cfg(setting)
+        where replace(cfg.setting, ' ', '') = 'search_path=pg_catalog,public'
+      )
+  ) then
+    raise exception 'Student service request RPCs are missing secure definer/search-path configuration';
   end if;
 end $$;
 
