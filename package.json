@@ -8,7 +8,7 @@
     "dev": "vite --host 0.0.0.0",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "lint": "biome lint --only=correctness/noUnusedVariables --only=correctness/noUnreachable --only=correctness/noUnusedImports --only=suspicious/noDebugger --only=complexity/noUselessSwitchCase src tests/e2e/navigation.spec.mjs tests/e2e/skills-workflow.spec.mjs tests/e2e/cv-builder-workflow.spec.mjs tests/cv-builder.test.mjs tests/skills-workflow.test.mjs tests/branding-consistency.test.mjs tests/student-pages.test.mjs playwright.config.mjs",
+    "lint": "biome lint --only=correctness/noUnusedVariables --only=correctness/noUnreachable --only=correctness/noUnusedImports --only=suspicious/noDebugger --only=complexity/noUselessSwitchCase src tests/e2e/navigation.spec.mjs tests/e2e/skills-workflow.spec.mjs tests/e2e/cv-builder-workflow.spec.mjs tests/e2e/role-workspace-flows.spec.mjs tests/cv-builder.test.mjs tests/skills-workflow.test.mjs tests/branding-consistency.test.mjs tests/student-pages.test.mjs playwright.config.mjs",
     "typecheck": "tsc --noEmit",
     "test:database-schema": "node --test tests/database-schema.test.mjs tests/phase2-6-reconciliation.test.mjs tests/phase2-7-preparation.test.mjs tests/security-grants.test.mjs",
     "test:phase1-admin-integrity": "node --test tests/phase1-admin-data-integrity.test.mjs",
