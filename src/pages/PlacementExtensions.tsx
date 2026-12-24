@@ -1,27 +1,31 @@
 import { AuthLink } from '../components/AuthLink';
+import { ArrowLeft, Check, CircleCheck, Clock, FileText } from 'lucide-react';
+import { Button as KitButton } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { SaveButton } from '@/components/placements/save-button';
+import { PlacementTicket, listingWeeks, type PlacementListing } from '@/components/placements/placement-ticket';
+import { Eyebrow, OrgMark, VerifiedBadge as KitVerifiedBadge } from '@/components/shared/marks';
+import { cn } from '@/lib/utils';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { Button, Card, EmptyState, MetricCard, PageHeading, ProgressBar, Tag, useToast } from '../components/ui';
+import { Button, Card, EmptyState, MetricCard, PageHeading, ProgressBar, Tag } from '../components/ui';
 import { callApi } from '../lib/api';
 import { usePublicImageAssignments, WebsiteImage } from '../components/WebsiteImage';
-import { InternshipImage } from '../components/InternshipImage';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { useAuth } from '../lib/AuthContext';
 import { calendarDayOfMonth, calendarMonthKey, formatCalendarDate } from '../lib/calendarDate';
-import { applicationStatusLabel, applicationStatusTone } from '../lib/applicationStatus';
+import { applicationStatusLabel } from '../lib/applicationStatus';
 
 type Listing = { id: string; title: string; host: string; organizationId?: string; organizationVerified?: boolean; institutionVerified?: boolean; role: string; town: string; region: string; district: string; discipline: string; institution: string; slots: number; applicationDeadline?: string | null; expectedStartDate?: string | null; expectedEndDate?: string | null; durationWeeks?: number | null; stipend?: string; support?: string; featured?: boolean; publishedAt?: string | null; description?: string; requirements?: string; applicationInstructions?: string; supervisorName?: string; coordinatorVisitWeek?: string; coordinatorVisitPurpose?: string };
 type DashboardApplication = { id: string; internshipId: string; status: string; internshipTitle?: string; host?: string };
 const dateLabel = (value?: string | null) => formatCalendarDate(value, 'en-UG', 'full') || '';
-const durationLabel = (record: Listing) => { if (record.durationWeeks && record.durationWeeks > 0) return `${record.durationWeeks} weeks`; if (!record.expectedStartDate || !record.expectedEndDate) return ''; const days = Math.round((new Date(record.expectedEndDate).getTime() - new Date(record.expectedStartDate).getTime()) / 86400000); return Number.isFinite(days) && days > 0 ? `${Math.max(1, Math.round(days / 7))} weeks` : ''; };
 const monthKey = (value?: string | null) => calendarMonthKey(value);
 
 export function PlacementDetailPage() {
   const { id = '' } = useParams();
   const { user, profile } = useAuth();
-  const toast = useToast();
   const [record, setRecord] = useState<Listing | null>(null);
-  const imageAssignments = usePublicImageAssignments(record ? [`placement:${record.id}`, ...(record.organizationId ? [`organization:${record.organizationId}`] : [])] : []);
+  const [related, setRelated] = useState<Listing[]>([]);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
   const [applyError, setApplyError] = useState('');
@@ -29,11 +33,19 @@ export function PlacementDetailPage() {
   const [withdrawBusy, setWithdrawBusy] = useState(false);
   const [application, setApplication] = useState<DashboardApplication | null>(null);
   const [applicationCheck, setApplicationCheck] = useState<'idle' | 'checking' | 'ready' | 'error'>('idle');
-  const [isSaved, setIsSaved] = useState(false);
-  const [savedCheck, setSavedCheck] = useState<'idle' | 'checking' | 'ready' | 'error'>('idle');
-  const [savedBusy, setSavedBusy] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   useEffect(() => { let active = true; setRecord(null); setError(''); void callApi<{ record: Listing }>('getPublicInternshipDetail', { id }).then((result) => { if (active) setRecord(result.record); }).catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : 'Placement details could not be loaded.'); }); return () => { active = false; }; }, [id, retry]);
+  useEffect(() => {
+    let active = true;
+    if (!record) { setRelated([]); return () => { active = false; }; }
+    void callApi<{ records: Listing[] }>('getPublicInternshipListings').then((result) => {
+      if (!active) return;
+      const field = record.discipline || record.role;
+      setRelated(result.records.filter((item) => (item.discipline || item.role) === field && item.id !== record.id).slice(0, 2));
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [record?.id]);
   useEffect(() => {
     let active = true;
     if (!record || !user || profile?.role !== 'student' || profile.status !== 'active') { setApplication(null); setApplicationCheck('idle'); return () => { active = false; }; }
@@ -41,54 +53,175 @@ export function PlacementDetailPage() {
     void callApi<{ applications: DashboardApplication[] }>('getMyDashboard').then((result) => { if (!active) return; setApplication(result.applications.find((item) => item.internshipId === record.id) ?? null); setApplicationCheck('ready'); }).catch(() => { if (active) setApplicationCheck('error'); });
     return () => { active = false; };
   }, [record?.id, user?.id, profile?.role, profile?.status]);
-  useEffect(() => {
-    let active = true;
-    if (!record || !user || profile?.role !== 'student' || profile.status !== 'active') { setIsSaved(false); setSavedCheck('idle'); return () => { active = false; }; }
-    setSavedCheck('checking');
-    void callApi<{ records: { internshipId: string }[] }>('getMySavedPlacements').then((result) => { if (active) { setIsSaved(result.records.some((item) => item.internshipId === record.id)); setSavedCheck('ready'); } }).catch(() => { if (active) setSavedCheck('error'); });
-    return () => { active = false; };
-  }, [record?.id, user?.id, profile?.role, profile?.status]);
-  async function toggleSaved() {
-    if (!record || !user || profile?.role !== 'student' || profile.status !== 'active' || savedBusy) return;
-    setSavedBusy(true); setApplyError('');
-    try {
-      if (isSaved) { await callApi('removeMySavedPlacement', { internshipId: record.id }); setIsSaved(false); toast('Placement removed from your saved list.'); }
-      else { await callApi('saveMyPlacement', { internshipId: record.id }); setIsSaved(true); toast('Placement saved to your account.'); }
-      setSavedCheck('ready');
-    } catch (cause) { setApplyError(cause instanceof Error ? cause.message : 'This placement could not be saved.'); setSavedCheck('error'); }
-    finally { setSavedBusy(false); }
-  }
   async function apply() {
-    if (!record || !user || profile?.role !== 'student' || profile.status !== 'active' || applicationCheck === 'checking') return;
+    if (!record || !user || profile?.role !== 'student' || profile.status !== 'active' || applicationCheck === 'checking' || busy) return;
     setBusy(true); setApplyError('');
-    try { const result = await callApi<{ id: string }>('submitApplication', { internshipId: record.id }); setApplication({ id: result.id, internshipId: record.id, status: 'applied', internshipTitle: record.title || record.role, host: record.host }); setApplicationCheck('ready'); toast('Application submitted. You can follow its progress from your dashboard.'); }
-    catch (cause) { const message = cause instanceof Error ? cause.message : 'Application could not be submitted.'; if (/already applied/i.test(message)) { setApplication({ id: `${user.id}_${record.id}`, internshipId: record.id, status: 'applied' }); setApplicationCheck('ready'); } else setApplyError(message); }
-    finally { setBusy(false); }
+    try {
+      const result = await callApi<{ id: string }>('submitApplication', { internshipId: record.id });
+      setApplication({ id: result.id, internshipId: record.id, status: 'applied', internshipTitle: record.title || record.role, host: record.host });
+      setApplicationCheck('ready'); setConfirmOpen(false);
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'Application could not be submitted.';
+      if (/already applied/i.test(message)) { setApplication({ id: `${user.id}_${record.id}`, internshipId: record.id, status: 'applied' }); setApplicationCheck('ready'); setConfirmOpen(false); }
+      else setApplyError(message);
+    } finally { setBusy(false); }
   }
   async function withdraw() {
     if (!application || application.status !== 'applied' || !window.confirm('Withdraw this application? This is only allowed before review begins.')) return;
     setWithdrawBusy(true); setApplyError('');
-    try { await callApi('withdrawApplication', { applicationId: application.id }); setApplication({ ...application, status: 'withdrawn' }); toast('Application withdrawn.'); }
+    try { await callApi('withdrawApplication', { applicationId: application.id }); setApplication({ ...application, status: 'withdrawn' }); }
     catch (cause) { setApplyError(cause instanceof Error ? cause.message : 'The application could not be withdrawn.'); }
     finally { setWithdrawBusy(false); }
   }
-  if (error) return <Card className="notice-card"><PageHeading eyebrow="Placement" title="We couldn’t load this placement." description={error} /><div className="cluster"><Button className="button button--secondary" onClick={() => setRetry((value) => value + 1)}>Try again</Button><Link className="button button--secondary" to="/internships">Back to internships</Link></div></Card>;
-  if (!record) return <p className="form-hint" role="status">Loading placement details…</p>;
+  if (error) return <div className="mx-auto max-w-7xl px-4 py-12 md:px-6"><Card className="notice-card"><PageHeading eyebrow="Placement" title="We couldn’t load this placement." description={error} /><div className="cluster"><KitButton className="button button--secondary" onClick={() => setRetry((value) => value + 1)}>Try again</KitButton><Link className="button button--secondary" to="/internships">Back to placements</Link></div></Card></div>;
+  if (!record) return <p className="mx-auto max-w-7xl px-4 py-12 text-sm text-muted-foreground md:px-6" role="status">Loading placement details…</p>;
 
+  const title = record.title || record.role;
+  const orgName = record.institution || record.host || 'Host organisation';
+  const initials = orgName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('') || 'IN';
   const actualStudent = Boolean(user && profile?.role === 'student' && profile.status === 'active');
   const isApplied = Boolean(application && application.status !== 'withdrawn');
-  const appliedStatus = applicationStatusLabel(application?.status);
-  const actionDisabled = !actualStudent || record.slots < 1 || busy || applicationCheck === 'checking' || isApplied;
-  const actionLabel = busy ? 'Submitting…' : application?.status === 'withdrawn' ? 'Apply again' : isApplied ? 'Already applied' : applicationCheck === 'checking' ? 'Checking your application…' : !user ? 'Sign in to apply' : !actualStudent ? 'Student account required' : record.slots < 1 ? 'No slots available' : 'Apply now →';
-  const duration = durationLabel(record);
+  const daysLeft = record.applicationDeadline ? Math.ceil((new Date(record.applicationDeadline).getTime() - Date.now()) / 86400000) : null;
+  const closingSoon = daysLeft !== null && daysLeft >= 0 && daysLeft <= 14;
+  const weeks = listingWeeks(record as PlacementListing);
   const deadline = dateLabel(record.applicationDeadline); const startDate = dateLabel(record.expectedStartDate); const endDate = dateLabel(record.expectedEndDate);
-  return <div className="reference-placement placement-detail-redesign">
-    <p><Link className="muted" to="/internships">← All internships</Link></p>
-    <div className="placement-detail__header"><div className="placement-detail__header-copy"><div className="cluster"><Tag tone="success">Published placement</Tag>{record.discipline && <Tag>{record.discipline}</Tag>}<Tag>{record.region}</Tag></div><h1>{record.title || record.role}</h1><p className="placement-host"><VerifiedBadge kind="organization" verified={record.organizationVerified === true} />{record.host}{record.district || record.town ? ` · ${record.district || record.town}` : ''}</p></div><InternshipImage assignment={imageAssignments[`placement:${record.id}`] ?? (record.organizationId ? imageAssignments[`organization:${record.organizationId}`] : undefined)} variant="detail" fallbackLabel={`Placement opportunity: ${record.title || record.role}`} loading="eager" fetchPriority="high" /></div>
-    {actualStudent && <div className="cluster mt-12"><Button variant="secondary" disabled={savedBusy || savedCheck === 'checking'} onClick={() => void toggleSaved()}>{savedBusy ? 'Saving…' : savedCheck === 'checking' ? 'Checking saved status…' : isSaved ? 'Remove from saved placements' : 'Save placement'}</Button>{savedCheck === 'error' && <span className="form-hint" role="status">Saved status could not be checked.</span>}</div>}
-    <div className="placement-detail__layout"><main className="placement-detail__content"><div className="placement-detail__facts">{duration && <div><b>Duration</b><span>{duration}</span></div>}{(record.stipend || record.support) && <div><b>Support</b><span>{record.stipend || record.support}</span></div>}{deadline && <div><b>Application deadline</b><span>{deadline}</span></div>}{startDate && <div><b>Internship starts</b><span>{startDate}</span></div>}{endDate && <div><b>Internship ends</b><span>{endDate}</span></div>}<div><b>Available places</b><span>{record.slots > 0 ? record.slots : 'Full'}</span></div></div>
-      {record.description && <section className="detail-block reference-copy"><h2>About this internship</h2><p>{record.description}</p></section>}{record.requirements && <section className="detail-block reference-copy"><h2>Requirements</h2><p>{record.requirements}</p></section>}{record.applicationInstructions && <section className="detail-block reference-copy"><h2>Application instructions</h2><p>{record.applicationInstructions}</p></section>}{(record.supervisorName || record.coordinatorVisitWeek || record.coordinatorVisitPurpose) && <section className="detail-block reference-copy"><h2>Placement coordination</h2>{record.supervisorName && <p><strong>Supervisor</strong><br />{record.supervisorName}</p>}{(record.coordinatorVisitWeek || record.coordinatorVisitPurpose) && <p><strong>Coordinator visit</strong><br />{[record.coordinatorVisitWeek, record.coordinatorVisitPurpose].filter(Boolean).join(' · ')}</p>}</section>}{record.institution && <section className="detail-block reference-copy"><h2>Institution</h2><p>{record.institution}</p></section>}{!record.description && !record.requirements && !record.applicationInstructions && !record.supervisorName && !record.coordinatorVisitWeek && !record.coordinatorVisitPurpose && !record.institution && <Card className="notice-card"><p className="muted">Additional placement information will appear here when provided by the host.</p></Card>}</main><aside className="card apply reference-apply placement-detail__apply"><p className="k">{isApplied ? 'Your application' : 'Application'}</p><h2>{isApplied ? 'Application status' : 'Apply for this placement'}</h2><p className="muted placement-intro">{isApplied ? <>Your application is <Tag tone={applicationStatusTone(application?.status)}>{appliedStatus}</Tag>. View updates and details from your dashboard.</> : !user ? 'Sign in with a student account to submit an application.' : !actualStudent ? 'Only active student accounts can apply. Sign in with a student account or contact the programme team for help.' : applicationCheck === 'checking' ? 'Checking whether you have already applied…' : record.slots < 1 ? 'This placement currently has no available slots.' : 'Your application will be saved to your account so you can track updates from your dashboard.'}</p>{applyError && <p className="form-alert" role="alert">{applyError}</p>}<Button variant="primary" className="full-width" disabled={actionDisabled} onClick={() => void apply()}>{actionLabel}</Button>{application?.status === 'applied' && <Button variant="danger" className="full-width mt-10" disabled={withdrawBusy} onClick={() => void withdraw()}>{withdrawBusy ? 'Withdrawing…' : 'Withdraw application'}</Button>}{isApplied && <Link className="button button--secondary full-width mt-10" to="/dashboard">View dashboard</Link>}{!user && <AuthLink className="button button--secondary full-width mt-10" to="/login">Open sign in</AuthLink>}{applicationCheck === 'error' && actualStudent && !isApplied && <p className="form-hint" role="status">We couldn’t check your application history; you can still try to apply. Existing applications will be detected by the server.</p>}<Link className="button button--quiet full-width mt-10" to="/internships">Browse other placements</Link></aside></div>
-  </div>;
+  const facts = [
+    ['Location', `${record.district || record.town}${record.region ? ` · ${record.region}` : ''}`],
+    ...(weeks ? [['Length', `${weeks} weeks`]] : []),
+    ...(startDate ? [['Starts', startDate]] : []),
+    ...(endDate ? [['Ends', endDate]] : []),
+    ...(deadline ? [['Deadline', deadline]] : []),
+    ...(record.stipend || record.support ? [['Stipend', record.stipend || record.support]] : []),
+    ...(record.discipline ? [['Field', record.discipline]] : []),
+    ['Places', record.slots > 0 ? String(record.slots) : 'Fully booked'],
+  ] as [string, string][];
+  const lines = (value?: string) => (value || '').split(/\r?\n|(?:^|\n)\s*[-•]\s*/).map((line) => line.trim()).filter(Boolean);
+  const requirements = lines(record.requirements);
+
+  return (
+    <div className="mx-auto flex max-w-7xl flex-col gap-10 px-4 py-8 md:px-6 md:py-12">
+      <Link to="/internships" className="flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" aria-hidden />All placements</Link>
+      <div className="grid gap-10 lg:grid-cols-[1fr_22rem] lg:gap-14">
+        <article className="flex min-w-0 flex-col gap-10">
+          <header className="flex flex-col gap-5">
+            {record.organizationId ? (
+              <Link to={`/organizations/${record.organizationId}`} className="flex w-fit items-center gap-3">
+                <OrgMark initials={initials} />
+                <span className="flex flex-col">
+                  <span className="flex items-center gap-1.5 font-medium">{orgName}{record.organizationVerified === true && <KitVerifiedBadge kind="organisation" />}</span>
+                  <span className="text-sm text-muted-foreground">{record.discipline || record.role} · {record.district || record.town}</span>
+                </span>
+              </Link>
+            ) : (
+              <div className="flex w-fit items-center gap-3"><OrgMark initials={initials} /><span className="flex flex-col"><span className="flex items-center gap-1.5 font-medium">{orgName}{record.organizationVerified === true && <KitVerifiedBadge kind="organisation" />}</span><span className="text-sm text-muted-foreground">{record.discipline || record.role} · {record.district || record.town}</span></span></div>
+            )}
+            <h1 className="text-4xl font-semibold md:text-5xl text-balance">{title}</h1>
+            {record.description && <p className="max-w-2xl text-lg leading-relaxed text-muted-foreground text-pretty">{record.description}</p>}
+            <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border sm:grid-cols-3">
+              {facts.map(([label, value]) => (
+                <div key={label} className="flex flex-col gap-1 bg-card p-4"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="text-sm font-medium">{value}</dd></div>
+              ))}
+            </dl>
+          </header>
+
+          {requirements.length > 0 && (
+            <DetailSection title="What the host is looking for">
+              <ul className="flex flex-col gap-3">
+                {requirements.map((line) => <li key={line} className="flex gap-3 leading-relaxed"><Check className="mt-1 size-4 shrink-0 text-verify-inst" aria-hidden />{line}</li>)}
+              </ul>
+            </DetailSection>
+          )}
+
+          {record.applicationInstructions && (
+            <DetailSection title="How to apply">
+              <p className="leading-relaxed text-muted-foreground whitespace-pre-line">{record.applicationInstructions}</p>
+            </DetailSection>
+          )}
+
+          {(record.supervisorName || record.coordinatorVisitWeek || record.coordinatorVisitPurpose) && (
+            <DetailSection title="Supervision">
+              <p className="leading-relaxed text-muted-foreground">
+                {record.supervisorName ? <>Your placement supervisor at the host is <strong className="text-foreground">{record.supervisorName}</strong>. </> : null}
+                {record.coordinatorVisitWeek ? `An institution coordinator visits in week ${record.coordinatorVisitWeek}${record.coordinatorVisitPurpose ? ` for ${record.coordinatorVisitPurpose.toLowerCase()}` : ''}. ` : null}
+                Your institution's placement office is notified once a host makes an offer, so the attachment can be approved.
+              </p>
+            </DetailSection>
+          )}
+        </article>
+
+        <aside className="lg:sticky lg:top-24 lg:self-start">
+          <div className="flex flex-col overflow-hidden rounded-xl border bg-card">
+            <div className="flex flex-col gap-1 border-b border-dashed bg-muted/60 p-5">
+              <span className="text-xs text-muted-foreground">{deadline ? `Applications close ${deadline}` : 'Applications open until the placement is filled'}</span>
+              <span className={cn('flex items-center gap-2 font-display text-2xl font-semibold', closingSoon && 'text-destructive')}>
+                <Clock className="size-5" aria-hidden />
+                {daysLeft === null ? 'Rolling' : daysLeft < 0 ? 'Closed' : `${daysLeft} days left`}
+              </span>
+            </div>
+            <div className="flex flex-col gap-4 p-5">
+              {applyError && <p className="text-sm text-destructive" role="alert">{applyError}</p>}
+              {isApplied ? (
+                <div className="flex items-start gap-3 rounded-lg bg-muted p-3 text-sm">
+                  <CircleCheck className="mt-0.5 size-4 shrink-0 text-verify-inst" aria-hidden />
+                  <p className="leading-relaxed">
+                    {application?.status === 'applied' ? 'You applied to this placement.' : `Your application is ${applicationStatusLabel(application?.status).toLowerCase()}.`}{' '}
+                    <Link to="/dashboard" className="font-medium underline underline-offset-4">Track it in your workspace</Link>
+                  </p>
+                </div>
+              ) : applicationCheck === 'error' ? (
+                <p className="text-sm text-muted-foreground">We couldn't check your existing applications. <button type="button" className="underline" onClick={() => setRetry((value) => value + 1)}>Try again</button>.</p>
+              ) : !user ? (
+                <Link to="/login?modal=1" className="inline-flex h-11 w-full items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground hover:bg-primary/90">Sign in to apply</Link>
+              ) : !actualStudent ? (
+                <KitButton size="lg" className="h-11 w-full" disabled>Student account required</KitButton>
+              ) : record.slots < 1 ? (
+                <KitButton size="lg" className="h-11 w-full" disabled>No places available</KitButton>
+              ) : (
+                <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+                  <DialogTrigger render={<KitButton size="lg" className="h-11 w-full" disabled={applicationCheck === 'checking'} />}>
+                    {applicationCheck === 'checking' ? 'Checking your application…' : application?.status === 'withdrawn' ? 'Apply again' : 'Apply with your profile'}
+                  </DialogTrigger>
+                  <DialogContent>
+                    <DialogHeader>
+                      <DialogTitle>Apply to {title}</DialogTitle>
+                      <DialogDescription>{orgName} will see your student profile and CV. Nothing else is shared.</DialogDescription>
+                    </DialogHeader>
+                    <div className="flex items-center gap-3 rounded-lg border p-3">
+                      <FileText className="size-5 text-muted-foreground" aria-hidden />
+                      <div className="flex flex-1 flex-col"><span className="text-sm font-medium">{profile?.displayName || profile?.email || 'Your profile'} — CV</span><span className="text-xs text-muted-foreground">Your latest CV Builder version</span></div>
+                      <Link to="/cv" className="text-sm underline underline-offset-4">Edit</Link>
+                    </div>
+                    <DialogFooter>
+                      <KitButton variant="outline" onClick={() => setConfirmOpen(false)}>Cancel</KitButton>
+                      <KitButton disabled={busy} onClick={() => void apply()}>{busy ? 'Sending…' : 'Send application'}</KitButton>
+                    </DialogFooter>
+                  </DialogContent>
+                </Dialog>
+              )}
+              {actualStudent && <SaveButton id={record.id} title={title} withLabel className="h-11 w-full" />}
+              {application?.status === 'applied' && actualStudent && (
+                <KitButton variant="ghost" size="sm" disabled={withdrawBusy} onClick={() => void withdraw()}>{withdrawBusy ? 'Withdrawing…' : 'Withdraw application'}</KitButton>
+              )}
+              <p className="text-xs leading-relaxed text-muted-foreground">Your institution's placement office is notified once a host makes an offer, so the attachment can be approved.</p>
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      {related.length > 0 && (
+        <section className="flex flex-col gap-5 border-t pt-10">
+          <Eyebrow>More in {record.discipline || record.role}</Eyebrow>
+          <div className="grid gap-4 lg:grid-cols-2">
+            {related.map((item) => <PlacementTicket key={item.id} placement={item as PlacementListing} />)}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function DetailSection({ title, children }: { title: string; children: React.ReactNode }) {
+  return <section className="flex flex-col gap-4 border-t pt-8"><h2 className="text-2xl font-semibold">{title}</h2>{children}</section>;
 }
 
 export function DeadlineCalendarPage() {
