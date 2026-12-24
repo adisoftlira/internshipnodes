@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 const root = new URL('../', import.meta.url);
-const [migration, api, routes, pages, placement, navigation, workflow, verifier, dashboard] = await Promise.all([
+const [migration, api, routes, pages, placement, navigation, workflow, verifier, dashboard, servicePages, documentsPage] = await Promise.all([
   readFile(new URL('supabase/migrations/20261222100000_student_saved_placements.sql', root), 'utf8'),
   readFile(new URL('supabase/functions/app-api/index.ts', root), 'utf8'),
   readFile(new URL('src/App.tsx', root), 'utf8'),
@@ -13,6 +13,8 @@ const [migration, api, routes, pages, placement, navigation, workflow, verifier,
   readFile(new URL('.github/workflows/apply-supabase-migrations.yml', root), 'utf8'),
   readFile(new URL('scripts/verify-production-schema.sh', root), 'utf8'),
   readFile(new URL('src/pages/DashboardPage.tsx', root), 'utf8'),
+  readFile(new URL('src/pages/StudentServiceRequestsPage.tsx', root), 'utf8'),
+  readFile(new URL('src/pages/StudentDocumentsPage.tsx', root), 'utf8'),
 ]);
 
 function actionCase(action) {
@@ -23,13 +25,16 @@ function actionCase(action) {
 }
 
 test('student routes reuse existing CV and notifications features and expose new workspace pages', () => {
-  for (const path of ['/profile', '/profile/edit', '/applications', '/applications/:applicationId', '/saved-placements', '/academic-services', '/academic-services/requests/:requestId', '/account/settings', '/notifications', '/cv', '/cv/:cvId']) assert.ok(routes.includes(`path="${path}"`), `missing route ${path}`);
+  for (const path of ['/profile', '/profile/edit', '/applications', '/applications/:applicationId', '/saved-placements', '/academic-services', '/academic-services/requests/:requestId', '/account/settings', '/notifications', '/cv', '/cv/:cvId', '/documents']) assert.ok(routes.includes(`path="${path}"`), `missing route ${path}`);
   assert.match(navigation, /\['\/applications', 'My applications'\]/);
   assert.match(navigation, /\['\/saved-placements', 'Saved placements'\]/);
   assert.match(navigation, /\['\/academic-services', 'Academic Services'\]/);
   assert.match(navigation, /\['\/account\/settings', 'Account settings'\]/);
-  assert.match(pages, /Academic Services request tracking is not available yet/);
-  assert.match(pages, /there is no Academic Services customer-request record system/i);
+  assert.ok(routes.includes('path="/organization/requests/new"'));
+  assert.match(navigation, /\['\/documents', 'Documents'\]/);
+  assert.match(servicePages, /getMyStudentServiceRequests/);
+  assert.match(servicePages, /createStudentServiceRequest/);
+  assert.match(documentsPage, /listMyCvEvidence/);
 });
 
 test('application detail is fetched as one authenticated owner-scoped record', () => {
@@ -62,13 +67,15 @@ test('saved placements enforce active student ownership and only save published 
   assert.match(verifier, /student_saved_placements_select_own_active_student/);
 });
 
-test('student dashboard summarizes saved placements, CVs and unread notifications without inventing service records', () => {
+test('student dashboard summarizes saved placements, CVs, support requests and unread notifications from live records', () => {
   assert.match(dashboard, /callApi<\{ records: SavedPlacement\[\] \}>\('getMySavedPlacements'\)/);
   assert.match(dashboard, /callApi<\{ documents: CvDocument\[\] \}>\('getMyCvDocuments'\)/);
+  assert.match(dashboard, /getMyStudentServiceRequests/);
   assert.match(dashboard, /filter\(\(item\) => !item\.read\)\.length/);
   for (const route of ['/saved-placements', '/cv', '/notifications', '/academic-services']) assert.ok(dashboard.includes(`to="${route}"`), `missing dashboard link to ${route}`);
-  assert.match(dashboard, /Request tracking is not connected yet/);
-  assert.match(dashboard, /Academic Services request tracking is not available in this version/);
+  assert.match(dashboard, /Support requests/);
+  assert.match(dashboard, /academic-services\/requests/);
+  assert.doesNotMatch(dashboard, /request tracking is not connected yet|request tracking is not available in this version/i);
 });
 
 test('student dashboard placement and application progress stays grounded in live records', () => {

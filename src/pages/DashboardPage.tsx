@@ -24,6 +24,7 @@ type DashboardData = { applications: LiveRow[]; placements: LiveRow[]; notificat
 type Workspace = { placements: LiveRow[]; entries: Entry[]; entriesMayBeTruncated?: boolean; placementsMayBeTruncated?: boolean };
 type SavedPlacement = { internshipId: string; listing: { title?: string; role?: string } | null };
 type CvDocument = { id: string; title: string; status: string };
+type StudentServiceRequest = { id: string; serviceKey: string; subject: string; status: 'open' | 'in_progress' | 'resolved' | 'closed'; updatedAt: string };
 type Listing = { id: string; status: string; title: string; role: string; host: string; town: string; region: string; slots: number; applicationDeadline?: string | null; description?: string };
 function formatDate(value?: string | null) { if (!value) return 'Not recorded'; const date = new Date(value); return Number.isNaN(date.getTime()) ? 'Not recorded' : new Intl.DateTimeFormat('en-UG', { dateStyle: 'medium' }).format(date); }
 
@@ -33,6 +34,7 @@ export function DashboardPage() {
   const [placements, setPlacements] = useState<LiveRow[]>([]);
   const [savedPlacements, setSavedPlacements] = useState<SavedPlacement[]>([]);
   const [cvDocuments, setCvDocuments] = useState<CvDocument[]>([]);
+  const [studentServiceRequests, setStudentServiceRequests] = useState<StudentServiceRequest[]>([]);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [studentSummaryLoading, setStudentSummaryLoading] = useState(false);
   const [studentSummaryError, setStudentSummaryError] = useState('');
@@ -79,10 +81,12 @@ export function DashboardPage() {
     Promise.all([
       callApi<{ records: SavedPlacement[] }>('getMySavedPlacements'),
       callApi<{ documents: CvDocument[] }>('getMyCvDocuments'),
-    ]).then(([saved, cvs]) => {
+      callApi<{ records: StudentServiceRequest[] }>('getMyStudentServiceRequests'),
+    ]).then(([saved, cvs, requests]) => {
       if (!active) return;
       setSavedPlacements(saved.records);
       setCvDocuments(cvs.documents);
+      setStudentServiceRequests(requests.records);
     }).catch((cause: unknown) => {
       if (active) setStudentSummaryError(cause instanceof Error ? cause.message : 'Some student summary records could not be loaded.');
     }).finally(() => { if (active) setStudentSummaryLoading(false); });
@@ -181,10 +185,10 @@ export function DashboardPage() {
       <div className="next"><div><span className="k k text-ink">Your next action</span><h3 className="mt-8">{currentPlacement ? (currentEntries.some((entry) => entry.status === 'returned') ? 'Address a returned logbook entry.' : 'Keep your weekly logbook current.') : openApplications ? `${openApplications} application${openApplications === 1 ? '' : 's'} awaiting a decision.` : 'Find a published placement that matches your programme.'}</h3><p>{currentPlacement ? `${currentPlacement.internshipTitle || 'Your placement'} · ${currentEntries.length} recorded entr${currentEntries.length === 1 ? 'y' : 'ies'}.` : 'Published listings and application status stay connected to your account.'}</p></div><Link className="button button button-ink" to={currentPlacement ? '/logbook' : '/internships'}>{currentPlacement ? 'Open logbook →' : 'Find placements →'}</Link></div>
       <section className="section" aria-label="Your student records"><div className="g3">
         <Card><span className="k">Saved placements</span><h3>{studentSummaryLoading ? '…' : studentSummaryError ? '—' : savedPlacements.length}</h3><p className="muted small">Opportunities you saved for later.</p><Link className="button button--quiet button--small" to="/saved-placements">View saved placements</Link></Card>
-        <Card><span className="k">CV documents</span><h3>{studentSummaryLoading ? '…' : studentSummaryError ? '—' : cvDocuments.length}</h3><p className="muted small">CVs stored in your private workspace.</p><Link className="button button--quiet button--small" to="/cv">Open CV builder</Link></Card>
+        <Card><span className="k">CV documents</span><h3>{studentSummaryLoading ? '…' : studentSummaryError ? '—' : cvDocuments.length}</h3><p className="muted small">CVs stored in your private workspace.</p><div className="cluster"><Link className="button button--quiet button--small" to="/cv">Open CV builder</Link><Link className="button button--quiet button--small" to="/documents">Manage documents</Link></div></Card>
         <Card><span className="k">Unread notifications</span><h3>{unreadNotifications}</h3><p className="muted small">Updates associated with your account.</p><Link className="button button--quiet button--small" to="/notifications">View notifications</Link></Card>
-      </div>{studentSummaryError && <p className="form-alert mt-10" role="alert">Saved placements and CV summaries could not be loaded: {studentSummaryError}</p>}
-        <Card className="mt-12"><div className="cluster cluster--between"><div><span className="k">Academic Services</span><h3 className="mt-8">Request tracking is not connected yet</h3><p className="muted small">Academic Services request tracking is not available in this version. For service information, visit Academic Support.</p></div><Link className="button button--secondary button--small" to="/academic-services">View service information</Link></div></Card>
+      </div>{studentSummaryError && <p className="form-alert mt-10" role="alert">Saved placements, CVs and support requests could not be loaded: {studentSummaryError}</p>}
+        <Card className="mt-12"><div className="cluster cluster--between"><div><span className="k">Academic Services</span><h3 className="mt-8">Support requests</h3><p className="muted small">{studentSummaryLoading ? 'Loading your requests…' : studentSummaryError ? 'Request summary unavailable.' : studentServiceRequests.length ? `${studentServiceRequests.length} saved request${studentServiceRequests.length === 1 ? '' : 's'} with status and conversation history.` : 'No support requests yet. Start a private conversation with an adviser.'}</p></div><Link className="button button--secondary button--small" to="/academic-services">Open support desk</Link></div>{studentServiceRequests.length > 0 && <ul className="dashboard-service-requests">{studentServiceRequests.slice(0, 3).map((request) => { const statusLabel = ({ open: 'Awaiting review', in_progress: 'In progress', resolved: 'Response received', closed: 'Closed' } as const)[request.status]; const statusTone = request.status === 'resolved' ? 'success' : request.status === 'closed' ? 'neutral' : request.status === 'in_progress' ? 'accent' : 'warning'; return <li key={request.id}><Link to={`/academic-services/requests/${request.id}`}><span><strong>{request.subject}</strong><small>{request.serviceKey.replaceAll('-', ' ')} · updated {formatDate(request.updatedAt)}</small></span><Tag tone={statusTone}>{statusLabel}</Tag></Link></li>; })}</ul>}</Card>
       </section>
       <Card className="mt-20" aria-label="Placement record summary">
         <div className="cluster cluster--between"><div><span className="k">Placement record</span><h3 className="mt-8">{currentPlacement?.internshipTitle || (currentPlacement ? 'Current placement' : 'No placement assigned')}</h3><p className="muted small mt-8">{currentPlacement ? 'This summary reflects the placement record currently assigned to your account.' : applications.length ? 'No placement is assigned yet. Your application statuses appear below.' : 'Your application and assigned placement records will appear here when available.'}</p></div><Tag>{currentPlacement?.status ? currentPlacement.status.replace(/([A-Z])/g, ' $1') : 'Not assigned'}</Tag></div>
