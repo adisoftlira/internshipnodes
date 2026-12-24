@@ -4720,6 +4720,23 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       await audit(ctx, 'profile_picture_removed', 'profile', actor!.id, null, { cleanupPending });
       return { removed: objectKeys.length > 0, cleanupPending };
     }
+    case 'cleanupIncompleteCvEvidenceUpload': {
+      active('student');
+      const file = fileValidation('cvEvidence', payload.fileName, payload.contentType, payload.size);
+      const key = assertR2Key(payload.path, `profiles/${actor!.id}`, file.extension);
+      const existing = await service().from('profile_files').select('id').eq('profile_id', actor!.id).eq('kind', 'cvEvidence').eq('object_key', key).maybeSingle();
+      if (existing.error) throw existing.error;
+      if (existing.data) {
+        const linked = await service().from('student_cv_evidence').select('id').eq('profile_file_id', existing.data.id).maybeSingle();
+        if (linked.error) throw linked.error;
+        if (linked.data) return { deleted: false, retained: true };
+        const deactivated = await service().from('profile_files').update({ active: false }).eq('id', existing.data.id).eq('profile_id', actor!.id);
+        if (deactivated.error) throw deactivated.error;
+      }
+      try { await deleteObject(r2Config(), key); } catch (cause) { if (!isMissingR2ObjectError(cause)) throw cause; }
+      await audit(ctx, 'cv_evidence_upload_cleanup', 'profile_file', actor!.id, null, { kind: 'cvEvidence' });
+      return { deleted: true };
+    }
     case 'createProfileDownload': {
       active();
       const uid = uuid(payload.uid ?? actor!.id, 'User ID');

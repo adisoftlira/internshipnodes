@@ -15,3 +15,23 @@ test('Edge actions require roles and persist requests through transactional RPCs
  assert.match(api,/active\('student'\)/); assert.match(api,/active\('platformAdmin'\)/);
  assert.match(api,/create_student_service_request/); assert.match(api,/reply_student_service_request/);
 });
+
+test('unfinished evidence uploads can only be cleaned inside the active student’s private storage scope',()=>{
+ assert.match(api,/case 'cleanupIncompleteCvEvidenceUpload'/);
+ const start=api.indexOf("case 'cleanupIncompleteCvEvidenceUpload'");
+ const end=api.indexOf("case 'createProfileDownload'",start);
+ const cleanup=api.slice(start,end);
+ assert.match(cleanup,/active\('student'\)/); assert.match(cleanup,/assertR2Key\(payload\.path, `profiles\/\$\{actor!\.id\}`/);
+ assert.doesNotMatch(cleanup,/from\('student_service_request_messages'\)/);
+ assert.match(cleanup,/from\('student_cv_evidence'\).*profile_file_id/);
+});
+test('document UI uses authenticated short-lived download and cleanup operations, not permanent file URLs',()=>{
+ const ui=readFileSync('src/pages/StudentDocumentsPage.tsx','utf8');
+ assert.match(ui,/createProfileDownload/); assert.match(ui,/cleanupIncompleteCvEvidenceUpload/);
+ assert.match(ui,/No permanent public URL is created/); assert.doesNotMatch(ui,/downloadUrl\s*\}/);
+});
+test('host request wizard refuses an organisation mismatch and validates submission fields',()=>{
+ const ui=readFileSync('src/pages/HostPlacementRequestPage.tsx','utf8');
+ assert.match(ui,/r\.organization\.id!==profile\.organizationId/); assert.match(ui,/org\.id!==profile\.organizationId/);
+ assert.match(ui,/application deadline must be before the expected start date/); assert.match(ui,/internsRequired/);
+});
