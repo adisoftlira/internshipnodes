@@ -63,6 +63,7 @@ test('controlled migration workflow includes the pending sequence and recovery g
   contains(migrationWorkflow, /20261213090000_phase2_university_supervision_assessment\.sql/, 'Phase 2 migration must be in the controlled release set');
   contains(migrationWorkflow, /20261214100000_phase4_production_readiness\.sql/, 'Phase 4 migration must be in the controlled release set');
   contains(migrationWorkflow, /20261215120000_media_format_support\.sql/, 'media-format migration must be in the controlled release set');
+  contains(migrationWorkflow, /20261224180000_student_service_requests\.sql/, 'student service request migration must be in the controlled release set');
   contains(migrationWorkflow, /scripts\/verify-production-schema\.sh/, 'migration workflow must verify the live catalog after push');
   assert.ok(migrationWorkflow.indexOf('20261213090000_phase2_university_supervision_assessment.sql') < migrationWorkflow.indexOf('20261214100000_phase4_production_readiness.sql'));
 });

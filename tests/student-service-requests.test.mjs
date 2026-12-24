@@ -35,3 +35,13 @@ test('host request wizard refuses an organisation mismatch and validates submiss
  assert.match(ui,/r\.organization\.id!==profile\.organizationId/); assert.match(ui,/org\.id!==profile\.organizationId/);
  assert.match(ui,/application deadline must be before the expected start date/); assert.match(ui,/internsRequired/);
 });
+test('student service request migration is part of the guarded release and live-schema gates',()=>{
+ const workflow=readFileSync('.github/workflows/apply-supabase-migrations.yml','utf8');
+ const verifier=readFileSync('scripts/verify-production-schema.sh','utf8');
+ assert.match(workflow,/test -f supabase\/migrations\/20261224180000_student_service_requests\.sql/);
+ assert.match(workflow,/cp supabase\/migrations\/20261224180000_student_service_requests\.sql \/tmp\/release-migrations\//);
+ assert.match(verifier,/20261224180000/);
+ for(const table of ['student_service_requests','student_service_request_messages']) assert.ok(verifier.includes(`('${table}')`),`Missing live table check: ${table}`);
+ for(const policy of ['student_service_requests_select_owner_or_admin','student_service_messages_select_owner_or_admin']) assert.ok(verifier.includes(policy),`Missing policy verifier: ${policy}`);
+ for(const rpc of ['create_student_service_request','reply_student_service_request']) assert.ok(verifier.includes(rpc),`Missing RPC verifier: ${rpc}`);
+});
