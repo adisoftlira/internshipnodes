@@ -1435,7 +1435,9 @@ h1 > .verified-badge, h2 > .verified-badge, h3 > .verified-badge, .placement-hos
   .reference-header .nav-menu { min-width: 0; }
   .reference-header .nav-menu--open { grid-column: 1 / -1; }
   .reference-header .nav-menu__panel, .reference-header .nav-menu--align-end .nav-menu__panel { position: static; width: 100%; max-height: min(42vh, 340px); margin-top: 4px; box-shadow: none; }
-  .home-redesign .editorial-hero { min-height: 0; padding: 32px 0 42px; }
+  .home-redesign .editorial-hero { grid-template-columns: minmax(0, 1fr); min-height: 0; padding: 32px 0 42px; }
+  .home-redesign .hero-search { width: 100%; max-width: 650px; }
+  .home-redesign .hero-search input { flex: 1 1 auto; min-width: 0; }
   .home-redesign__audience-grid { grid-template-columns: 1fr 1fr; }
   .home-redesign__audience-grid .home-audience-card:first-child { grid-column: 1 / -1; }
 }
