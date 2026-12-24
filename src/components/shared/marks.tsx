@@ -6,22 +6,20 @@ import { cn } from '@/lib/utils'
 export function Logo({ className, inverted }: { className?: string; inverted?: boolean }) {
   return (
     <Link href="/" className={cn('group flex items-center gap-2', className)} aria-label="InternshipNode home">
-      <span
-        aria-hidden
-        className={cn(
-          'relative flex size-7 items-center justify-center rounded-md',
-          inverted ? 'bg-primary-foreground' : 'bg-primary',
-        )}
-      >
-        <span className="size-2.5 rounded-full bg-highlight transition-transform group-hover:scale-125" />
-        <span className={cn('absolute right-1 top-1 size-1 rounded-full', inverted ? 'bg-primary' : 'bg-primary-foreground')} />
-        <span className={cn('absolute bottom-1 left-1 size-1 rounded-full', inverted ? 'bg-primary' : 'bg-primary-foreground')} />
-      </span>
+      <img
+        src="/brand/internshipnode-logo-128.webp"
+        srcSet="/brand/internshipnode-logo-64.webp 64w, /brand/internshipnode-logo-128.webp 128w, /brand/internshipnode-logo-192.webp 192w"
+        sizes="36px"
+        alt=""
+        width={36}
+        height={33}
+        className="size-9 shrink-0 object-contain transition-transform group-hover:scale-105"
+      />
       <span className={cn('font-display text-lg font-semibold tracking-tight', inverted && 'text-primary-foreground')}>
         Internship<span className={inverted ? 'text-highlight' : 'text-muted-foreground'}>Node</span>
       </span>
     </Link>
-  )
+  );
 }
 
 export function OrgMark({ initials, className }: { initials: string; className?: string }) {
