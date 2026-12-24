@@ -8,15 +8,13 @@ import { InternshipImage } from '../components/InternshipImage';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { useAuth } from '../lib/AuthContext';
 import { calendarDayOfMonth, calendarMonthKey, formatCalendarDate } from '../lib/calendarDate';
+import { applicationStatusLabel, applicationStatusTone } from '../lib/applicationStatus';
 
 type Listing = { id: string; title: string; host: string; organizationId?: string; organizationVerified?: boolean; institutionVerified?: boolean; role: string; town: string; region: string; district: string; discipline: string; institution: string; slots: number; applicationDeadline?: string | null; expectedStartDate?: string | null; expectedEndDate?: string | null; durationWeeks?: number | null; stipend?: string; support?: string; featured?: boolean; publishedAt?: string | null; description?: string; requirements?: string; applicationInstructions?: string; supervisorName?: string; coordinatorVisitWeek?: string; coordinatorVisitPurpose?: string };
 type DashboardApplication = { id: string; internshipId: string; status: string; internshipTitle?: string; host?: string };
 const dateLabel = (value?: string | null) => formatCalendarDate(value, 'en-UG', 'full') || '';
 const durationLabel = (record: Listing) => { if (record.durationWeeks && record.durationWeeks > 0) return `${record.durationWeeks} weeks`; if (!record.expectedStartDate || !record.expectedEndDate) return ''; const days = Math.round((new Date(record.expectedEndDate).getTime() - new Date(record.expectedStartDate).getTime()) / 86400000); return Number.isFinite(days) && days > 0 ? `${Math.max(1, Math.round(days / 7))} weeks` : ''; };
 const monthKey = (value?: string | null) => calendarMonthKey(value);
-const applicationStatusLabels: Record<string, string> = { applied: 'Submitted', underReview: 'Under review', shortlisted: 'Shortlisted', accepted: 'Accepted', rejected: 'Not selected', withdrawn: 'Withdrawn' };
-const applicationStatusLabel = (status?: string) => status ? applicationStatusLabels[status] || status.replace(/([A-Z])/g, ' $1') : 'Submitted';
-const applicationStatusTone = (status?: string): 'neutral' | 'success' | 'warning' | 'accent' => status === 'accepted' || status === 'shortlisted' ? 'success' : status === 'underReview' ? 'warning' : status === 'rejected' ? 'accent' : 'neutral';
 
 export function PlacementDetailPage() {
   const { id = '' } = useParams();

@@ -1724,3 +1724,14 @@ tbody tr:hover { background: color-mix(in srgb, var(--surface-alt) 62%, transpar
   .workspace-sidebar__link { min-height: 35px; font-size: .73rem; }
   .workspace-content .page-heading { padding-top: 0; }
 }
+
+/* Live placement record facts: compact metadata grid with a mobile-safe stack. */
+.placement-record-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding-top: 18px; margin: 18px 0 0; border-top: 1px solid var(--line); }
+.placement-record-facts > div { min-width: 0; padding: 13px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface, #fff); }
+.placement-record-facts dt { color: var(--muted, #68707a); font-size: .72rem; font-weight: 650; letter-spacing: .03em; }
+.placement-record-facts dd { margin: 5px 0 0; font-size: .95rem; font-weight: 700; overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  .placement-record-facts { grid-template-columns: 1fr; gap: 8px; }
+  .placement-record-facts > div { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 11px 12px; }
+  .placement-record-facts dd { margin-top: 0; text-align: right; }
+}
