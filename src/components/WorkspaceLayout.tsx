@@ -1,4 +1,4 @@
-import { NavLink, useLocation } from 'react-router-dom';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../lib/AuthContext';
 
 type WorkspaceRole = 'student' | 'host' | 'institution';
@@ -95,11 +95,11 @@ export function WorkspaceLayout({ children }: { children: React.ReactNode }) {
   const roleLabel = role === 'student' ? 'Student workspace' : role === 'host' ? 'Host workspace' : 'Institution workspace';
 
   return (
-    <div className={`container workspace-layout workspace-layout--${role}`}>
+    <div className={`workspace-layout workspace-layout--${role}`}>
       <aside className="workspace-sidebar">
         <div className="workspace-sidebar__identity">
-          <span className="workspace-sidebar__mark" aria-hidden="true">{role === 'student' ? 'S' : role === 'host' ? 'H' : 'I'}</span>
-          <div><p className="workspace-sidebar__eyebrow">Workspace</p><h2>{roleLabel}</h2></div>
+          <span className="workspace-sidebar__mark" aria-hidden="true">IN</span>
+          <div><p className="workspace-sidebar__eyebrow">InternshipNode</p><h2>{roleLabel}</h2></div>
         </div>
         <nav aria-label={roleLabel} className="workspace-sidebar__nav">
           {groups[role].map((group, index) => (
@@ -116,7 +116,13 @@ export function WorkspaceLayout({ children }: { children: React.ReactNode }) {
         </nav>
         <p className="workspace-sidebar__note">Workspace information follows your active account permissions.</p>
       </aside>
-      <div className="workspace-content">{children}</div>
+      <div className="workspace-main">
+        <header className="workspace-topbar">
+          <div><p className="workspace-topbar__eyebrow">Workspace / {roleLabel}</p><p className="workspace-topbar__title">Keep your practical learning moving.</p></div>
+          <div className="workspace-topbar__actions"><Link to="/" className="workspace-topbar__link">View public site</Link><Link to="/notifications" className="workspace-topbar__notification" aria-label="Open notifications">◎</Link></div>
+        </header>
+        <div className="workspace-content">{children}</div>
+      </div>
     </div>
   );
 }

@@ -90,12 +90,26 @@ function AppRoutes() {
   const routeState = location.state as RouteState;
   const historyState = typeof window !== 'undefined' ? window.history.state?.usr as RouteState : null;
   const backgroundLocation = routeState?.backgroundLocation || historyState?.backgroundLocation;
-  const modalRequested = new URLSearchParams(location.search).get('modal') === '1';
+  const searchParams = new URLSearchParams(location.search);
+  const modalRequested = searchParams.get('modal') === '1';
+  const standaloneRequested = searchParams.get('standalone') === '1';
   const isAuthRoute = location.pathname === '/login' || location.pathname === '/signup';
-  const routeLocation = backgroundLocation || (isAuthRoute ? fallbackBackgroundLocation : location);
+  const routeLocation = backgroundLocation || (isAuthRoute && modalRequested ? fallbackBackgroundLocation : location);
   const modalUrl = new URLSearchParams(location.search);
   modalUrl.set('modal', '1');
   const authModalPath = `${location.pathname}?${modalUrl.toString()}`;
+
+  if (isAuthRoute && standaloneRequested && !modalRequested) {
+    return <div className="auth-standalone-shell">
+      <header className="auth-standalone-shell__header">
+        <a className="auth-standalone-shell__brand" href="/" aria-label="InternshipNode home"><img src="/PolishedInternshipNodeMonogramLogo.png" alt="" /><span>InternshipNode<small>Adisoft Investment Ltd</small></span></a>
+        <a className="auth-standalone-shell__help" href="/help">Need help?</a>
+      </header>
+      <Suspense fallback={<div className="route-chunk-loading" role="status">Loading account access…</div>}>
+        {location.pathname === '/login' ? <LoginPage /> : <SignupPage />}
+      </Suspense>
+    </div>;
+  }
 
   return (
     <>
@@ -162,7 +176,7 @@ function AppRoutes() {
         </Routes>
         </Suspense>
       </AppShell>
-      {isAuthRoute && !modalRequested && <Navigate to={authModalPath} replace state={routeState} />}
+      {isAuthRoute && !modalRequested && !standaloneRequested && <Navigate to={authModalPath} replace state={routeState} />}
       {modalRequested && location.pathname === '/login' && <AuthModal key={`${location.pathname}${location.search}`} backgroundLocation={backgroundLocation}><Suspense fallback={<div className="route-chunk-loading" role="status">Loading sign-in…</div>}><LoginPage /></Suspense></AuthModal>}
       {modalRequested && location.pathname === '/signup' && <AuthModal key={`${location.pathname}${location.search}`} backgroundLocation={backgroundLocation}><Suspense fallback={<div className="route-chunk-loading" role="status">Loading sign-up…</div>}><SignupPage /></Suspense></AuthModal>}
     </>
