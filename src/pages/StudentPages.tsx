@@ -154,20 +154,6 @@ export function SavedPlacementsPage() {
   </>;
 }
 
-export function MyAcademicServicesPage() {
-  const { profile, loading } = useAuth();
-  if (loading) return <Card><p role="status">Checking your account…</p></Card>;
-  if (!profile || profile.role !== 'student' || profile.status !== 'active') return <Card><EmptyState title="Student access required">Sign in with an active student account to view your private workspace.</EmptyState><Link to="/login?modal=1">Sign in</Link></Card>;
-  return <>
-    <PageHeading eyebrow="Student workspace" title="My Academic Services" description="Information about Academic Support Desk guidance and the applicable policies." />
-    <Card className="stack" role="status"><Tag tone="warning">Academic Services request tracking is not available yet.</Tag><h2>Service request tracking is not connected yet</h2><p>This area currently provides information only; it does not yet track enquiries, quotes, payments, messages, revisions, or deliverables. We therefore cannot show a request history or claim that an enquiry is an order.</p><p>Do not share sensitive academic files or payment information through general enquiries. Any future service workflow must follow the current Academic Integrity Policy and Academic Services Terms.</p><div className="cluster"><Link className="button button--secondary" to="/policies/academic-integrity-policy">Academic Integrity Policy</Link><Link className="button button--secondary" to="/policies/academic-services-terms">Academic Services Terms</Link><Link className="button button--primary" to="/support/coursework">Public support information</Link></div></Card>
-  </>;
-}
-
-export function ServiceRequestDetailsPage() {
-  return <><PageHeading eyebrow="Academic Services" title="Service request details" description="Private request records are only displayed when backed by an authorised customer-service workflow." /><Card role="status"><EmptyState title="Request details are unavailable">There is no Academic Services customer-request record system in this repository yet. No request, quotation, charge, message, revision, or deliverable can be loaded here.</EmptyState><p className="muted small">This request reference cannot be opened because request tracking is not available yet.</p><Link className="button button--secondary" to="/academic-services">Back to My Academic Services</Link></Card></>;
-}
-
 export function AccountSettingsPage() {
   const { user, profile, loading } = useAuth();
   const [email, setEmail] = useState('');

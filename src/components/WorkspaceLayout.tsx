@@ -16,6 +16,7 @@ const groups: Record<WorkspaceRole, WorkspaceGroup[]> = {
     { label: 'Your profile', links: [
       { href: '/profile', label: 'Profile' },
       { href: '/cv', label: 'CV Builder' },
+      { href: '/documents', label: 'Documents' },
       { href: '/report', label: 'Report planner' },
       { href: '/logbook', label: 'Digital logbook' },
       { href: '/skills', label: 'Skills & assessments' },
@@ -30,6 +31,7 @@ const groups: Record<WorkspaceRole, WorkspaceGroup[]> = {
     { links: [
       { href: '/organization', label: 'Overview' },
       { href: '/organization#host-placement-request-form', label: 'Placement requests' },
+      { href: '/organization/requests/new', label: 'New request' },
       { href: '/logbook', label: 'Assigned interns & logbooks' },
       { href: '/skills', label: 'Skills & endorsements' },
     ] },
@@ -60,14 +62,14 @@ const groups: Record<WorkspaceRole, WorkspaceGroup[]> = {
 function roleForPath(pathname: string, profileRole?: string | null): WorkspaceRole | null {
   if (pathname.startsWith('/admin') || profileRole === 'platformAdmin') return null;
   if (profileRole === 'student' || profileRole === 'hostSupervisor' || profileRole === 'universityCoordinator' || profileRole === 'institutionAdmin') {
-    if (pathname.startsWith('/dashboard') || pathname.startsWith('/applications') || pathname.startsWith('/saved-placements') || pathname.startsWith('/cv') || pathname.startsWith('/academic-services') || pathname === '/report') return profileRole === 'student' ? 'student' : null;
+    if (pathname.startsWith('/dashboard') || pathname.startsWith('/applications') || pathname.startsWith('/saved-placements') || pathname.startsWith('/cv') || pathname.startsWith('/documents') || pathname.startsWith('/academic-services') || pathname === '/report') return profileRole === 'student' ? 'student' : null;
     if (pathname === '/organization' || pathname.startsWith('/organization/')) return profileRole === 'hostSupervisor' ? 'host' : null;
     if (pathname === '/logbook' || pathname === '/skills') return profileRole === 'hostSupervisor' ? 'host' : profileRole === 'student' ? 'student' : null;
     if (pathname === '/institution' || pathname.startsWith('/institution/') || pathname === '/coordinator' || pathname.startsWith('/coordinator/') || pathname === '/institution-admin' || pathname === '/assessments' || pathname === '/supervision') return profileRole === 'institutionAdmin' || profileRole === 'universityCoordinator' ? 'institution' : null;
     if (pathname === '/profile' || pathname.startsWith('/profile/') || pathname === '/notifications' || pathname === '/account/settings') return profileRole === 'student' ? 'student' : profileRole === 'hostSupervisor' ? 'host' : 'institution';
     return null;
   }
-  if (pathname.startsWith('/dashboard') || pathname.startsWith('/applications') || pathname.startsWith('/saved-placements') || pathname.startsWith('/cv') || pathname.startsWith('/academic-services') || pathname === '/report') return 'student';
+  if (pathname.startsWith('/dashboard') || pathname.startsWith('/applications') || pathname.startsWith('/saved-placements') || pathname.startsWith('/cv') || pathname.startsWith('/documents') || pathname.startsWith('/academic-services') || pathname === '/report') return 'student';
   if (pathname === '/organization' || pathname.startsWith('/organization/')) return 'host';
   if (pathname === '/institution' || pathname.startsWith('/institution/') || pathname === '/coordinator' || pathname.startsWith('/coordinator/') || pathname === '/institution-admin' || pathname === '/assessments' || pathname === '/supervision') return 'institution';
   return null;
@@ -79,6 +81,7 @@ function isCurrent(pathname: string, hash: string, href: string, role: Workspace
   if (path === '/dashboard' || path === '/organization' || path === '/institution') return pathname === path && !hash;
   if (path === '/profile') return pathname === '/profile' || pathname === '/profile/edit';
   if (path === '/cv') return pathname === '/cv' || pathname.startsWith('/cv/');
+  if (path === '/documents') return pathname === '/documents';
   if (path === '/logbook') return pathname === '/logbook' && (role === 'student' || role === 'host');
   if (path === '/skills') return pathname === '/skills' && (role === 'student' || role === 'host');
   return pathname === path || pathname.startsWith(`${path}/`);
