@@ -70,3 +70,12 @@ test('student dashboard summarizes saved placements, CVs and unread notification
   assert.match(dashboard, /Request tracking is not connected yet/);
   assert.match(dashboard, /Academic Services request tracking is not available in this version/);
 });
+
+test('student dashboard placement and application progress stays grounded in live records', () => {
+  assert.match(dashboard, /aria-label="Placement record summary"/);
+  assert.match(dashboard, /currentPlacement\.startDate/);
+  assert.match(dashboard, /currentPlacement\.endDate/);
+  assert.match(dashboard, /currentEntries\.length/);
+  assert.match(dashboard, /applicationStatusLabel\(item\.status\)/);
+  assert.doesNotMatch(dashboard, /<li className=.*(?:Orientation|Assessment|Completed)/);
+});

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { NavLink, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../lib/AuthContext';
 import { ProfileAvatar } from './ProfileAvatar';
+import { WorkspaceLayout } from './WorkspaceLayout';
 import { usePublishedSiteSettings } from '../lib/usePublishedSiteSettings';
 import { isSupportedSocialPlatform, isValidSocialUrl, isSiteFeatureEnabled, socialPlatformLabels, whatsappChatUrl } from '../lib/siteSettings';
 
@@ -312,7 +313,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </header>
       {signOutError && <p className="form-alert" role="alert">{signOutError}</p>}
-      <main className="site-main"><div className="container">{children}</div></main>
+      <main className="site-main"><WorkspaceLayout>{children}</WorkspaceLayout></main>
       <footer className="site-footer">
         <div className="site-footer__inner">
           <div className="site-footer__identity"><img className="site-footer__logo" src="/PolishedInternshipNodeMonogramLogo.png" alt="" /><div><p className="site-footer__brand">Real work. Real record.</p><p className="site-footer__subtitle">{settings.brandName} · {settings.brandSubtitle}</p></div><p className="site-footer__description">Connecting students, institutions and host organisations through structured practical learning.</p></div>
