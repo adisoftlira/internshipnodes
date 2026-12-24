@@ -188,11 +188,17 @@ begin
   if not exists (
     select 1 from pg_proc p
     where p.oid = to_regprocedure('public.create_student_service_request(text,text,text)')
-      and p.prosecdef and pg_get_functiondef(p.oid) ilike '%search_path=pg_catalog, public%'
+      and p.prosecdef and exists (
+        select 1 from unnest(p.proconfig) as cfg(setting)
+        where replace(cfg.setting, ' ', '') = 'search_path=pg_catalog,public'
+      )
   ) or not exists (
     select 1 from pg_proc p
     where p.oid = to_regprocedure('public.reply_student_service_request(uuid,text)')
-      and p.prosecdef and pg_get_functiondef(p.oid) ilike '%search_path=pg_catalog, public%'
+      and p.prosecdef and exists (
+        select 1 from unnest(p.proconfig) as cfg(setting)
+        where replace(cfg.setting, ' ', '') = 'search_path=pg_catalog,public'
+      )
   ) then
     raise exception 'Student service request RPCs are missing secure definer/search-path configuration';
   end if;

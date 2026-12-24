@@ -44,4 +44,5 @@ test('student service request migration is part of the guarded release and live-
  for(const table of ['student_service_requests','student_service_request_messages']) assert.ok(verifier.includes(`('${table}')`),`Missing live table check: ${table}`);
  for(const policy of ['student_service_requests_select_owner_or_admin','student_service_messages_select_owner_or_admin']) assert.ok(verifier.includes(policy),`Missing policy verifier: ${policy}`);
  for(const rpc of ['create_student_service_request','reply_student_service_request']) assert.ok(verifier.includes(rpc),`Missing RPC verifier: ${rpc}`);
+ assert.equal(verifier.split("replace(cfg.setting, ' ', '') = 'search_path=pg_catalog,public'").length-1,2,'both request RPCs must have a pinned search_path');
 });
