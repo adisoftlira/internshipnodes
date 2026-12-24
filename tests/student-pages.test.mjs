@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 const root = new URL('../', import.meta.url);
-const [migration, api, routes, pages, placement, navigation, workflow, verifier, dashboard, servicePages, documentsPage] = await Promise.all([
+const [migration, api, routes, pages, placement, navigation, workflow, verifier, dashboard, servicePages, documentsPage, workspaceNavigation] = await Promise.all([
   readFile(new URL('supabase/migrations/20261222100000_student_saved_placements.sql', root), 'utf8'),
   readFile(new URL('supabase/functions/app-api/index.ts', root), 'utf8'),
   readFile(new URL('src/App.tsx', root), 'utf8'),
@@ -15,6 +15,7 @@ const [migration, api, routes, pages, placement, navigation, workflow, verifier,
   readFile(new URL('src/pages/DashboardPage.tsx', root), 'utf8'),
   readFile(new URL('src/pages/StudentServiceRequestsPage.tsx', root), 'utf8'),
   readFile(new URL('src/pages/StudentDocumentsPage.tsx', root), 'utf8'),
+  readFile(new URL('src/components/WorkspaceLayout.tsx', root), 'utf8'),
 ]);
 
 function actionCase(action) {
@@ -31,7 +32,7 @@ test('student routes reuse existing CV and notifications features and expose new
   assert.match(navigation, /\['\/academic-services', 'Academic Services'\]/);
   assert.match(navigation, /\['\/account\/settings', 'Account settings'\]/);
   assert.ok(routes.includes('path="/organization/requests/new"'));
-  assert.match(navigation, /\['\/documents', 'Documents'\]/);
+  assert.match(workspaceNavigation, /\{ href: '\/documents', label: 'Documents' \}/);
   assert.match(servicePages, /getMyStudentServiceRequests/);
   assert.match(servicePages, /createStudentServiceRequest/);
   assert.match(documentsPage, /listMyCvEvidence/);
