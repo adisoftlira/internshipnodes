@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { ShieldCheck } from 'lucide-react';
+import hostMentorshipPhoto from '../../assets/home/host-mentorship-960.webp';
+import studentCollaborationPhoto from '../../assets/home/students-collaboration-960.webp';
 import { Logo } from '../shared/marks';
 import { ThemeToggle } from '../ThemeToggle';
 
@@ -11,6 +13,10 @@ const steps = [
 ];
 
 export function AuthLayout({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  const isSignup = pathname === '/signup';
+  const photo = isSignup ? studentCollaborationPhoto : hostMentorshipPhoto;
+
   return (
     <div className="reference-auth-page reference-auth">
       <main className="flex min-w-0 flex-col bg-background">
@@ -29,22 +35,26 @@ export function AuthLayout({ children }: { children: ReactNode }) {
           {children}
         </section>
       </main>
-      <aside className="flex flex-col justify-between gap-10">
-        <div>
-          <h2 className="text-sm font-semibold uppercase tracking-[0.12em] text-sidebar-foreground/80">How InternshipNode works</h2>
-          <ol className="mt-8 flex list-none flex-col gap-6 p-0">
-            {steps.map(([title, detail]) => (
-              <li key={title} className="flex flex-col gap-1.5">
-                <strong className="font-medium">{title}</strong>
-                <span className="text-sm leading-relaxed text-sidebar-foreground/75">{detail}</span>
-              </li>
-            ))}
-          </ol>
+      <aside className="auth-visual">
+        <img className="auth-visual__image" src={photo} alt="" aria-hidden="true" />
+        <div className="auth-visual__scrim" aria-hidden="true" />
+        <div className="auth-visual__content">
+          <div>
+            <h2 className="text-sm font-semibold uppercase tracking-[0.12em] text-sidebar-foreground/80">How InternshipNode works</h2>
+            <ol className="mt-8 flex list-none flex-col gap-6 p-0">
+              {steps.map(([title, detail]) => (
+                <li key={title} className="flex flex-col gap-1.5">
+                  <strong className="font-medium">{title}</strong>
+                  <span className="text-sm leading-relaxed text-sidebar-foreground/75">{detail}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+          <p className="auth-footnote flex items-start gap-2 text-sm leading-relaxed">
+            <ShieldCheck className="mt-0.5 size-4 shrink-0 text-highlight" aria-hidden />
+            Your phone number, email and documents are never shown publicly. Hosts only see them when you apply or agree to share.
+          </p>
         </div>
-        <p className="auth-footnote flex items-start gap-2 text-sm leading-relaxed">
-          <ShieldCheck className="mt-0.5 size-4 shrink-0 text-highlight" aria-hidden />
-          Your phone number, email and documents are never shown publicly. Hosts only see them when you apply or agree to share.
-        </p>
       </aside>
     </div>
   );

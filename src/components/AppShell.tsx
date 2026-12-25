@@ -157,13 +157,15 @@ function SiteHeader() {
                 <ChevronDown data-icon="inline-end" aria-hidden />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56">
-                <DropdownMenuLabel className="flex flex-col gap-0.5">
-                  <span className="truncate">{displayName}</span>
-                  <span className="text-xs font-normal text-muted-foreground">{profile?.role === 'hostSupervisor' ? 'Host supervisor' : profile?.role === 'universityCoordinator' ? 'University coordinator' : profile?.role === 'institutionAdmin' ? 'Institution administrator' : profile?.role === 'platformAdmin' ? 'Platform administrator' : 'Student'}</span>
-                </DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem render={<Link href="/profile" />}><UserRound aria-hidden /> Profile</DropdownMenuItem>
-                <DropdownMenuItem render={<Link href="/account/settings" />}><Settings aria-hidden /> Account settings</DropdownMenuItem>
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel className="flex flex-col gap-0.5">
+                    <span className="truncate">{displayName}</span>
+                    <span className="text-xs font-normal text-muted-foreground">{profile?.role === 'hostSupervisor' ? 'Host supervisor' : profile?.role === 'universityCoordinator' ? 'University coordinator' : profile?.role === 'institutionAdmin' ? 'Institution administrator' : profile?.role === 'platformAdmin' ? 'Platform administrator' : 'Student'}</span>
+                  </DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem render={<Link href="/profile" />}><UserRound aria-hidden /> Profile</DropdownMenuItem>
+                  <DropdownMenuItem render={<Link href="/account/settings" />}><Settings aria-hidden /> Account settings</DropdownMenuItem>
+                </DropdownMenuGroup>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem disabled={signOutPending} onClick={() => void handleSignOut()}><LogOut aria-hidden /> {signOutPending ? 'Signing out…' : 'Sign out'}</DropdownMenuItem>
               </DropdownMenuContent>
