@@ -187,7 +187,7 @@ export function WorkspaceLayout({ children }: { children: React.ReactNode }) {
           </div>
         </header>
         {signOutError && <p className="px-4 pt-2 text-sm text-destructive md:px-8" role="alert">{signOutError}</p>}
-        <main id="main" className="flex-1">{children}</main>
+        <main id="main" className="workspace-content flex-1">{children}</main>
       </div>
     </div>
   );
@@ -195,7 +195,7 @@ export function WorkspaceLayout({ children }: { children: React.ReactNode }) {
 
 export function WorkspaceHeader({ eyebrow, title, description, children }: { eyebrow: string; title: string; description?: string; children?: React.ReactNode }) {
   return (
-    <header className="flex flex-col gap-4 border-b px-4 py-8 md:flex-row md:items-end md:justify-between md:px-8">
+    <header className="workspace-page-header flex flex-col gap-4 border-b px-4 py-8 md:flex-row md:items-end md:justify-between md:px-8">
       <div className="flex flex-col gap-1.5">
         <p className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">{eyebrow}</p>
         <h1 className="text-3xl font-semibold text-balance">{title}</h1>

@@ -731,3 +731,473 @@
     min-height: 700px;
   }
 }
+
+/* Shared role-workspace contract: legacy page primitives inherit the current
+ * semantic palette, typography, rhythm, and responsive treatment. */
+@layer components {
+  .workspace-content {
+    min-width: 0;
+    color: var(--foreground);
+    font-family: var(--font-body), 'Instrument Sans', ui-sans-serif, system-ui, sans-serif;
+  }
+
+  .workspace-content .workspace-page-header {
+    width: min(100%, 96rem);
+    margin-inline: auto;
+    padding: 1.75rem clamp(1rem, 2.5vw, 2rem);
+    border-color: var(--border);
+  }
+
+  .workspace-content .workspace-page-header h1 {
+    margin: 0;
+    font-size: clamp(1.9rem, 2.7vw, 2.65rem);
+    font-weight: 600;
+    letter-spacing: -0.035em;
+    line-height: 1.1;
+  }
+
+  .workspace-content .workspace-page-header p {
+    line-height: 1.55;
+  }
+
+  .workspace-content .workspace-page-body > .workspace-page-header {
+    width: calc(100% + 2rem);
+    max-width: none;
+    margin: -2rem -1rem 0;
+    padding-inline: 1rem;
+  }
+
+  .workspace-content .reference-workspace {
+    display: flex;
+    width: min(100%, 96rem);
+    flex-direction: column;
+    gap: 1.5rem;
+    margin-inline: auto;
+    padding: 1.5rem clamp(1rem, 2.5vw, 2rem) 3rem;
+  }
+
+  .workspace-content .reference-workspace > .section {
+    margin-top: 0;
+  }
+
+  .workspace-content .reference-workspace > .notice-card {
+    margin-top: 0;
+  }
+
+  .workspace-content .reference-workspace .grid--wide {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+    gap: 1rem;
+  }
+
+  .workspace-content .reference-dashboard-heading {
+    align-items: flex-end;
+    padding: 0 0 1.5rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .workspace-content .reference-dashboard-heading h1 {
+    font-size: clamp(2rem, 3.4vw, 3.1rem);
+    font-weight: 600;
+    letter-spacing: -0.04em;
+    line-height: 1.05;
+  }
+
+  .workspace-content .reference-dashboard-heading h1 em {
+    color: var(--highlight);
+  }
+
+  .workspace-content .reference-dashboard-heading > div:first-child p {
+    color: var(--muted-foreground);
+    line-height: 1.6;
+  }
+
+  .workspace-content .card {
+    padding: 1.25rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xl);
+    background: var(--card);
+    color: var(--card-foreground);
+    box-shadow: none;
+  }
+
+  .workspace-content .card > h2,
+  .workspace-content .card > h3,
+  .workspace-content .section-heading h2,
+  .workspace-content .reference-workspace h2 {
+    color: var(--foreground);
+    font-family: var(--font-heading), 'Bricolage Grotesque', ui-sans-serif, system-ui, sans-serif;
+    font-size: 1.15rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.3;
+  }
+
+  .workspace-content .section-heading {
+    align-items: flex-end;
+    margin-bottom: 0.75rem;
+  }
+
+  .workspace-content .section-heading h2 {
+    font-size: 1.2rem;
+  }
+
+  .workspace-content .eyebrow,
+  .workspace-content .k {
+    color: var(--muted-foreground);
+    font-family: var(--font-body), 'Instrument Sans', ui-sans-serif, system-ui, sans-serif;
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+  }
+
+  .workspace-content .muted,
+  .workspace-content .form-hint,
+  .workspace-content .small {
+    color: var(--muted-foreground);
+  }
+
+  .workspace-content .form-hint,
+  .workspace-content .form-alert {
+    padding: 0.75rem 0.9rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--muted);
+    color: var(--foreground);
+    line-height: 1.55;
+  }
+
+  .workspace-content .form-alert,
+  .workspace-content .notice-card {
+    border-color: color-mix(in oklab, var(--warning) 42%, var(--border));
+    background: color-mix(in oklab, var(--warning) 8%, var(--card));
+  }
+
+  .workspace-content .button {
+    min-height: 2.4rem;
+    padding: 0.55rem 0.9rem;
+    border: 1px solid var(--input);
+    border-radius: var(--radius-md);
+    background: var(--card);
+    color: var(--foreground);
+    font-family: var(--font-body), 'Instrument Sans', ui-sans-serif, system-ui, sans-serif;
+    font-size: 0.85rem;
+    font-weight: 550;
+    line-height: 1.2;
+    box-shadow: none;
+    transform: none;
+  }
+
+  .workspace-content .button:hover {
+    border-color: var(--border);
+    background: var(--muted);
+    box-shadow: none;
+    transform: none;
+  }
+
+  .workspace-content .button--small {
+    min-height: 2rem;
+    padding: 0.4rem 0.7rem;
+    font-size: 0.78rem;
+  }
+
+  .workspace-content .button--primary,
+  .workspace-content .button-ink {
+    border-color: var(--primary);
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+
+  .workspace-content .button--primary:hover,
+  .workspace-content .button-ink:hover {
+    border-color: color-mix(in oklab, var(--primary) 85%, var(--foreground));
+    background: color-mix(in oklab, var(--primary) 85%, var(--foreground));
+    color: var(--primary-foreground);
+  }
+
+  .workspace-content .button--danger {
+    border-color: color-mix(in oklab, var(--destructive) 35%, transparent);
+    background: color-mix(in oklab, var(--destructive) 10%, transparent);
+    color: var(--destructive);
+  }
+
+  .workspace-content .tag {
+    min-height: 1.45rem;
+    margin: 0;
+    padding: 0.2rem 0.55rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--muted);
+    color: var(--foreground);
+    font-size: 0.7rem;
+    font-weight: 600;
+  }
+
+  .workspace-content .tag--success {
+    border-color: color-mix(in oklab, var(--success) 35%, transparent);
+    background: color-mix(in oklab, var(--success) 10%, transparent);
+    color: var(--success);
+  }
+
+  .workspace-content .tag--warning {
+    border-color: color-mix(in oklab, var(--warning) 40%, transparent);
+    background: color-mix(in oklab, var(--warning) 12%, transparent);
+    color: var(--foreground);
+  }
+
+  .workspace-content .tag--accent {
+    border-color: color-mix(in oklab, var(--destructive) 35%, transparent);
+    background: color-mix(in oklab, var(--destructive) 9%, transparent);
+    color: var(--destructive);
+  }
+
+  .workspace-content .table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xl);
+    background: var(--card);
+  }
+
+  .workspace-content .table-wrap table,
+  .workspace-content .overflow-x-auto > table {
+    width: 100%;
+    min-width: 42rem;
+    border-collapse: collapse;
+    color: var(--foreground);
+    font-size: 0.82rem;
+  }
+
+  .workspace-content .table-wrap th,
+  .workspace-content .overflow-x-auto > table th {
+    padding: 0.7rem 0.8rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--muted);
+    color: var(--muted-foreground);
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .workspace-content .table-wrap td,
+  .workspace-content .overflow-x-auto > table td {
+    padding: 0.75rem 0.8rem;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+
+  .workspace-content .table-wrap tbody tr:last-child td,
+  .workspace-content .overflow-x-auto > table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .workspace-content .table-wrap tbody tr:hover,
+  .workspace-content .overflow-x-auto > table tbody tr:hover {
+    background: color-mix(in oklab, var(--muted) 45%, transparent);
+  }
+
+  .workspace-content #student-progress .table-wrap table {
+    min-width: 68rem;
+  }
+
+  .workspace-content .reference-workspace label {
+    color: var(--foreground);
+    font-size: 0.82rem;
+    font-weight: 500;
+  }
+
+  .workspace-content .reference-workspace input:not([type='checkbox']):not([type='radio']):not([type='file']),
+  .workspace-content .reference-workspace select,
+  .workspace-content .reference-workspace textarea {
+    width: 100%;
+    min-height: 2.5rem;
+    padding: 0.55rem 0.75rem;
+    border: 1px solid var(--input);
+    border-radius: var(--radius-md);
+    background: var(--background);
+    color: var(--foreground);
+    font: inherit;
+    font-size: 0.85rem;
+  }
+
+  .workspace-content .reference-workspace textarea {
+    min-height: 5.5rem;
+    line-height: 1.5;
+  }
+
+  .workspace-content .reference-workspace input:focus-visible,
+  .workspace-content .reference-workspace select:focus-visible,
+  .workspace-content .reference-workspace textarea:focus-visible {
+    border-color: var(--ring);
+    outline: 3px solid color-mix(in oklab, var(--ring) 24%, transparent);
+    outline-offset: 0;
+  }
+
+  .workspace-content .form-row,
+  .workspace-content .form-stack {
+    gap: 1rem;
+  }
+
+  .workspace-content .detail-block {
+    border-color: var(--border);
+  }
+
+  .workspace-content .next {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.25rem;
+    margin: 0;
+    padding: 1.25rem 1.5rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xl);
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+
+  .workspace-content .next h3 {
+    margin: 0.4rem 0 0;
+    color: inherit;
+    font-size: 1.15rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.35;
+  }
+
+  .workspace-content .next p {
+    margin-top: 0.4rem;
+    color: color-mix(in oklab, var(--primary-foreground) 76%, transparent);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+
+  .workspace-content .next .k {
+    color: color-mix(in oklab, var(--primary-foreground) 70%, transparent);
+  }
+
+  .workspace-content .next .button {
+    flex: 0 0 auto;
+    border-color: var(--highlight);
+    background: var(--highlight);
+    color: var(--highlight-foreground);
+  }
+
+  .workspace-content .next .button:hover {
+    border-color: var(--highlight);
+    background: color-mix(in oklab, var(--highlight) 92%, var(--highlight-foreground));
+    color: var(--highlight-foreground);
+  }
+
+  .workspace-content .ticker,
+  .workspace-content .metric-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0;
+  }
+
+  .workspace-content .ticker > div {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 1rem 1.1rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xl);
+    background: var(--card);
+  }
+
+  .workspace-content .ticker b {
+    color: var(--foreground);
+    font-family: var(--font-heading), 'Bricolage Grotesque', ui-sans-serif, system-ui, sans-serif;
+    font-size: 1.7rem;
+    font-weight: 600;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .workspace-content .ticker span {
+    color: var(--muted-foreground);
+    font-size: 0.78rem;
+    line-height: 1.4;
+  }
+
+  .workspace-content .empty-state {
+    border: 1px dashed var(--border);
+    border-radius: var(--radius-xl);
+    background: var(--card);
+    color: var(--foreground);
+  }
+
+  @media (min-width: 768px) {
+    .workspace-content .workspace-page-body > .workspace-page-header {
+      width: calc(100% + 4rem);
+      margin-inline: -2rem;
+      padding-inline: 2rem;
+    }
+  }
+
+  @media (max-width: 900px) {
+    .workspace-content .reference-workspace .grid--wide,
+    .workspace-content .form-row {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .workspace-content .next {
+      align-items: flex-start;
+      flex-direction: column;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .workspace-content .workspace-page-header {
+      padding-block: 1.5rem;
+    }
+
+    .workspace-content .reference-workspace {
+      gap: 1.1rem;
+      padding-top: 1.1rem;
+      padding-bottom: 2rem;
+    }
+
+    .workspace-content .reference-dashboard-heading {
+      align-items: flex-start;
+      padding-bottom: 1rem;
+    }
+
+    .workspace-content .reference-dashboard-heading h1 {
+      font-size: clamp(1.8rem, 8vw, 2.5rem);
+    }
+
+    .workspace-content .reference-dashboard-heading .cluster {
+      width: 100%;
+    }
+
+    .workspace-content .reference-workspace .grid--wide {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .workspace-content .card {
+      padding: 1rem;
+    }
+
+    .workspace-content .next {
+      padding: 1rem;
+    }
+
+    .workspace-content .ticker,
+    .workspace-content .metric-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.6rem;
+    }
+
+    .workspace-content .ticker > div {
+      padding: 0.85rem;
+    }
+
+    .workspace-content .ticker b {
+      font-size: 1.45rem;
+    }
+  }
+}
