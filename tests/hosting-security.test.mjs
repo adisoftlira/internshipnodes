@@ -11,6 +11,18 @@ const indexHtml = await readFile(new URL('index.html', root), 'utf8');
 const tawkBootstrap = await readFile(new URL('public/tawk-widget.js', root), 'utf8');
 const siteLogo = await readFile(new URL('../public/PolishedInternshipNodeMonogramLogo.png', import.meta.url));
 
+async function readSourceTree(directory) {
+  const entries = await readdir(directory, { withFileTypes: true });
+  const contents = await Promise.all(entries.map(async (entry) => {
+    if (entry.isDirectory()) return readSourceTree(new URL(`${entry.name}/`, directory));
+    if (!/\.(tsx?|jsx?)$/.test(entry.name)) return [];
+    return [await readFile(new URL(entry.name, directory), 'utf8')];
+  }));
+  return contents.flat();
+}
+
+const sourceTree = await readSourceTree(new URL('../src/', import.meta.url));
+
 const headers = firebase.hosting.headers.flatMap((entry) => entry.headers);
 const header = (name) => headers.find((entry) => entry.key.toLowerCase() === name.toLowerCase())?.value;
 
@@ -41,6 +53,8 @@ test('Firebase Hosting enforces the reviewed production security headers', () =>
   assert.doesNotMatch(csp, /'unsafe-inline'|'unsafe-eval'/);
   assert.doesNotMatch(csp, /script-src[^;]*\beval\b/);
   assert.equal(frontend.some((source) => /style=\{\{/.test(source)), false);
+  assert.equal(sourceTree.some((source) => /style=\{\{/.test(source)), false);
+  assert.equal(sourceTree.some((source) => /from ['"]sonner['"]/.test(source)), false);
   assert.equal(header('X-Frame-Options'), 'DENY');
   assert.equal(header('X-Content-Type-Options'), 'nosniff');
   assert.equal(header('Referrer-Policy'), 'strict-origin-when-cross-origin');

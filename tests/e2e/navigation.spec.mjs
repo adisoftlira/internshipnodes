@@ -191,7 +191,7 @@ test('anonymous homepage renders a published image assignment with its saved alt
     contentType: 'image/svg+xml',
     body: '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="750"><rect width="1200" height="750" fill="#1d5a3c"/></svg>',
   }));
-  await mockBackend(context, { publicImages: { 'home.hero': { src: '/managed-image.svg', altText: 'Managed hero illustration', contentType: 'image/svg+xml' } } });
+  await mockBackend(context, { publicImages: { 'home.hero.redesign': { src: '/managed-image.svg', altText: 'Managed hero illustration', contentType: 'image/svg+xml' } } });
   await page.goto('/');
   const image = page.locator('.editorial-hero img.home-managed-image--hero');
   await expect(image).toHaveAttribute('alt', 'Managed hero illustration');

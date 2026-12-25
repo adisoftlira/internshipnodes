@@ -6,6 +6,7 @@ import { Logo } from './shared/marks';
 import { buttonVariants } from './ui/button';
 import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from './ui/sheet';
 import { cn } from '../lib/utils';
+import { ThemeToggle } from './ThemeToggle';
 
 type WorkspaceRole = 'student' | 'host' | 'institution';
 type WorkspaceLink = { href: string; label: string };
@@ -158,6 +159,7 @@ export function WorkspaceLayout({ children }: { children: React.ReactNode }) {
           <div className="lg:hidden"><Logo /></div>
           <p className="hidden text-sm text-muted-foreground lg:block">Workspace / {roleLabel}</p>
           <div className="flex items-center gap-2">
+            <ThemeToggle />
             <Link to="/internships" className={cn(buttonVariants({ variant: 'outline', size: 'icon' }))}>
               <Search aria-hidden />
               <span className="sr-only">Search InternshipNode</span>

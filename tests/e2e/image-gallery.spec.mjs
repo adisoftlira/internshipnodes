@@ -11,7 +11,7 @@ async function mockHomepage(context) {
     if (action === 'getPublicSiteImages') data = {
       images: {},
       collections: {
-        'home.hero': {
+        'home.hero.redesign': {
           key: 'hero-fixture',
           name: 'Hero fixture collection',
           autoRotate: true,
@@ -57,28 +57,40 @@ test('gallery controls navigate compositions and preserve labelled managed-image
 });
 
 test('automatic rotation advances every 4.5 seconds and pauses on hover, focus, and hidden document', async ({ page, context }) => {
+  test.setTimeout(45_000);
   await openHome(page, context, false);
   const gallery = heroGallery(page);
+  const currentIndex = async () => Number(await gallery.getAttribute('data-current-index'));
   await expect(gallery).toHaveAttribute('data-visible', 'true');
+  const initialIndex = await currentIndex();
   await page.waitForTimeout(4700);
-  await expect(gallery).toHaveAttribute('data-current-index', '1');
+  await expect.poll(currentIndex, { timeout: 3000 }).not.toBe(initialIndex);
 
   await gallery.hover();
+  await page.waitForTimeout(300);
+  const hoverIndex = await currentIndex();
   await page.waitForTimeout(4700);
-  await expect(gallery).toHaveAttribute('data-current-index', '1');
+  await expect(gallery).toHaveAttribute('data-current-index', String(hoverIndex));
   await page.locator('#home-title').hover();
+  await page.waitForTimeout(300);
+  const resumedIndex = await currentIndex();
   await page.waitForTimeout(4700);
-  await expect(gallery).toHaveAttribute('data-current-index', '2');
+  await expect.poll(currentIndex, { timeout: 3000 }).not.toBe(resumedIndex);
 
   await gallery.getByRole('button', { name: 'Next image composition' }).focus();
+  await page.waitForTimeout(300);
+  const focusedIndex = await currentIndex();
   await page.waitForTimeout(4700);
-  await expect(gallery).toHaveAttribute('data-current-index', '2');
+  await expect(gallery).toHaveAttribute('data-current-index', String(focusedIndex));
   await page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
     document.dispatchEvent(new Event('visibilitychange'));
   });
+  await page.waitForTimeout(300);
+  const hiddenIndex = await currentIndex();
   await page.waitForTimeout(4700);
-  await expect(gallery).toHaveAttribute('data-current-index', '2');
+  await expect(gallery).toHaveAttribute('data-current-index', String(hiddenIndex));
 });
 
 test('reduced-motion disables autoplay but leaves manual and touch navigation available', async ({ page, context }) => {

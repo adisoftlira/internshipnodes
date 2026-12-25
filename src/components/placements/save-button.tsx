@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Bookmark } from 'lucide-react';
-import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { useToast } from '../../components/ui';
 import { callApi } from '../../lib/api';
 import { useAuth } from '../../lib/AuthContext';
 import { cn } from '@/lib/utils';
@@ -13,6 +13,7 @@ type SavedState = 'idle' | 'checking' | 'ready' | 'error';
 export function SaveButton({ id, title, className, withLabel }: { id: string; title: string; className?: string; withLabel?: boolean }) {
   const { user, profile } = useAuth();
   const navigate = useNavigate();
+  const toast = useToast();
   const canSave = Boolean(user && profile?.role === 'student' && profile.status === 'active');
   const [saved, setSaved] = useState(false);
   const [state, setState] = useState<SavedState>('idle');
@@ -34,10 +35,10 @@ export function SaveButton({ id, title, className, withLabel }: { id: string; ti
     setBusy(true);
     try {
       if (saved) { await callApi('removeMySavedPlacement', { internshipId: id }); setSaved(false); toast('Removed from saved'); }
-      else { await callApi('saveMyPlacement', { internshipId: id }); setSaved(true); toast('Saved for later', { description: title }); }
+      else { await callApi('saveMyPlacement', { internshipId: id }); setSaved(true); toast(`Saved for later: ${title}`); }
       setState('ready');
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : 'This placement could not be saved.');
+      toast(cause instanceof Error ? cause.message : 'This placement could not be saved.');
       setState('error');
     } finally { setBusy(false); }
   }

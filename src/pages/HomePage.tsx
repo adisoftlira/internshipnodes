@@ -62,6 +62,9 @@ type Listing = {
 // states remain visible if published opportunities cannot be fetched.
 const emptyListings: Listing[] = [];
 const heroSrcSet = `${hero480} 480w, ${hero960} 960w, ${hero1248} 1248w`;
+// The redesigned hero uses its own media key so legacy `home.hero` artwork
+// managed for the previous layout cannot override the new photographic hero.
+const heroMediaKey = "home.hero.redesign";
 const collaborationSrcSet = `${collaboration480} 480w, ${collaboration960} 960w, ${collaboration1440} 1440w`;
 const workplaceSrcSet = `${workplace480} 480w, ${workplace960} 960w, ${workplace1440} 1440w`;
 const selectClass =
@@ -167,10 +170,10 @@ export function HomePage() {
 	const { page } = useSitePage("home");
 	const showAnnouncements = isSiteFeatureEnabled(settings, "homeAnnouncements");
 	const showNewsletter = isSiteFeatureEnabled(settings, "newsletterSignup");
-	const imageMedia = usePublicImageMedia(["home.hero"]);
-	const imageAssignment = imageMedia.images["home.hero"];
+	const imageMedia = usePublicImageMedia([heroMediaKey]);
+	const imageAssignment = imageMedia.images[heroMediaKey];
 	const heroGallery = useMemo(() => {
-		const collection = imageMedia.collections["home.hero"];
+		const collection = imageMedia.collections[heroMediaKey];
 		const fallback = {
 			key: "hero",
 			fallbackLabel:
@@ -185,7 +188,7 @@ export function HomePage() {
 		const items = collection?.items?.length
 			? collection.items.map((assignment, index) => ({
 					...fallback,
-					key: `home.hero-${index}`,
+					key: `${heroMediaKey}-${index}`,
 					assignment,
 				}))
 			: [{ ...fallback, assignment: imageAssignment }];

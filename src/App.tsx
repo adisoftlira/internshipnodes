@@ -102,15 +102,9 @@ function AppRoutes() {
   const authModalPath = `${location.pathname}?${modalUrl.toString()}`;
 
   if (isAuthRoute && standaloneRequested && !modalRequested) {
-    return <div className="auth-standalone-shell">
-      <header className="auth-standalone-shell__header">
-        <a className="auth-standalone-shell__brand" href="/" aria-label="InternshipNode home"><img src="/PolishedInternshipNodeMonogramLogo.png" alt="" /><span>InternshipNode<small>Adisoft Investment Ltd</small></span></a>
-        <a className="auth-standalone-shell__help" href="/help">Need help?</a>
-      </header>
-      <Suspense fallback={<div className="route-chunk-loading" role="status">Loading account access…</div>}>
-        {location.pathname === '/login' ? <LoginPage /> : <SignupPage />}
-      </Suspense>
-    </div>;
+    return <Suspense fallback={<div className="route-chunk-loading" role="status">Loading account access…</div>}>
+      {location.pathname === '/login' ? <LoginPage /> : <SignupPage />}
+    </Suspense>;
   }
 
   return (
