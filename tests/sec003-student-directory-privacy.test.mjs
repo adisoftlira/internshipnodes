@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 const migration = fs.readFileSync(new URL('../supabase/migrations/20261217110000_sec003_student_directory_privacy.sql', import.meta.url), 'utf8');
+const fixMigration = fs.readFileSync(new URL('../supabase/migrations/20261225120000_sec005_public_student_directory_view.sql', import.meta.url), 'utf8');
+const workflow = fs.readFileSync(new URL('../.github/workflows/apply-supabase-migrations.yml', import.meta.url), 'utf8');
+const verifier = fs.readFileSync(new URL('../scripts/verify-production-schema.sh', import.meta.url), 'utf8');
 const api = fs.readFileSync(new URL('../supabase/functions/app-api/index.ts', import.meta.url), 'utf8');
 const clientApi = fs.readFileSync(new URL('../src/lib/api.ts', import.meta.url), 'utf8');
 const profilePage = fs.readFileSync(new URL('../src/pages/ProfilePage.tsx', import.meta.url), 'utf8');
@@ -100,4 +103,14 @@ test('application API uses the projection and frontend invalidates consent-sensi
   assert.doesNotMatch(clientApi, /PUBLIC_CACHE_ACTIONS[\\s\\S]*getPublicStudentDirectory/);
   assert.doesNotMatch(clientApi, /PUBLIC_CACHE_ACTIONS[\\s\\S]*getPublicStudentProfile/);
   assert.match(profilePage, /clearApiCaches\(\)/);
+});
+
+test('SEC-005 restores the security-definer projection and is covered by release gates', () => {
+  assert.match(fixMigration, /create or replace view public\.public_student_profiles with \(security_invoker = false\)/i);
+  assert.match(fixMigration, /grant select on public\.public_student_profiles to anon, authenticated/i);
+  assert.match(fixMigration, /anon must not be able to select public\.profiles directly/i);
+  assert.match(workflow, /20261225120000_sec005_public_student_directory_view\.sql/);
+  assert.match(verifier, /20261225120000/);
+  assert.match(verifier, /security_invoker=true/);
+  assert.match(verifier, /public_student_profiles/);
 });

@@ -45,7 +45,8 @@ insert into expected_migrations(version) values
   ('20261220133200'),
   ('20261220150000'),
   ('20261222100000'),
-  ('20261224180000');
+  ('20261224180000'),
+  ('20261225120000');
 
 do $$
 declare missing text;
@@ -57,6 +58,28 @@ begin
   );
   if missing is not null then
     raise exception 'Required migration versions are missing: %', missing;
+  end if;
+end $$;
+
+do $$
+declare view_options text[];
+begin
+  select c.reloptions into view_options
+  from pg_class c
+  join pg_namespace n on n.oid = c.relnamespace
+  where n.nspname = 'public' and c.relname = 'public_student_profiles' and c.relkind = 'v';
+
+  if view_options is null then
+    raise exception 'public_student_profiles view is missing';
+  end if;
+  if 'security_invoker=true' = any(view_options) then
+    raise exception 'public_student_profiles must remain a security-definer projection';
+  end if;
+  if not has_table_privilege('anon', 'public.public_student_profiles', 'select') then
+    raise exception 'anon cannot select the public student directory projection';
+  end if;
+  if has_table_privilege('anon', 'public.profiles', 'select') then
+    raise exception 'anon can select public.profiles directly';
   end if;
 end $$;
 

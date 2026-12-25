@@ -1332,7 +1332,10 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       return await publicInsightsInFlight;
     }
     case 'getPublicStudentDirectory': {
-      let query = client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY')).from('public_student_profiles').select('*').order('display_name').limit(200);
+      // The projection view is the public boundary. Read it with the service
+      // role so anonymous directory access does not depend on base-table
+      // grants for public.profiles.
+      let query = service().from('public_student_profiles').select('*').order('display_name').limit(200);
       if (payload.region) query = query.eq('region', enumValue(payload.region, 'Region', [...REGIONS]));
       const q = payload.q ? text(payload.q, 'Search', 100).replace(/[^\p{L}\p{N}\s-]/gu, ' ').trim() : '';
       if (q) query = query.or(`display_name.ilike.%${q}%,course.ilike.%${q}%,institution_name.ilike.%${q}%,town.ilike.%${q}%,skills_and_interests.ilike.%${q}%`);
@@ -1355,7 +1358,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
     }
     case 'getPublicStudentProfile': {
       const id = uuid(payload.id, 'Student ID');
-      const { data, error } = await client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY')).from('public_student_profiles').select('*').eq('id', id).maybeSingle();
+      const { data, error } = await service().from('public_student_profiles').select('*').eq('id', id).maybeSingle();
       if (error) throw error;
       if (!data) fail(404, 'NOT_FOUND', 'This student profile is not publicly available.');
       const visibility = await service().from('profiles').select('directory_visibility').eq('id', id).maybeSingle();
