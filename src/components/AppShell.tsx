@@ -1,12 +1,25 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { NavLink, Link, useLocation } from 'react-router-dom';
+import { useEffect, useState, type ReactNode } from 'react';
+import { useLocation } from 'react-router-dom';
+import { Link } from './shared/nav';
+import { ChevronDown, LogOut, Menu, Settings, UserRound } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
-import { ProfileAvatar } from './ProfileAvatar';
-import { WorkspaceLayout } from './WorkspaceLayout';
 import { usePublishedSiteSettings } from '../lib/usePublishedSiteSettings';
 import { isSupportedSocialPlatform, isValidSocialUrl, isSiteFeatureEnabled, socialPlatformLabels, whatsappChatUrl } from '../lib/siteSettings';
-
-type Theme = 'light' | 'dark';
+import { Logo } from './shared/marks';
+import { buttonVariants } from './ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from './ui/dropdown-menu';
+import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from './ui/sheet';
+import { Separator } from './ui/separator';
+import { cn } from '../lib/utils';
+import { WorkspaceLayout } from './WorkspaceLayout';
 
 function SocialMark({ platform }: { platform: string }) {
   const paths: Record<string, string> = {
@@ -22,231 +35,50 @@ function SocialMark({ platform }: { platform: string }) {
     website: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm7.9 9h-3.1a15.7 15.7 0 0 0-1.2-5 8.1 8.1 0 0 1 4.3 5ZM12 4c.8 1.1 1.7 3.6 1.9 7h-3.8c.2-3.4 1.1-5.9 1.9-7ZM8.4 6a15.7 15.7 0 0 0-1.2 5H4.1a8.1 8.1 0 0 1 4.3-5ZM4.1 13h3.1a15.7 15.7 0 0 0 1.2 5 8.1 8.1 0 0 1-4.3-5Zm7.9 7c-.8-1.1-1.7-3.6-1.9-7h3.8c-.2 3.4-1.1 5.9-1.9 7Zm3.6-2a15.7 15.7 0 0 0 1.2-5h3.1a8.1 8.1 0 0 1-4.3 5Z',
   };
   const icon = platform === 'whatsappChannel' ? paths.whatsapp : platform === 'telegramChannel' || platform === 'telegramContact' ? paths.telegram : paths[platform] || paths.website;
-  return <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d={icon} /></svg>;
+  return <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" className="size-4"><path fill="currentColor" d={icon} /></svg>;
 }
 
-function getInitialTheme(): Theme {
-  if (typeof window === 'undefined') return 'light';
-  const stored = window.localStorage.getItem('internshipnodes:theme');
-  if (stored === 'light' || stored === 'dark') return stored;
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+const primary = [
+  { href: '/internships', label: 'Placements' },
+  { href: '/students', label: 'Students' },
+  { href: '/organizations', label: 'Organisations' },
+  { href: '/institutions', label: 'Institutions' },
+];
+
+const support = [
+  { href: '/career-support', label: 'Career Support Desk', detail: 'CV reviews, interview practice' },
+  { href: '/help', label: 'Academic Support Desk', detail: 'Proposals, dissertations, reports' },
+];
+
+function workspaceLinks(role?: string | null, active?: boolean): { href: string; label: string }[] {
+  if (!active || !role) return [{ href: '/dashboard', label: 'Account status' }];
+  if (role === 'hostSupervisor') return [{ href: '/organization', label: 'Host organisation workspace' }, { href: '/logbook', label: 'Interns & logbooks' }];
+  if (role === 'universityCoordinator' || role === 'institutionAdmin') return [{ href: '/institution', label: 'Institution workspace' }, { href: '/coordinator', label: 'Placement coordination' }, { href: '/institution-admin', label: 'Configuration & analytics' }];
+  if (role === 'platformAdmin') return [{ href: '/admin', label: 'Administration' }];
+  return [
+    { href: '/dashboard', label: 'Student workspace' },
+    { href: '/cv', label: 'CV Builder' },
+    { href: '/applications', label: 'My applications' },
+  ];
 }
 
-type NavigationIcon = 'home' | 'search' | 'cv' | 'career' | 'academic' | 'organization' | 'institution' | 'account';
-type MenuDestination = { href: string; label: string; description: string };
-type PrimaryNavigationEntry =
-  | { kind: 'link'; href: string; label: string; icon: NavigationIcon }
-  | { kind: 'menu'; label: string; icon: NavigationIcon; links: MenuDestination[]; alignEnd?: boolean };
-
-const navigationIconPaths: Record<NavigationIcon, string> = {
-  home: 'M3 10.75 12 3l9 7.75M5.5 9.5v10a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-10M9 20.5v-6h6v6',
-  search: 'M10.8 18.1a7.3 7.3 0 1 1 5.17-2.14L21 21',
-  cv: 'M7.5 3.5h6.5l4 4V20a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 20V5a1.5 1.5 0 0 1 1.5-1.5ZM14 3.8V8h4.2M8.5 12h7M8.5 15.5h7M8.5 19h4',
-  career: 'M3.5 8.5h17l-1.4 11H4.9ZM8 8.5V6.7A2.7 2.7 0 0 1 10.7 4h2.6A2.7 2.7 0 0 1 16 6.7v1.8M3.5 13.5h17M10 13.5v2h4v-2',
-  academic: 'M4 4.5h6.5A2.5 2.5 0 0 1 13 7v13a2.5 2.5 0 0 0-2.5-2.5H4ZM20 4.5h-4.5A2.5 2.5 0 0 0 13 7v13a2.5 2.5 0 0 1 2.5-2.5H20Z',
-  organization: 'M4 20.5h16M6 20.5V8.5L12 4l6 4.5v12M9 10.5h1.5M13.5 10.5H15M9 14h1.5M13.5 14H15M10 20.5v-3h4v3',
-  institution: 'm2 9 10-5 10 5-10 5-10-5Zm4 2.2v5c3.7 2.7 8.3 2.7 12 0v-5M22 9v6',
-  account: 'M20 20a8 8 0 0 0-16 0M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z',
-};
-
-function NavigationIconMark({ name }: { name: NavigationIcon }) {
-  return <svg className="navigation-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d={navigationIconPaths[name]} /></svg>;
+function isActivePath(pathname: string, href: string) {
+  return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-const footerRoutes = [
-  ['/internships', 'Find placements'], ['/deadlines', 'Deadlines'], ['/organizations', 'Host organisations'], ['/institutions', 'Institutions'],
-  ['/students', 'Student directory'], ['/insights', 'Insights'], ['/events', 'Events'], ['/resources', 'Resources'],
-  ['/about', 'About'], ['/contact', 'Contact'], ['/policies', 'Legal & Policies'], ['/privacy', 'Privacy'], ['/terms', 'Terms'],
-] as const;
-
-const accountLinks = {
-  student: [['/dashboard', 'My workspace'], ['/internships', 'Find internships'], ['/applications', 'My applications'], ['/saved-placements', 'Saved placements'], ['/academic-services', 'Academic Services'], ['/logbook', 'Digital logbook'], ['/skills', 'Skills & assessments'], ['/cv', 'CV Builder'], ['/notifications', 'Notifications'], ['/profile', 'My profile'], ['/account/settings', 'Account settings']],
-  hostSupervisor: [['/organization', 'Host workspace'], ['/logbook', 'Interns & logbooks'], ['/skills', 'Skills & endorsements'], ['/profile', 'Organisation profile'], ['/notifications', 'Notifications']],
-  universityCoordinator: [['/institution', 'Institution dashboard'], ['/coordinator', 'Coordinator dashboard'], ['/coordinator#student-progress', 'Students on placement'], ['/institution-admin', 'Configuration & analytics'], ['/assessments', 'Visits & assessments'], ['/profile', 'Institution profile'], ['/notifications', 'Notifications'], ['/account/settings', 'Account settings']],
-  institutionAdmin: [['/institution', 'Institution dashboard'], ['/institution-admin', 'Configuration & analytics'], ['/coordinator', 'Placement monitoring'], ['/profile', 'Institution profile'], ['/notifications', 'Notifications'], ['/account/settings', 'Account settings']],
-  platformAdmin: [['/admin', 'Admin dashboard'], ['/admin?section=placementRequests', 'Placement approvals'], ['/admin?section=users', 'Users & verification'], ['/admin?section=siteSettings', 'Site settings'], ['/admin?section=audit', 'Audit log']],
-} as const;
-
-export function AppShell({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>(getInitialTheme);
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [openMenu, setOpenMenu] = useState<string | null>(null);
-  const primaryNavigationRef = useRef<HTMLElement | null>(null);
-  const mobileMenuButtonRef = useRef<HTMLButtonElement | null>(null);
-  const menuTriggerRefs = useRef(new Map<string, HTMLButtonElement>());
-  const [showBrandIntro, setShowBrandIntro] = useState(true);
-  const [routeTransition, setRouteTransition] = useState(false);
-  const [signOutError, setSignOutError] = useState('');
-  const [signOutPending, setSignOutPending] = useState(false);
-  const { user, profile, signOut } = useAuth();
-  const { settings } = usePublishedSiteSettings();
+function SiteHeader() {
   const location = useLocation();
-  const isWorkspaceRoute = Boolean(user) && ['/dashboard', '/applications', '/saved-placements', '/academic-services', '/account', '/notifications', '/organization', '/coordinator', '/institution', '/supervision', '/institution-admin', '/assessments', '/logbook', '/skills', '/cv', '/report', '/profile'].some((prefix) => location.pathname === prefix || location.pathname.startsWith(`${prefix}/`));
-  const currentRoute = `${location.pathname}${location.search}${location.hash}`;
-  const previousRoute = useRef(currentRoute);
-  const authNavigationState = { backgroundLocation: location, from: currentRoute, modalHistoryEntry: true };
-  const whatsappUrl = isSiteFeatureEnabled(settings, 'whatsappContact') ? whatsappChatUrl(settings.whatsappNumber, settings.whatsappMessage) : null;
-  const footerSocialLinks = isSiteFeatureEnabled(settings, 'publicSocialLinks') ? settings.socialLinks.filter((item) => item.enabled !== false && (item.placements ?? ['footer']).includes('footer') && isSupportedSocialPlatform(item.platform) && isValidSocialUrl(item.url)).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)) : [];
+  const { pathname, key: locationKey } = location;
+  const { user, profile, signOut } = useAuth();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [signOutPending, setSignOutPending] = useState(false);
+  const [signOutError, setSignOutError] = useState('');
+  const authNavigationState = { backgroundLocation: location, from: pathname, modalHistoryEntry: true };
+  const workspaces = workspaceLinks(profile?.role, profile?.status === 'active');
+  const displayName = profile?.displayName || user?.email || '';
+  const initials = displayName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('') || 'IN';
 
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    try { window.localStorage.setItem('internshipnodes:theme', theme); } catch { /* Keep this page's selected theme. */ }
-  }, [theme]);
-
-  useEffect(() => {
-    const elements = [...document.querySelectorAll<HTMLElement>('.site-main section')];
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !('IntersectionObserver' in window)) {
-      elements.forEach((element) => element.classList.add('reveal-visible'));
-      return;
-    }
-    elements.forEach((element) => element.classList.add('reveal-ready'));
-    const observer = new IntersectionObserver((entries) => entries.forEach((entry) => {
-      if (entry.isIntersecting) {
-        entry.target.classList.add('reveal-visible');
-        observer.unobserve(entry.target);
-      }
-    }), { threshold: 0.08, rootMargin: '0px 0px -7% 0px' });
-    elements.forEach((element) => observer.observe(element));
-    return () => observer.disconnect();
-  }, [location.pathname]);
-
-  useEffect(() => { setMobileOpen(false); setOpenMenu(null); }, [location.pathname, location.search, location.hash]);
-
-  useEffect(() => {
-    const closeMenusOutsideNavigation = (event: PointerEvent) => {
-      if (!(event.target instanceof Node)) return;
-      if (primaryNavigationRef.current?.contains(event.target) || mobileMenuButtonRef.current?.contains(event.target)) return;
-      setOpenMenu(null);
-      setMobileOpen(false);
-    };
-    document.addEventListener('pointerdown', closeMenusOutsideNavigation);
-    return () => document.removeEventListener('pointerdown', closeMenusOutsideNavigation);
-  }, []);
-
-  useEffect(() => {
-    if (!openMenu && !mobileOpen) return;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      if (openMenu) {
-        const trigger = menuTriggerRefs.current.get(openMenu);
-        setOpenMenu(null);
-        trigger?.focus();
-      } else {
-        setMobileOpen(false);
-        mobileMenuButtonRef.current?.focus();
-      }
-    };
-    document.addEventListener('keydown', closeOnEscape);
-    return () => document.removeEventListener('keydown', closeOnEscape);
-  }, [openMenu, mobileOpen]);
-
-  useEffect(() => {
-    if (previousRoute.current === currentRoute) return;
-    previousRoute.current = currentRoute;
-    setRouteTransition(true);
-    const timer = window.setTimeout(() => setRouteTransition(false), 360);
-    return () => window.clearTimeout(timer);
-  }, [currentRoute]);
-
-  useEffect(() => {
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const timer = window.setTimeout(() => setShowBrandIntro(false), reduced ? 120 : 4600);
-    return () => window.clearTimeout(timer);
-  }, []);
-
-  const toggleTheme = () => setTheme((current) => current === 'dark' ? 'light' : 'dark');
-
-  const activeStudent = profile?.role === 'student' && profile.status === 'active';
-  const activeHost = profile?.role === 'hostSupervisor' && profile.status === 'active' && Boolean(profile.organizationId);
-  const activeInstitution = (profile?.role === 'universityCoordinator' || profile?.role === 'institutionAdmin') && profile.status === 'active' && Boolean(profile.institutionId);
-  const careerLinks: MenuDestination[] = [];
-  if (activeStudent) careerLinks.push(
-    { href: '/skills', label: 'Skills & assessments', description: 'Record skills and placement progress' },
-    { href: '/report', label: 'Internship report planner', description: 'Use private, browser-local report drafts' },
-  );
-  careerLinks.push(
-    { href: '/career-support', label: 'Career support', description: 'CV, applications, and placement guidance' },
-    { href: '/help', label: 'Help centre', description: 'Answers about accounts and placements' },
-    { href: '/events', label: 'Events and workshops', description: 'Browse upcoming events' },
-    { href: '/resources#connect-heading', label: 'Contact the team', description: 'Send an enquiry' },
-  );
-  const organisationLinks: MenuDestination[] = [
-    { href: '/organizations', label: 'Organisation directory', description: 'Browse public host profiles' },
-  ];
-  if (!user) organisationLinks.push(
-    { href: '/signup?role=hostSupervisor&modal=1', label: 'Register an organisation', description: 'Start the host registration workflow' },
-    { href: '/resources#connect-heading', label: 'Discuss a partnership', description: 'Send a partnership enquiry' },
-  );
-  if (activeHost) organisationLinks.push(
-    { href: '/organization', label: 'Host workspace', description: 'Manage your authorised host account' },
-    { href: '/logbook', label: 'Interns & logbooks', description: 'Review assigned placement records' },
-    { href: '/skills', label: 'Skills & endorsements', description: 'View authorised skill records' },
-  );
-  const institutionLinks: MenuDestination[] = [
-    { href: '/institutions', label: 'Institution directory', description: 'Browse public institution profiles' },
-  ];
-  if (!user) institutionLinks.push(
-    { href: '/signup?role=universityCoordinator&modal=1', label: 'Register an institution', description: 'Start the institution registration workflow' },
-    { href: '/resources#connect-heading', label: 'Discuss an institution partnership', description: 'Send a partnership enquiry' },
-  );
-  if (profile?.role === 'universityCoordinator' && activeInstitution) institutionLinks.push(
-    { href: '/coordinator', label: 'Coordinator workspace', description: 'Monitor authorised placements' },
-    { href: '/institution-admin', label: 'Institution configuration', description: 'Manage approved institution settings' },
-    { href: '/assessments', label: 'Visits & assessments', description: 'Review assigned assessment records' },
-    { href: '/supervision', label: 'Supervision workspace', description: 'Open supervision tools' },
-  );
-  if (profile?.role === 'institutionAdmin' && activeInstitution) institutionLinks.push(
-    { href: '/institution-admin', label: 'Institution configuration', description: 'Manage approved institution settings' },
-    { href: '/coordinator', label: 'Placement monitoring', description: 'Open the authorised coordinator view' },
-  );
-  const academicLinks: MenuDestination[] = [
-    { href: '/support/coursework', label: 'Coursework support', description: 'Scope, feedback, and availability' },
-    { href: '/support/research-proposal', label: 'Research proposal support', description: 'Proposal planning and feedback' },
-    { href: '/support/dissertation', label: 'Dissertation support', description: 'Planning, structure, and feedback' },
-    { href: '/support/internship-report', label: 'Internship report support', description: 'Report planning and feedback' },
-  ];
-  const navigationItems: PrimaryNavigationEntry[] = [
-    { kind: 'link', href: '/', label: 'Home', icon: 'home' },
-    { kind: 'link', href: '/internships', label: 'Find Placements', icon: 'search' },
-  ];
-  if (!user || activeStudent) navigationItems.push({ kind: 'link', href: activeStudent ? '/cv' : '/signup?role=student&modal=1', label: 'CV Builder', icon: 'cv' });
-  navigationItems.push(
-    { kind: 'menu', label: 'Career support', icon: 'career', links: careerLinks },
-    { kind: 'menu', label: 'Academic support', icon: 'academic', links: academicLinks },
-    { kind: 'menu', label: 'For Organisations', icon: 'organization', links: organisationLinks },
-    { kind: 'menu', label: 'For Institutions', icon: 'institution', links: institutionLinks, alignEnd: true },
-  );
-  if (profile?.role === 'platformAdmin' && profile.status === 'active') navigationItems.push({ kind: 'link', href: '/admin', label: 'Administration', icon: 'account' });
-  if (!user) navigationItems.push({
-    kind: 'menu', label: 'Student Account', icon: 'account', alignEnd: true,
-    links: [
-      { href: '/login?modal=1', label: 'Sign in to Student Account', description: 'Open your existing student account' },
-      { href: '/signup?role=student&modal=1', label: 'Create a student account', description: 'Start a student registration' },
-    ],
-  });
-  else if (profile?.role === 'student') navigationItems.push({
-    kind: 'menu', label: 'Student Account', icon: 'account', alignEnd: true,
-    links: profile.status === 'active'
-      ? [
-        { href: '/dashboard', label: 'Student workspace', description: 'View your placement dashboard' },
-        { href: '/profile', label: 'My profile', description: 'Review your student profile' },
-        { href: '/applications', label: 'My applications', description: 'Track applications and open details' },
-        { href: '/saved-placements', label: 'Saved placements', description: 'Review opportunities you saved' },
-        { href: '/academic-services', label: 'Academic Services', description: 'View available student support information' },
-        { href: '/cv', label: 'CV Builder', description: 'Manage private CV drafts' },
-        { href: '/skills', label: 'Skills & assessments', description: 'Track placement progress' },
-        { href: '/logbook', label: 'Digital logbook', description: 'Record placement learning' },
-        { href: '/report', label: 'Internship report planner', description: 'Open private report drafts' },
-        { href: '/notifications', label: 'Notifications', description: 'View account updates' },
-        { href: '/account/settings', label: 'Account settings', description: 'Manage your account preferences' },
-      ]
-      : [
-        { href: '/dashboard', label: 'Account status', description: 'View your current account status' },
-        { href: '/profile', label: 'My profile', description: 'Review your student profile' },
-        { href: '/notifications', label: 'Notifications', description: 'View account updates' },
-      ],
-  });
+  useEffect(() => { setMenuOpen(false); }, [locationKey, pathname]);
 
   async function handleSignOut() {
     if (signOutPending) return;
@@ -257,76 +89,243 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <>
-      {showBrandIntro && <div className="brand-intro" role="status" aria-label="Loading InternshipNode" aria-live="polite">
-        <div className="brand-intro__assembly" aria-hidden="true">
-          <span className="brand-intro__piece brand-intro__piece--top" />
-          <span className="brand-intro__piece brand-intro__piece--left" />
-          <span className="brand-intro__piece brand-intro__piece--right" />
-          <span className="brand-intro__piece brand-intro__piece--bottom" />
-          <img className="brand-intro__logo" src="/PolishedInternshipNodeMonogramLogo.png" alt="" />
-        </div>
-        <p>Connecting practical learning</p>
-      </div>}
-      {routeTransition && <div className="route-transition route-transition--visible" role="status" aria-live="polite" aria-label="Loading next page">
-        <span className="route-transition__bar" aria-hidden="true" />
-        <span className="route-transition__label">Loading next page…</span>
-      </div>}
-      {!isWorkspaceRoute && <div className="flag-strip" aria-hidden="true" />}
-      {!isWorkspaceRoute && <header className="site-header reference-header">
-        <div className="header-inner">
-          <Link className="brand" to="/" aria-label={`${settings.brandName} home`}>
-            <img className="site-logo-image" src="/PolishedInternshipNodeMonogramLogo.png" alt="" />
-            <span className="brand-text">{settings.brandName}<small>Adisoft Investment Ltd</small></span>
+    <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+      <div className="mx-auto flex h-16 max-w-7xl items-center gap-6 px-4 md:px-6">
+        <Logo />
+        <nav aria-label="Main navigation" className="hidden items-center gap-1 xl:flex">
+          {primary.map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              aria-current={isActivePath(pathname, item.href) ? 'page' : undefined}
+              className={cn(
+                'rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground',
+                isActivePath(pathname, item.href) && 'text-foreground font-medium',
+              )}
+            >
+              {item.label}
+            </Link>
+          ))}
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              className={cn(
+                'flex items-center gap-1 rounded-md px-3 py-2 text-sm text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
+                (pathname.startsWith('/support') || pathname === '/career-support' || pathname === '/help') && 'text-foreground font-medium',
+              )}
+            >
+              Support
+              <ChevronDown className="size-3.5" aria-hidden />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent className="w-72">
+              <DropdownMenuGroup>
+                {support.map((s) => (
+                  <DropdownMenuItem key={s.href} render={<Link href={s.href} />} className="flex-col items-start gap-0.5 py-2">
+                    <span className="font-medium">{s.label}</span>
+                    <span className="text-xs text-muted-foreground">{s.detail}</span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </nav>
+
+        <div className="ml-auto flex items-center gap-2">
+          <DropdownMenu>
+            <DropdownMenuTrigger className={cn(buttonVariants({ variant: 'ghost' }), 'hidden xl:inline-flex')}>
+              Workspaces
+              <ChevronDown data-icon="inline-end" aria-hidden />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-60">
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>Signed-in areas</DropdownMenuLabel>
+                {workspaces.map((w) => (
+                  <DropdownMenuItem key={w.href} render={<Link href={w.href} />}>
+                    {w.label}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Link href="/organization/requests/new" className={cn(buttonVariants({ size: 'lg' }), 'hidden px-3.5 sm:inline-flex')}>
+            Request a placement
           </Link>
-          <button ref={mobileMenuButtonRef} className="mobile-menu-button" type="button" aria-expanded={mobileOpen} aria-controls="primary-navigation" onClick={() => { if (mobileOpen) setOpenMenu(null); setMobileOpen((open) => !open); }}><span aria-hidden="true">{mobileOpen ? '×' : '☰'}</span><span className="sr-only">{mobileOpen ? 'Close menu' : 'Open menu'}</span></button>
-          <nav ref={primaryNavigationRef} id="primary-navigation" className={`primary-nav${mobileOpen ? ' primary-nav--open' : ''}`} aria-label="Main navigation">
-            {navigationItems.map((entry) => {
-              if (entry.kind === 'link') return <NavLink key={entry.label} to={entry.href} end={entry.href === '/'} onClick={() => { setOpenMenu(null); setMobileOpen(false); }} className={({ isActive }) => `nav-link nav-entry${isActive ? ' nav-link--active' : ''}`} state={entry.href.startsWith('/signup') ? authNavigationState : undefined}>
-                <NavigationIconMark name={entry.icon} /><span>{entry.label}</span>
-              </NavLink>;
-              const menuId = entry.label.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-              const isOpen = openMenu === entry.label;
-              return <div className={`nav-menu${isOpen ? ' nav-menu--open' : ''}${entry.alignEnd ? ' nav-menu--align-end' : ''}`} key={entry.label} data-navigation-menu={entry.label} onPointerEnter={(event) => { if (event.pointerType === 'mouse' && window.matchMedia('(min-width: 1121px)').matches) setOpenMenu(entry.label); }}>
-                <button ref={(node) => { if (node) menuTriggerRefs.current.set(entry.label, node); else menuTriggerRefs.current.delete(entry.label); }} id={`primary-menu-trigger-${menuId}`} className="nav-menu__trigger" type="button" aria-label={`${entry.label} menu`} aria-haspopup="true" aria-expanded={isOpen} aria-controls={`primary-menu-panel-${menuId}`} onClick={(event) => setOpenMenu((current) => current === entry.label && (window.matchMedia('(max-width: 1120px)').matches || event.detail === 0) ? null : entry.label)}>
-                  <NavigationIconMark name={entry.icon} /><span>{entry.label}</span><span className="nav-menu__chevron" aria-hidden="true">⌄</span>
-                </button>
-                <div className="nav-menu__panel" id={`primary-menu-panel-${menuId}`} role="region" aria-labelledby={`primary-menu-trigger-${menuId}`} hidden={!isOpen}>
-                  {entry.links.map(({ href, label, description }) => <NavLink key={`${href}-${label}`} to={href} state={href.startsWith('/signup') || href.startsWith('/login') ? authNavigationState : undefined} onClick={() => { setOpenMenu(null); setMobileOpen(false); }} className={({ isActive }) => isActive ? 'nav-menu__link nav-menu__link--active' : 'nav-menu__link'}><strong>{label}</strong><small>{description}</small></NavLink>)}
-                </div>
-              </div>;
-            })}
-          </nav>
-          <div className="header-actions">
-            <button className="icon-button" onClick={toggleTheme} type="button" aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} title="Switch theme"><span aria-hidden="true">◐</span></button>
-            {profile?.role === 'platformAdmin' && profile.status === 'active' && <Link className="button button--secondary button--small" to="/admin">Admin</Link>}
-            {user
-              ? <details className="account-menu">
-                <summary className="account-menu__trigger"><ProfileAvatar userId={profile?.uid} name={profile?.displayName || user.email} className="account-avatar" alt="Your profile picture" /><span className="account-menu__name">{profile?.displayName?.split(' ')[0] || 'Account'}</span><span aria-hidden="true">▾</span></summary>
-                <div className="account-menu__panel">
-                  <p className="account-menu__identity">{profile?.displayName || user.email}<small>{profile?.role === 'hostSupervisor' ? 'Host supervisor' : profile?.role === 'universityCoordinator' ? 'University coordinator' : profile?.role === 'institutionAdmin' ? 'Institution administrator' : profile?.role === 'platformAdmin' ? 'Platform administrator' : 'Student'}</small></p>
-                  {profile ? (accountLinks[profile.role] || accountLinks.student).map(([href, label]) => <Link key={`${href}-${label}`} to={href}>{label}</Link>) : <Link to="/dashboard">Account status</Link>}
-                  <button type="button" disabled={signOutPending} onClick={() => void handleSignOut()}>{signOutPending ? 'Signing out…' : 'Sign out'}</button>
-                </div>
-              </details>
-              : <><Link className="button button--secondary button--small header-signin" to="/login?modal=1" state={authNavigationState}>Sign in</Link><Link className="button button--primary button--small header-signin" to="/signup?modal=1" state={authNavigationState}>Join</Link></>}
+
+          {user ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger className={cn(buttonVariants({ variant: 'outline' }), 'h-9 gap-2 px-2')} aria-label="Account menu">
+                <span className="flex size-6 items-center justify-center rounded-full bg-highlight text-[11px] font-semibold text-highlight-foreground">{initials}</span>
+                <span className="hidden max-w-28 truncate sm:inline">{displayName.split(' ')[0] || 'Account'}</span>
+                <ChevronDown data-icon="inline-end" aria-hidden />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuLabel className="flex flex-col gap-0.5">
+                  <span className="truncate">{displayName}</span>
+                  <span className="text-xs font-normal text-muted-foreground">{profile?.role === 'hostSupervisor' ? 'Host supervisor' : profile?.role === 'universityCoordinator' ? 'University coordinator' : profile?.role === 'institutionAdmin' ? 'Institution administrator' : profile?.role === 'platformAdmin' ? 'Platform administrator' : 'Student'}</span>
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem render={<Link href="/profile" />}><UserRound aria-hidden /> Profile</DropdownMenuItem>
+                <DropdownMenuItem render={<Link href="/account/settings" />}><Settings aria-hidden /> Account settings</DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem disabled={signOutPending} onClick={() => void handleSignOut()}><LogOut aria-hidden /> {signOutPending ? 'Signing out…' : 'Sign out'}</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : (
+            <>
+              <Link href="/login?modal=1" state={authNavigationState} className={cn(buttonVariants({ variant: 'ghost' }), 'h-9')}>Sign in</Link>
+              <Link href="/signup?modal=1" state={authNavigationState} className={cn(buttonVariants({ size: 'lg' }), 'hidden h-9 sm:inline-flex')}>Join</Link>
+            </>
+          )}
+
+          <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
+            <SheetTrigger className={cn(buttonVariants({ variant: 'outline', size: 'icon-lg' }), 'xl:hidden')}>
+              <Menu aria-hidden />
+              <span className="sr-only">Open menu</span>
+            </SheetTrigger>
+            <SheetContent side="right" className="w-80 overflow-y-auto">
+              <SheetHeader>
+                <SheetTitle>Menu</SheetTitle>
+              </SheetHeader>
+              <nav aria-label="Mobile navigation" className="flex flex-col gap-1 px-4 pb-6">
+                {[...primary, ...support].map((item) => (
+                  <SheetClose key={item.href} render={<Link href={item.href} className={cn('rounded-md px-3 py-2.5 text-sm hover:bg-muted', isActivePath(pathname, item.href) && 'bg-muted font-medium')} />}>
+                    {item.label}
+                  </SheetClose>
+                ))}
+                <Separator className="my-3" />
+                {workspaces.map((item) => (
+                  <SheetClose key={item.href} render={<Link href={item.href} className="rounded-md px-3 py-2.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground" />}>
+                    {item.label}
+                  </SheetClose>
+                ))}
+                <SheetClose render={<Link href="/organization/requests/new" className={cn(buttonVariants({ size: 'lg' }), 'mt-4')} />}>
+                  Request a placement
+                </SheetClose>
+                {!user && (
+                  <div className="mt-2 flex gap-2">
+                    <SheetClose render={<Link href="/login?modal=1" state={authNavigationState} className={cn(buttonVariants({ variant: 'outline' }), 'flex-1')} />}>Sign in</SheetClose>
+                    <SheetClose render={<Link href="/signup?modal=1" state={authNavigationState} className={cn(buttonVariants(), 'flex-1')} />}>Join</SheetClose>
+                  </div>
+                )}
+              </nav>
+            </SheetContent>
+          </Sheet>
+        </div>
+      </div>
+      {signOutError && <p className="mx-auto max-w-7xl px-4 pb-2 text-sm text-destructive" role="alert">{signOutError}</p>}
+    </header>
+  );
+}
+
+const footerColumns = [
+  {
+    title: 'Students',
+    links: [
+      { href: '/internships', label: 'Browse placements' },
+      { href: '/dashboard', label: 'Your workspace' },
+      { href: '/cv', label: 'CV Builder' },
+      { href: '/career-support', label: 'Career Support Desk' },
+    ],
+  },
+  {
+    title: 'Organisations',
+    links: [
+      { href: '/organization/requests/new', label: 'Request a placement' },
+      { href: '/students', label: 'Discover students' },
+      { href: '/organization', label: 'Host workspace' },
+    ],
+  },
+  {
+    title: 'Institutions',
+    links: [
+      { href: '/institutions', label: 'Institution directory' },
+      { href: '/institution', label: 'Institution workspace' },
+      { href: '/help', label: 'Academic Support Desk' },
+    ],
+  },
+];
+
+function SiteFooter({ socialLinks, whatsappUrl }: { socialLinks: { platform: string; url: string }[]; whatsappUrl: string | null }) {
+  return (
+    <footer className="mt-24 bg-primary text-primary-foreground">
+      <div className="mx-auto grid max-w-7xl gap-12 px-4 py-14 md:grid-cols-[1.3fr_repeat(3,1fr)] md:px-6">
+        <div className="flex flex-col gap-4">
+          <Logo inverted />
+          <p className="max-w-xs text-sm leading-relaxed text-primary-foreground/70">
+            Placements, industrial training and career support for students in Uganda, with the organisations and
+            institutions that host and supervise them.
+          </p>
+          {socialLinks.length > 0 && (
+            <nav aria-label="Social media links" className="flex flex-wrap gap-3">
+              {socialLinks.map((item) => (
+                <a key={`${item.platform}-${item.url}`} href={item.url} target="_blank" rel="noopener noreferrer" aria-label={socialPlatformLabels[item.platform as keyof typeof socialPlatformLabels]} className="flex size-8 items-center justify-center rounded-md border border-primary-foreground/20 text-primary-foreground/80 transition-colors hover:bg-primary-foreground/10 hover:text-primary-foreground">
+                  <SocialMark platform={item.platform} />
+                </a>
+              ))}
+            </nav>
+          )}
+        </div>
+        {footerColumns.map((col) => (
+          <div key={col.title} className="flex flex-col gap-3">
+            <h2 className="font-sans text-sm font-medium text-primary-foreground">{col.title}</h2>
+            <ul className="flex flex-col gap-2">
+              {col.links.map((l) => (
+                <li key={l.href}>
+                  <Link href={l.href} className="text-sm text-primary-foreground/70 transition-colors hover:text-primary-foreground">
+                    {l.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
           </div>
+        ))}
+      </div>
+      <div className="border-t border-primary-foreground/10">
+        <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-6 text-xs text-primary-foreground/60 md:flex-row md:justify-between md:px-6">
+          <p>© 2026 InternshipNode. Student contact details and CVs are only shared with a student’s consent.</p>
+          <p className="flex gap-2">
+            <Link href="/privacy" className="hover:text-primary-foreground">Privacy</Link>·
+            <Link href="/terms" className="hover:text-primary-foreground">Terms</Link>·
+            <Link href="/policies" className="hover:text-primary-foreground">Data protection (DPPA 2019)</Link>
+          </p>
         </div>
-      </header>}
-      {signOutError && <p className="form-alert" role="alert">{signOutError}</p>}
-      <main className={`site-main${isWorkspaceRoute ? ' site-main--workspace' : ''}`}><WorkspaceLayout>{children}</WorkspaceLayout></main>
-      {!isWorkspaceRoute && <footer className="site-footer">
-        <div className="site-footer__inner">
-          <div className="site-footer__identity"><img className="site-footer__logo" src="/PolishedInternshipNodeMonogramLogo.png" alt="" /><div><p className="site-footer__brand">Real work. Real record.</p><p className="site-footer__subtitle">{settings.brandName} · {settings.brandSubtitle}</p></div><p className="site-footer__description">Connecting students, institutions and host organisations through structured practical learning.</p></div>
-          <div className="site-footer__column"><p className="site-footer__eyebrow">Explore</p><nav className="site-footer__links" aria-label="Footer navigation">{footerRoutes.map(([href, label]) => <Link key={href} to={href}>{label}</Link>)}{user && <><Link to="/dashboard">Workspace</Link><Link to="/profile">Profile</Link><Link to="/notifications">Notifications</Link></>}{profile?.role === 'student' && profile.status === 'active' && <><Link to="/cv">CV Builder</Link><Link to="/skills">Skills & assessments</Link><Link to="/logbook">Digital logbook</Link><Link to="/report">Report planner</Link></>}{profile?.role === 'hostSupervisor' && profile.status === 'active' && <><Link to="/organization">Host workspace</Link><Link to="/logbook">Interns & logbooks</Link></>}{profile?.role === 'universityCoordinator' && profile.status === 'active' && <><Link to="/coordinator">Coordinator workspace</Link><Link to="/institution-admin">Configuration & analytics</Link><Link to="/assessments">Visits & assessments</Link></>}{profile?.role === 'institutionAdmin' && profile.status === 'active' && <><Link to="/institution-admin">Configuration & analytics</Link><Link to="/coordinator">Placement monitoring</Link></>}{profile?.role === 'platformAdmin' && profile.status === 'active' && <Link to="/admin">Administration</Link>}</nav></div>
-          <div className="site-footer__column site-footer__connect"><p className="site-footer__eyebrow">Stay connected</p><p className="site-footer__description">Follow the InternshipNode network for new placements, programme updates, and opportunities.</p>{footerSocialLinks.length > 0 ? <nav className="site-footer__social" aria-label="Social media links">{footerSocialLinks.map((item) => <a key={`${item.platform}-${item.url}`} href={item.url} target="_blank" rel="noopener noreferrer" aria-label={socialPlatformLabels[item.platform]}><SocialMark platform={item.platform} /></a>)}</nav> : <p className="site-footer__empty">Social links will appear here when published by an administrator.</p>}</div>
-        </div>
-        <div className="site-footer__bottom"><span>{settings.footerCopyright}</span><span>Built for Uganda’s next generation of professionals.</span></div>
-      </footer>}
-      {whatsappUrl && <a className="whatsapp-float" href={whatsappUrl} target="_blank" rel="noopener noreferrer" aria-label="Chat with InternshipNode on WhatsApp" title="Open WhatsApp chat">
-        <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path fill="currentColor" d="M16.02 3.2a12.6 12.6 0 0 0-10.8 19.1L3.5 28.8l6.7-1.75A12.7 12.7 0 1 0 16.02 3.2Zm0 22.9c-1.9 0-3.76-.5-5.38-1.45l-.39-.23-3.98 1.04 1.06-3.87-.25-.4a10.5 10.5 0 1 1 8.94 4.91Zm5.76-7.87c-.32-.16-1.9-.94-2.2-1.04-.3-.11-.52-.16-.74.16-.22.32-.84 1.04-1.03 1.26-.19.21-.38.24-.7.08-.32-.16-1.35-.5-2.57-1.6-.95-.85-1.6-1.9-1.79-2.22-.19-.32-.02-.49.14-.65.14-.14.32-.38.49-.57.16-.19.21-.32.32-.54.1-.21.05-.4-.03-.56-.08-.16-.73-1.76-1-2.4-.27-.63-.53-.54-.73-.55l-.62-.01c-.22 0-.57.08-.87.4-.3.32-1.14 1.1-1.14 2.7 0 1.58 1.17 3.12 1.33 3.34.16.21 2.3 3.5 5.56 4.9.78.33 1.39.53 1.86.68.78.25 1.49.21 2.05.13.63-.1 1.9-.78 2.17-1.53.27-.75.27-1.4.19-1.53-.08-.13-.3-.21-.62-.38Z"/></svg>
-        <span>Chat with us</span>
-      </a>}
-    </>
+      </div>
+      {whatsappUrl && (
+        <a className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-full bg-highlight px-4 py-3 text-sm font-medium text-highlight-foreground shadow-lg transition-transform hover:-translate-y-0.5" href={whatsappUrl} target="_blank" rel="noopener noreferrer" aria-label="Chat with InternshipNode on WhatsApp">
+          <SocialMark platform="whatsapp" />
+          <span>Chat with us</span>
+        </a>
+      )}
+    </footer>
+  );
+}
+
+const workspacePrefixes = ['/dashboard', '/applications', '/saved-placements', '/academic-services', '/account', '/notifications', '/organization', '/coordinator', '/institution', '/supervision', '/institution-admin', '/assessments', '/logbook', '/skills', '/cv', '/report', '/profile', '/documents', '/admin'];
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  const { user } = useAuth();
+  const { settings } = usePublishedSiteSettings();
+  const isWorkspaceRoute = Boolean(user) && workspacePrefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+  const whatsappUrl = isSiteFeatureEnabled(settings, 'whatsappContact') ? whatsappChatUrl(settings.whatsappNumber, settings.whatsappMessage) : null;
+  const footerSocialLinks = isSiteFeatureEnabled(settings, 'publicSocialLinks') ? settings.socialLinks.filter((item) => item.enabled !== false && (item.placements ?? ['footer']).includes('footer') && isSupportedSocialPlatform(item.platform) && isValidSocialUrl(item.url)).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)) : [];
+
+  if (isWorkspaceRoute) {
+    return <WorkspaceLayout>{children}</WorkspaceLayout>;
+  }
+
+  return (
+    <div className="flex min-h-svh flex-col">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground"
+      >
+        Skip to content
+      </a>
+      <SiteHeader />
+      <main id="main" className="flex-1">
+        {children}
+      </main>
+      <SiteFooter socialLinks={footerSocialLinks} whatsappUrl={whatsappUrl} />
+    </div>
   );
 }

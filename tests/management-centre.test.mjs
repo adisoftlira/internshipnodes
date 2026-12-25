@@ -33,10 +33,10 @@ test('social management supports GitHub, placement, ordering and visibility', ()
 
 test('public site consumes published feature flags and keeps social labels accessible but visually icon-only', () => {
   assert.match(shell, /isSiteFeatureEnabled\(settings, 'publicSocialLinks'\)/);
-  assert.match(shell, /aria-label=\{socialPlatformLabels\[item\.platform\]\}/);
+  assert.match(shell, /aria-label=\{socialPlatformLabels\[item\.platform(?: as keyof typeof socialPlatformLabels)?\]\}/);
   assert.doesNotMatch(shell, /<SocialMark platform=\{item\.platform\} \/><span>/);
-  assert.match(home, /isSiteFeatureEnabled\(settings, 'homeAnnouncements'\)/);
-  assert.match(home, /isSiteFeatureEnabled\(settings, 'newsletterSignup'\)/);
+  assert.match(home, /isSiteFeatureEnabled\(settings, ["']homeAnnouncements["']\)/);
+  assert.match(home, /isSiteFeatureEnabled\(settings, ["']newsletterSignup["']\)/);
 });
 
 test('forward-only migration preserves the existing audited settings write path and closes direct API writes', () => {

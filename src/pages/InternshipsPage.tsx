@@ -1,43 +1,290 @@
-import { AuthLink } from '../components/AuthLink';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Button, Card, EmptyState, PageHeading, Tag, useToast } from '../components/ui';
-import { placements, type Region } from '../data/content';
+import { Search, SlidersHorizontal, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { Eyebrow } from '@/components/shared/marks';
+import { PlacementTicket, type PlacementListing } from '@/components/placements/placement-ticket';
+import { placements } from '../data/content';
 import { usePublishedRecords } from '../lib/usePublishedRecords';
 import { useAuth } from '../lib/AuthContext';
 import { callApi } from '../lib/api';
-import { usePublicImageAssignments } from '../components/WebsiteImage';
-import { InternshipImage } from '../components/InternshipImage';
-import { VerifiedBadge } from '../components/VerifiedBadge';
-import { calendarDaysUntil, formatCalendarDate } from '../lib/calendarDate';
+import { calendarDaysUntil } from '../lib/calendarDate';
+import { cn } from '@/lib/utils';
 
-type Listing = {
-  id: string; title?: string; host: string; organizationId?: string; organizationVerified?: boolean; role: string; town: string; region: Region | string; district?: string;
-  discipline?: string; institution?: string; slots: number; support: string; stipend?: string; durationWeeks?: number | null;
-  applicationDeadline?: string | null; expectedStartDate?: string | null; expectedEndDate?: string | null; publishedAt?: string | null; featured?: boolean; description?: string; requirements?: string; applicationInstructions?: string;
-};
+type Listing = PlacementListing;
+type View = 'all' | 'featured' | 'closing';
+type Sort = 'deadline' | 'newest' | 'places' | 'name';
+type GroupBy = 'none' | 'discipline' | 'location' | 'institution';
+
 const prototypeListings: Listing[] = placements.map((placement) => ({ ...placement, id: String(placement.id), title: placement.role, district: placement.town, discipline: placement.role, institution: placement.host, stipend: placement.support, durationWeeks: null, applicationDeadline: null }));
-const supportTone = (support: string): 'neutral' | 'success' | 'warning' => support === 'Paid' ? 'success' : support === 'Transport' ? 'warning' : 'neutral';
-const dateLabel = (value?: string | null) => formatCalendarDate(value, 'en-UG', 'medium') || '';
-const closingSoon = (value?: string | null) => { const daysUntil = calendarDaysUntil(value); return daysUntil !== null && daysUntil >= 0 && daysUntil <= 14; };
-function durationLabel(item: Listing) { if (item.durationWeeks && item.durationWeeks > 0) return `${item.durationWeeks} weeks`; if (!item.expectedStartDate || !item.expectedEndDate) return ''; const start = new Date(item.expectedStartDate); const end = new Date(item.expectedEndDate); const days = Math.round((end.getTime() - start.getTime()) / 86400000); return Number.isFinite(days) && days > 0 ? `${Math.max(1, Math.round(days / 7))} weeks` : ''; }
+const itemDiscipline = (item: Listing) => item.discipline || item.role;
+const itemDistrict = (item: Listing) => item.district || item.town;
+const itemInstitution = (item: Listing) => item.institution || item.host;
+const itemTitle = (item: Listing) => item.title || item.role;
+const isPaid = (item: Listing) => /paid|stipend/i.test(item.stipend || item.support || '');
+const closingSoon = (value?: string | null) => { const days = calendarDaysUntil(value); return days !== null && days >= 0 && days <= 14; };
+const toggleIn = (list: string[], set: (value: string[]) => void, value: string) => set(list.includes(value) ? list.filter((entry) => entry !== value) : [...list, value]);
 
 export function InternshipsPage() {
-  const [searchParams, setSearchParams] = useSearchParams(); const region = searchParams.get('region') || '';
-  const [queryText, setQueryText] = useState(''); const [discipline, setDiscipline] = useState(''); const [district, setDistrict] = useState(''); const [institution, setInstitution] = useState('');
-  const [view, setView] = useState<'featured' | 'latest' | 'closing' | 'all'>('all'); const [groupBy, setGroupBy] = useState<'none' | 'discipline' | 'location' | 'institution'>('none'); const [layout, setLayout] = useState<'grid' | 'list'>('grid');
-  const [applying, setApplying] = useState(''); const [appliedIds, setAppliedIds] = useState<Set<string>>(() => new Set()); const [applyError, setApplyError] = useState(''); const [reportId, setReportId] = useState(''); const [reportReason, setReportReason] = useState('inaccurate'); const [reportDetails, setReportDetails] = useState(''); const [reportError, setReportError] = useState(''); const [reportPending, setReportPending] = useState(false);
-  const showToast = useToast(); const { records: listings, loading, error, isPrototype, reload } = usePublishedRecords<Listing>('internships', prototypeListings); const { user, profile } = useAuth();
-  const imageKeys = useMemo(() => listings.flatMap((item) => [`placement:${item.id}`, ...(item.organizationId ? [`organization:${item.organizationId}`] : [])]), [listings]); const imageAssignments = usePublicImageAssignments(imageKeys);
-  const options = useMemo(() => ({ disciplines: [...new Set(listings.map((item) => item.discipline || item.role).filter(Boolean))].sort(), districts: [...new Set(listings.map((item) => item.district || item.town).filter(Boolean))].sort(), institutions: [...new Set(listings.map((item) => item.institution || item.host).filter(Boolean))].sort() }), [listings]);
-  const filtered = useMemo(() => { const q = queryText.trim().toLocaleLowerCase(); return listings.filter((item) => { const itemDiscipline = item.discipline || item.role; const itemDistrict = item.district || item.town; const itemInstitution = item.institution || item.host; const haystack = `${item.title || ''} ${item.role} ${item.host} ${item.town} ${item.region} ${itemDiscipline} ${itemInstitution}`.toLocaleLowerCase(); const matchesView = view === 'featured' ? item.featured : view === 'closing' ? closingSoon(item.applicationDeadline) : true; return matchesView && (!q || haystack.includes(q)) && (!region || item.region === region) && (!discipline || itemDiscipline === discipline) && (!district || itemDistrict === district) && (!institution || itemInstitution === institution); }).sort((a, b) => view === 'latest' ? String(b.publishedAt || '').localeCompare(String(a.publishedAt || '')) : String(a.applicationDeadline || '9999').localeCompare(String(b.applicationDeadline || '9999'))); }, [listings, queryText, region, discipline, district, institution, view]);
-  const groups = useMemo(() => { if (groupBy === 'none') return [['', filtered] as const]; const map = new Map<string, Listing[]>(); filtered.forEach((item) => { const key = groupBy === 'discipline' ? item.discipline || item.role : groupBy === 'institution' ? item.institution || item.host : `${item.district || item.town}, ${item.region}`; map.set(key, [...(map.get(key) || []), item]); }); return [...map.entries()]; }, [filtered, groupBy]);
-  async function apply(listing: Listing) { if (!user || profile?.role !== 'student' || appliedIds.has(listing.id)) return; setApplyError(''); setApplying(listing.id); try { await callApi('submitApplication', { internshipId: listing.id }); setAppliedIds((current) => new Set(current).add(listing.id)); showToast('Application submitted. You can follow its progress from your dashboard.'); } catch (cause) { setApplyError(cause instanceof Error ? cause.message : 'Your application could not be submitted.'); } finally { setApplying(''); } }
-  async function submitReport(event: React.FormEvent<HTMLFormElement>) { event.preventDefault(); if (reportPending) return; setReportPending(true); setReportError(''); try { await callApi('submitContentReport', { targetType: 'internship', targetId: reportId, reason: reportReason, details: reportDetails, email: profile?.email || '' }); showToast('Report submitted for administrator review.'); setReportId(''); setReportDetails(''); } catch (cause) { setReportError(cause instanceof Error ? cause.message : 'The report could not be submitted.'); } finally { setReportPending(false); } }
-  const activeFilters = [queryText && `Search: ${queryText}`, region && `Region: ${region}`, discipline && `Discipline: ${discipline}`, district && `District: ${district}`, institution && `Institution: ${institution}`].filter(Boolean) as string[];
-  const setRegionFilter = (value: string) => { setSearchParams((current) => { const next = new URLSearchParams(current); if (value) next.set('region', value); else next.delete('region'); return next; }); };
-  const reset = () => { setQueryText(''); setRegionFilter(''); setDiscipline(''); setDistrict(''); setInstitution(''); setView('all'); };
-  const removeFilter = (label: string) => { if (label.startsWith('Search:')) setQueryText(''); else if (label.startsWith('Region:')) setRegionFilter(''); else if (label.startsWith('Discipline:')) setDiscipline(''); else if (label.startsWith('District:')) setDistrict(''); else if (label.startsWith('Institution:')) setInstitution(''); };
-  const card = (item: Listing) => { const itemDiscipline = item.discipline || item.role; const itemDistrict = item.district || item.town; const itemInstitution = item.institution || item.host; const duration = durationLabel(item); const hasApplied = appliedIds.has(item.id); const detailPath = `/internships/${item.id}`; return <Card key={item.id} className={`placement-card ${layout === 'list' ? 'placement-card--list' : ''}`}><div className="placement-card__image"><InternshipImage assignment={imageAssignments[`placement:${item.id}`] ?? (item.organizationId ? imageAssignments[`organization:${item.organizationId}`] : undefined)} variant={layout === 'list' ? 'list' : 'card'} fallbackLabel={`Placement opportunity: ${item.title || item.role}`} /></div><div className="placement-card__body"><div className="placement-card__eyebrow"><span><Tag>{item.region}</Tag>{item.featured && <Tag tone="warning">Featured</Tag>}</span><Tag tone={supportTone(item.support)}>{item.stipend || item.support}</Tag></div><h3><Link to={detailPath}>{item.title || item.role}</Link></h3><p className="placement-card__organisation"><VerifiedBadge kind="organization" verified={item.organizationVerified === true} />{itemInstitution}</p><p className="placement-card__location">{itemDistrict}{item.region ? ` · ${item.region}` : ''}{itemDiscipline ? ` · ${itemDiscipline}` : ''}</p><div className="placement-card__facts">{dateLabel(item.applicationDeadline) && <span><small>Deadline</small><strong>{dateLabel(item.applicationDeadline)}</strong></span>}{duration && <span><small>Duration</small><strong>{duration}</strong></span>}<span><small>Availability</small><strong>{item.slots > 0 ? `${item.slots} ${item.slots === 1 ? 'slot' : 'slots'}` : 'Full'}</strong></span></div></div><div className="placement-card__actions"><Link className="button button--secondary button--small" to={detailPath}>View details</Link>{item.slots === 0 ? <Button size="small" variant="secondary" disabled>Full</Button> : !user ? <AuthLink className="button button--primary button--small" to="/login">Sign in to apply</AuthLink> : profile?.role !== 'student' ? <Button size="small" variant="secondary" disabled>Sign in with a student account to apply.</Button> : hasApplied ? <Button size="small" variant="secondary" disabled>Applied</Button> : <Button size="small" variant="primary" disabled={Boolean(applying)} onClick={() => void apply(item)}>{applying === item.id ? 'Submitting…' : 'Apply'}</Button>}<details className="placement-card__report"><summary>Report</summary>{reportId === item.id ? <form className="form-stack" onSubmit={submitReport}><label>Reason<select value={reportReason} onChange={(event) => setReportReason(event.target.value)}><option value="inaccurate">Inaccurate information</option><option value="expired">Expired or unavailable</option><option value="unsafe">Unsafe or inappropriate</option><option value="other">Other concern</option></select></label><label>Details<textarea rows={2} maxLength={2000} value={reportDetails} onChange={(event) => setReportDetails(event.target.value)} /></label>{reportError && <p className="form-alert" role="alert">{reportError}</p>}<div className="cluster"><Button type="submit" size="small" disabled={reportPending}>{reportPending ? 'Submitting…' : 'Submit report'}</Button><Button type="button" size="small" variant="quiet" disabled={reportPending} onClick={() => setReportId('')}>Cancel</Button></div></form> : <Button type="button" size="small" variant="quiet" disabled={reportPending} onClick={() => setReportId(item.id)}>Report a concern</Button>}</details></div></Card>; };
-  return <><PageHeading eyebrow="Find your next step" title="Open internships" description="Find current placements by field, location, institution, deadline, or available places." action={<div className="cluster"><Link className="button button--secondary button--small" to="/deadlines">Deadline calendar</Link><Tag tone="warning">Uganda</Tag></div>} />{isPrototype && <Card className="notice-card"><p className="muted small">These example listings are for display only and are not current opportunities.</p></Card>}<Card className="placement-filters" aria-label="Internship filters"><div className="placement-filters__top"><label>Search internships<input type="search" value={queryText} onChange={(event) => setQueryText(event.target.value)} placeholder="Role, host, town, or region" /></label><label>Discipline<select value={discipline} onChange={(event) => setDiscipline(event.target.value)}><option value="">All disciplines</option>{options.disciplines.map((item) => <option key={item}>{item}</option>)}</select></label><label>District<select value={district} onChange={(event) => setDistrict(event.target.value)}><option value="">All districts</option>{options.districts.map((item) => <option key={item}>{item}</option>)}</select></label><label>Region<select value={region} onChange={(event) => setRegionFilter(event.target.value)}><option value="">All regions</option>{['Central', 'Eastern', 'Northern', 'Western'].map((item) => <option key={item}>{item}</option>)}</select></label><label>Institution<select value={institution} onChange={(event) => setInstitution(event.target.value)}><option value="">All institutions</option>{options.institutions.map((item) => <option key={item}>{item}</option>)}</select></label></div><div className="placement-filters__bottom"><label>Group results<select value={groupBy} onChange={(event) => setGroupBy(event.target.value as typeof groupBy)}><option value="none">No grouping</option><option value="discipline">By discipline</option><option value="location">By location</option><option value="institution">By institution</option></select></label><span className="muted small">Showing approved listings from the placement team.</span></div></Card>{activeFilters.length > 0 && <div className="placement-filter-chips" aria-label="Active filters">{activeFilters.map((item) => <button type="button" className="filter-chip" key={item} onClick={() => removeFilter(item)}>{item} ×</button>)}</div>}<div className="section-heading section placement-results-heading"><div><div className="cluster" role="tablist" aria-label="Placement views">{(['featured', 'latest', 'closing', 'all'] as const).map((item) => <Button key={item} size="small" variant={view === item ? 'primary' : 'secondary'} onClick={() => setView(item)}>{item === 'all' ? 'All placements' : item === 'closing' ? 'Closing soon' : item[0].toUpperCase() + item.slice(1)}</Button>)}</div><p className="muted small mt-8" role="status">{loading ? 'Loading published internships…' : `${filtered.length} ${filtered.length === 1 ? 'placement' : 'placements'} found`}</p></div><div className="cluster"><Button size="small" variant={layout === 'grid' ? 'primary' : 'secondary'} onClick={() => setLayout('grid')}>Grid</Button><Button size="small" variant={layout === 'list' ? 'primary' : 'secondary'} onClick={() => setLayout('list')}>List</Button>{(queryText || region || discipline || district || institution || view !== 'all') && <Button size="small" variant="quiet" onClick={reset}>Clear filters</Button>}</div></div>{error && <p className="form-alert section" role="alert">Published internships could not be loaded: {error} <Button variant="quiet" size="small" onClick={reload}>Try again</Button></p>}{applyError && <p className="form-alert section" role="alert">{applyError}</p>}{groups.map(([label, items]) => <section className="section placement-results" key={label || 'all'}>{label && <div className="section-heading"><h2>{label}</h2><span className="muted small">{items.length} placements</span></div>}{items.length ? <div className={layout === 'grid' ? 'placement-grid' : 'placement-list'}>{items.map(card)}</div> : null}</section>)}{!loading && !error && filtered.length === 0 && <Card><EmptyState title="No placements match your search">Try a different keyword, location, or deadline filter.</EmptyState></Card>}</>;
+  const [searchParams, setSearchParams] = useSearchParams();
+  const region = searchParams.get('region') || '';
+  const [queryText, setQueryText] = useState('');
+  const [fields, setFields] = useState<string[]>([]);
+  const [districts, setDistricts] = useState<string[]>([]);
+  const [hosts, setHosts] = useState<string[]>([]);
+  const [paidOnly, setPaidOnly] = useState(false);
+  const [view, setView] = useState<View>('all');
+  const [groupBy, setGroupBy] = useState<GroupBy>('none');
+  const [sort, setSort] = useState<Sort>('deadline');
+  const [applying, setApplying] = useState('');
+  const [appliedIds, setAppliedIds] = useState<Set<string>>(() => new Set());
+  const [applyError, setApplyError] = useState('');
+  const [reportId, setReportId] = useState('');
+  const [reportReason, setReportReason] = useState('inaccurate');
+  const [reportDetails, setReportDetails] = useState('');
+  const [reportError, setReportError] = useState('');
+  const [reportPending, setReportPending] = useState(false);
+  const { records: listings, loading, error, isPrototype, reload } = usePublishedRecords<Listing>('internships', prototypeListings);
+  const { user, profile } = useAuth();
+
+  const options = useMemo(() => ({
+    disciplines: [...new Set(listings.map(itemDiscipline).filter(Boolean))].sort(),
+    districts: [...new Set(listings.map(itemDistrict).filter(Boolean))].sort(),
+    hosts: [...new Set(listings.map(itemInstitution).filter(Boolean))].sort(),
+  }), [listings]);
+
+  const results = useMemo(() => {
+    const term = queryText.trim().toLocaleLowerCase();
+    const list = listings.filter((item) => {
+      const haystack = `${itemTitle(item)} ${item.description || ''} ${item.host || ''} ${item.town || ''} ${item.region || ''} ${itemDiscipline(item)} ${itemInstitution(item)}`.toLocaleLowerCase();
+      const matchesView = view === 'featured' ? item.featured === true : view === 'closing' ? closingSoon(item.applicationDeadline) : true;
+      return matchesView && (!term || haystack.includes(term)) && (!region || item.region === region)
+        && (fields.length === 0 || fields.includes(itemDiscipline(item)))
+        && (districts.length === 0 || districts.includes(itemDistrict(item)))
+        && (hosts.length === 0 || hosts.includes(itemInstitution(item)))
+        && (!paidOnly || isPaid(item));
+    });
+    return [...list].sort((a, b) => {
+      if (sort === 'newest') return new Date(b.publishedAt || 0).getTime() - new Date(a.publishedAt || 0).getTime();
+      if (sort === 'places') return b.slots - a.slots;
+      if (sort === 'name') return itemTitle(a).localeCompare(itemTitle(b));
+      const da = a.applicationDeadline ? new Date(a.applicationDeadline).getTime() : Number.MAX_SAFE_INTEGER;
+      const db = b.applicationDeadline ? new Date(b.applicationDeadline).getTime() : Number.MAX_SAFE_INTEGER;
+      return da - db;
+    });
+  }, [listings, queryText, region, fields, districts, hosts, paidOnly, view, sort]);
+
+  const groups = useMemo(() => {
+    if (groupBy === 'none') return [['', results] as const];
+    const map = new Map<string, Listing[]>();
+    results.forEach((item) => {
+      const key = groupBy === 'discipline' ? itemDiscipline(item) : groupBy === 'institution' ? itemInstitution(item) : `${itemDistrict(item)}, ${item.region}`;
+      map.set(key, [...(map.get(key) || []), item]);
+    });
+    return [...map.entries()];
+  }, [results, groupBy]);
+
+  const setRegionFilter = (value: string) => setSearchParams((current) => { const next = new URLSearchParams(current); if (value) next.set('region', value); else next.delete('region'); return next; });
+  const clear = () => { setFields([]); setDistricts([]); setHosts([]); setPaidOnly(false); setQueryText(''); setRegionFilter(''); setView('all'); };
+  const activeCount = fields.length + districts.length + hosts.length + (paidOnly ? 1 : 0) + (region ? 1 : 0) + (view !== 'all' ? 1 : 0);
+
+  async function apply(listing: Listing) {
+    if (!user || profile?.role !== 'student' || appliedIds.has(listing.id)) return;
+    setApplyError(''); setApplying(listing.id);
+    try {
+      await callApi('submitApplication', { internshipId: listing.id });
+      setAppliedIds((current) => new Set(current).add(listing.id));
+    } catch (cause) { setApplyError(cause instanceof Error ? cause.message : 'Your application could not be submitted.'); }
+    finally { setApplying(''); }
+  }
+
+  async function submitReport(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if (reportPending) return;
+    setReportPending(true); setReportError('');
+    try {
+      await callApi('submitContentReport', { targetType: 'internship', targetId: reportId, reason: reportReason, details: reportDetails, email: profile?.email || '' });
+      setReportId(''); setReportDetails('');
+    } catch (cause) { setReportError(cause instanceof Error ? cause.message : 'The report could not be submitted.'); }
+    finally { setReportPending(false); }
+  }
+
+  const applyControl = (item: Listing) => {
+    const hasApplied = appliedIds.has(item.id);
+    if (item.slots === 0) return <Button size="sm" variant="outline" disabled>Full</Button>;
+    if (!user) return <Link to="/login?modal=1" className="inline-flex h-8 items-center justify-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90">Sign in to apply</Link>;
+    if (profile?.role !== 'student') return <Button size="sm" variant="outline" disabled>Student account required</Button>;
+    if (hasApplied) return <Button size="sm" variant="outline" disabled>Applied</Button>;
+    return <Button size="sm" disabled={Boolean(applying)} onClick={() => void apply(item)}>{applying === item.id ? 'Submitting…' : 'Apply'}</Button>;
+  };
+
+  const reportDialog = (item: Listing) => (
+    <Dialog open={reportId === item.id} onOpenChange={(open) => setReportId(open ? item.id : '')}>
+      <DialogTrigger render={<Button type="button" variant="ghost" size="sm" className="h-8 justify-start px-2 text-muted-foreground" />}>Report</DialogTrigger>
+      <DialogContent>
+        <form className="flex flex-col gap-4" onSubmit={submitReport}>
+          <DialogHeader>
+            <DialogTitle>Report a concern</DialogTitle>
+            <DialogDescription>Report inaccurate or unsafe listing information. An administrator reviews every report.</DialogDescription>
+          </DialogHeader>
+          <label className="flex flex-col gap-1.5 text-sm">
+            Reason
+            <select className="h-9 rounded-md border bg-card px-2 text-sm" value={reportReason} onChange={(event) => setReportReason(event.target.value)}>
+              <option value="inaccurate">Inaccurate information</option>
+              <option value="expired">Expired or unavailable</option>
+              <option value="unsafe">Unsafe or inappropriate</option>
+              <option value="other">Other concern</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1.5 text-sm">
+            Details
+            <textarea className="min-h-20 rounded-md border bg-card p-2 text-sm" rows={3} maxLength={2000} value={reportDetails} onChange={(event) => setReportDetails(event.target.value)} />
+          </label>
+          {reportError && <p className="text-sm text-destructive" role="alert">{reportError}</p>}
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={reportPending} onClick={() => setReportId('')}>Cancel</Button>
+            <Button type="submit" disabled={reportPending}>{reportPending ? 'Submitting…' : 'Submit report'}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+
+  const filters = (
+    <div className="flex flex-col gap-7">
+      <FilterGroup legend="Field">
+        {options.disciplines.map((value) => <CheckRow key={value} id={`field-${value}`} label={value} count={listings.filter((item) => itemDiscipline(item) === value).length} checked={fields.includes(value)} onChange={() => toggleIn(fields, setFields, value)} />)}
+      </FilterGroup>
+      <FilterGroup legend="District">
+        {options.districts.map((value) => <CheckRow key={value} id={`district-${value}`} label={value} count={listings.filter((item) => itemDistrict(item) === value).length} checked={districts.includes(value)} onChange={() => toggleIn(districts, setDistricts, value)} />)}
+      </FilterGroup>
+      <FilterGroup legend="Region">
+        {['Central', 'Eastern', 'Northern', 'Western'].map((value) => <CheckRow key={value} id={`region-${value}`} label={value} checked={region === value} onChange={() => setRegionFilter(region === value ? '' : value)} />)}
+      </FilterGroup>
+      <FilterGroup legend="Host organisation">
+        {options.hosts.map((value) => <CheckRow key={value} id={`host-${value}`} label={value} checked={hosts.includes(value)} onChange={() => toggleIn(hosts, setHosts, value)} />)}
+      </FilterGroup>
+      <FilterGroup legend="Stipend">
+        <CheckRow id="paid-only" label="Paid placements only" checked={paidOnly} onChange={() => setPaidOnly(!paidOnly)} />
+      </FilterGroup>
+    </div>
+  );
+
+  return (
+    <div className="mx-auto flex max-w-7xl flex-col gap-8 px-4 py-10 md:px-6 md:py-14">
+      <header className="flex flex-col gap-3">
+        <Eyebrow>Placement marketplace</Eyebrow>
+        <h1 className="text-4xl font-semibold md:text-5xl">Open placements</h1>
+        <p className="max-w-2xl leading-relaxed text-muted-foreground text-pretty">Every placement here was requested by a host organisation and reviewed by our team before it was published.</p>
+        {isPrototype && <p className="text-sm text-muted-foreground">These example listings are for display only and are not current opportunities.</p>}
+      </header>
+      <div className="grid gap-8 lg:grid-cols-[15rem_1fr]">
+        <aside aria-label="Filters" className="hidden lg:block"><div className="sticky top-24">{filters}</div></aside>
+        <div className="flex min-w-0 flex-col gap-5">
+          <div className="flex flex-col gap-3 md:flex-row md:items-center">
+            <label className="relative flex-1">
+              <span className="sr-only">Search placements</span>
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+              <Input value={queryText} onChange={(event) => setQueryText(event.target.value)} placeholder="Role, host, town or region" className="h-10 pl-9" type="search" />
+            </label>
+            <div className="flex items-center gap-2">
+              <ToggleGroup value={[view]} onValueChange={(value) => { const next = value[0] as View | undefined; if (next) setView(next); }} variant="outline" aria-label="Placement view" className="h-10">
+                <ToggleGroupItem value="all" className="h-10 px-3">All</ToggleGroupItem>
+                <ToggleGroupItem value="featured" className="h-10 px-3">Featured</ToggleGroupItem>
+                <ToggleGroupItem value="closing" className="h-10 px-3">Closing soon</ToggleGroupItem>
+              </ToggleGroup>
+              <Sheet>
+                <SheetTrigger render={<Button variant="outline" className="h-10 lg:hidden" />}>
+                  <SlidersHorizontal data-icon="inline-start" aria-hidden />
+                  Filters
+                  {activeCount > 0 && <span className="rounded-full bg-primary px-1.5 text-xs text-primary-foreground">{activeCount}</span>}
+                </SheetTrigger>
+                <SheetContent side="left" className="w-80 overflow-y-auto">
+                  <SheetHeader><SheetTitle>Filters</SheetTitle></SheetHeader>
+                  <div className="px-4 pb-8">{filters}</div>
+                </SheetContent>
+              </Sheet>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
+            <p className="text-sm text-muted-foreground" aria-live="polite" role="status">
+              {loading ? 'Loading published internships…' : <><span className="font-medium text-foreground">{results.length}</span> {results.length === 1 ? 'placement' : 'placements'}</>}
+              {activeCount > 0 && (
+                <Button variant="link" size="sm" onClick={clear} className="ml-1 h-auto px-1"><X data-icon="inline-start" aria-hidden />Clear filters</Button>
+              )}
+            </p>
+            <div className="flex flex-wrap items-center gap-4 text-sm">
+              <label className="flex items-center gap-2">
+                <span className="text-muted-foreground">Group by</span>
+                <select value={groupBy} onChange={(event) => setGroupBy(event.target.value as GroupBy)} className="h-8 rounded-md border bg-card px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  <option value="none">None</option>
+                  <option value="discipline">Field</option>
+                  <option value="location">Location</option>
+                  <option value="institution">Host organisation</option>
+                </select>
+              </label>
+              <label className="flex items-center gap-2">
+                <span className="text-muted-foreground">Sort by</span>
+                <select value={sort} onChange={(event) => setSort(event.target.value as Sort)} className="h-8 rounded-md border bg-card px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  <option value="deadline">Closing soonest</option>
+                  <option value="newest">Newest first</option>
+                  <option value="places">Most places</option>
+                  <option value="name">Title A–Z</option>
+                </select>
+              </label>
+            </div>
+          </div>
+          {error && <p className="text-sm text-destructive" role="alert">Published internships could not be loaded: {error} <Button variant="link" size="sm" onClick={reload}>Try again</Button></p>}
+          {applyError && <p className="text-sm text-destructive" role="alert">{applyError}</p>}
+          {!loading && !error && results.length === 0 && (
+            <Empty className="border border-dashed">
+              <EmptyHeader>
+                <EmptyTitle>No placements match those filters</EmptyTitle>
+                <EmptyDescription>Try another keyword or district, or remove the stipend filter.</EmptyDescription>
+              </EmptyHeader>
+              <Button variant="outline" onClick={clear}>Clear all filters</Button>
+            </Empty>
+          )}
+          {results.length > 0 && groups.map(([label, items]) => (
+            <section className="flex flex-col gap-3" key={label || 'all'}>
+              {label && <div className="flex items-baseline justify-between pt-2"><h2 className="text-lg font-semibold">{label}</h2><span className="text-xs text-muted-foreground">{items.length} placements</span></div>}
+              <ul className="flex flex-col gap-3">
+                {items.map((item) => (
+                  <li key={item.id}>
+                    <PlacementTicket placement={item} panelAction={<>{applyControl(item)}{reportDialog(item)}</>} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+          <p className="pt-4 text-sm text-muted-foreground">Looking ahead? <Link to="/deadlines" className="underline underline-offset-4">Check the deadline calendar</Link>.</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function FilterGroup({ legend, children }: { legend: string; children: React.ReactNode }) {
+  return (
+    <fieldset className="flex flex-col gap-2.5">
+      <legend className="mb-2.5 text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">{legend}</legend>
+      {children}
+    </fieldset>
+  );
+}
+
+function CheckRow({ id, label, count, checked, onChange }: { id: string; label: string; count?: number; checked: boolean; onChange: () => void }) {
+  return (
+    <div className={cn('flex items-center gap-2.5', count === 0 && 'opacity-50')}>
+      <Checkbox id={id} checked={checked} onCheckedChange={onChange} />
+      <Label htmlFor={id} className="flex-1 font-normal">{label}</Label>
+      {count !== undefined && <span className="text-xs tabular-nums text-muted-foreground">{count}</span>}
+    </div>
+  );
 }

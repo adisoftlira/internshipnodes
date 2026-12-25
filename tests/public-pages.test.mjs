@@ -34,9 +34,8 @@ test('contact page submits validated enquiries through submitEnquiry', () => {
 test('public navigation and homepage expose the dedicated support destinations', () => {
   assert.match(shell, /href: '\/career-support'/);
   assert.match(shell, /href: '\/help'/);
-  assert.match(shell, /href: '\/support\/coursework'/);
-  assert.match(home, /to="\/career-support"/);
-  assert.match(home, /to="\/support\/coursework"/);
+  assert.match(home, /href="\/career-support"/);
+  assert.match(home, /href="\/support\/coursework"/);
 });
 
 test('placement detail uses live account and listing state instead of interactive mock previews', () => {

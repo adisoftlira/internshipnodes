@@ -1,8 +1,13 @@
 import { AuthLink } from '../components/AuthLink';
 import { StudentServiceAdminQueue } from './StudentServiceRequestsPage';
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Button, Card, EmptyState, MetricCard, PageHeading, Tag, useToast } from '../components/ui';
+import { Lock, ShieldCheck } from 'lucide-react';
+import { Button, Card, EmptyState, Tag, useToast } from '../components/ui';
+import { AdminWorkspace } from '../components/admin/admin-workspace';
+import { Panel, SectionLabel, StatTile } from '../components/shared/panels';
+import { InlineError } from '../components/shared/states';
+import { Spinner } from '../components/ui/spinner';
 import { useAuth, type AccountRole } from '../lib/AuthContext';
 import { callApi as callAdminApi, clearApiCaches } from '../lib/api';
 import { formatCalendarDate } from '../lib/calendarDate';
@@ -49,6 +54,32 @@ const sections: { id: Section; label: string }[] = [
   { id: 'operations', label: 'Applications & progress' }, { id: 'users', label: 'Users' }, { id: 'partners', label: 'Partners & affiliations' }, { id: 'skills', label: 'Skills & endorsements' }, { id: 'media', label: 'Media library' },
   { id: 'content', label: 'Public content' }, { id: 'legalPolicies', label: 'Legal & Policies' }, { id: 'email', label: 'Email management' }, { id: 'sitePages', label: 'Site pages' }, { id: 'siteSettings', label: 'Website content & appearance' }, { id: 'featureManagement', label: 'Feature management' }, { id: 'enquiries', label: 'Enquiries' }, { id: 'audit', label: 'Audit log' },
 ];
+const sectionMeta: Record<Section, { eyebrow: string; description: string }> = {
+  overview: { eyebrow: 'Operations', description: 'Review records, publish approved opportunities, and maintain the platform from one protected workspace.' },
+  reports: { eyebrow: 'Operations', description: 'Search and filter records on the server, then export every matching page with exact totals.' },
+  health: { eyebrow: 'Operations', description: 'Watch delivery, integration, and background job signals across the running platform.' },
+  logbookOversight: { eyebrow: 'Placements', description: 'Monitor authoritative daily records, attendance, and weekly reports across active placements.' },
+  universityOversight: { eyebrow: 'Placements', description: 'Follow supervision coverage and visit records for each institution cohort.' },
+  assessmentOversight: { eyebrow: 'Placements', description: 'Review assessment progress and competency evidence recorded during placements.' },
+  notificationOperations: { eyebrow: 'Platform', description: 'Inspect notification intent, delivery state, and account-level preferences.' },
+  integrationOperations: { eyebrow: 'Platform', description: 'Review integration endpoints and bulk data-exchange job status without exposing credentials.' },
+  hostWorkflows: { eyebrow: 'Placements', description: 'Work through host reports, support cases, and requested placement changes.' },
+  placementRequests: { eyebrow: 'Placements', description: 'Review host requests, ask for clarification, then approve them into draft listings.' },
+  internships: { eyebrow: 'Placements', description: 'Create, edit, publish, archive, and retire placement opportunities.' },
+  operations: { eyebrow: 'Placements', description: 'Follow applications and placement progress across the network.' },
+  users: { eyebrow: 'People', description: 'Manage roles, verified affiliations, account status, and administrator access.' },
+  partners: { eyebrow: 'People', description: 'Verify host organisations and institutions before linking them to accounts.' },
+  skills: { eyebrow: 'People', description: 'Review the skill catalogue and supervisor endorsements.' },
+  content: { eyebrow: 'Platform', description: 'Draft, review, publish, and retire public content collections.' },
+  media: { eyebrow: 'Platform', description: 'Manage public imagery, alt text, and placement image assignments.' },
+  email: { eyebrow: 'Platform', description: 'Manage templates, campaigns, one-off messages, and delivery status.' },
+  sitePages: { eyebrow: 'Platform', description: 'Edit the structured page copy used across the public site.' },
+  siteSettings: { eyebrow: 'Platform', description: 'Publish brand, navigation, homepage, and regional copy from one validated record.' },
+  legalPolicies: { eyebrow: 'Platform', description: 'Publish policy versions and review acceptance records.' },
+  featureManagement: { eyebrow: 'Platform', description: 'Enable or disable eligible public features; protected controls always stay on.' },
+  enquiries: { eyebrow: 'Platform', description: 'Respond to contact and partnership requests submitted through the public site.' },
+  audit: { eyebrow: 'Platform', description: 'Search the append-only record of administrator and system actions.' },
+};
 const listingDefaults = { title: '', host: '', organizationId: '', role: '', town: '', region: 'Central', support: 'Unpaid', slots: '1', durationWeeks: '', applicationDeadline: '', expectedStartDate: '', expectedEndDate: '', supervisorName: '', coordinatorVisitWeek: '', coordinatorVisitPurpose: '', description: '', requirements: '', status: 'draft', imageAssetId: '', originalImageAssetId: '', imageAssetPublished: 'false' };
 const contentDefaults: Record<ContentCollection, Record<string, string>> = {
   events: { title: '', startAt: '', venue: '', category: '', description: '', status: 'draft' },
@@ -114,6 +145,20 @@ function currentUserLabel(row: Row) { return asString(row.displayName) || asStri
 function isProtectedAdminIdentity(value: { protectedAdmin?: unknown }) { return value.protectedAdmin === true; }
 function isProtectedAdminRow(row: Row, accounts: readonly AdminAccount[]) {
   return row.protectedAdmin === true || accounts.some((account) => account.uid === row.id && account.protectedAdmin === true);
+}
+
+function AdminGate({ title, description, action }: { title: string; description: string; action?: ReactNode }) {
+  return (
+    <div className="mx-auto flex min-h-[60svh] w-full max-w-xl flex-col items-center justify-center gap-5 px-4 py-16 text-center">
+      <span className="flex size-14 items-center justify-center rounded-2xl border bg-card"><Lock className="size-6" aria-hidden /></span>
+      <div className="flex flex-col gap-2">
+        <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">Restricted area</p>
+        <h1 className="text-3xl font-semibold text-balance">{title}</h1>
+        <p className="leading-relaxed text-muted-foreground text-pretty">{description}</p>
+      </div>
+      {action}
+    </div>
+  );
 }
 
 export function AdminPage() {
@@ -251,9 +296,9 @@ export function AdminPage() {
   }, [data.internships, search]);
 
   if (authLoading) return <Card role="status" aria-live="polite"><p>Checking your account permissions…</p></Card>;
-  if (!configured) return <Card className="notice-card" role="alert"><PageHeading eyebrow="Administration" title="Admin setup required" description="Administrator sign-in is temporarily unavailable." /><p className="muted">Please try again later or contact the platform team for help.</p></Card>;
-  if (!user) return <Card className="notice-card"><PageHeading eyebrow="Restricted area" title="Sign in required" description="Only authorized platform administrators can access this dashboard." /><p className="muted">{authError || 'Sign in with your authorized administrator account to continue.'}</p><AuthLink className="button button--primary button button--primary mt-14" to="/login" >Go to sign in</AuthLink></Card>;
-  if (!verified) return <Card className="notice-card" role="alert"><PageHeading eyebrow="Restricted area" title="Access denied" description="Your account does not have active administrator access." /><p className="muted">{authError || 'Contact the platform team if you believe this is an error.'}</p></Card>;
+  if (!configured) return <AdminGate title="Admin setup required" description="Administrator sign-in is temporarily unavailable. Please try again later or contact the platform team for help." />;
+  if (!user) return <AdminGate title="Sign in required" description={authError || 'Sign in with your authorized administrator account to continue.'} action={<AuthLink className="inline-flex h-9 items-center rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90" to="/login">Go to sign in</AuthLink>} />;
+  if (!verified) return <AdminGate title="Access denied" description={authError || 'Your account does not have active administrator access. Contact the platform team if you believe this is an error.'} />;
 
   async function saveListing(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -466,64 +511,74 @@ export function AdminPage() {
     const completedPlacements = data.metrics.placements?.byStatus?.completed ?? 0;
     const activePlacements = data.metrics.placements?.byStatus?.active ?? 0;
     const pendingRegistrations = data.users.filter((item) => item.status === 'pending' && ['hostSupervisor', 'universityCoordinator'].includes(asString(item.role))).sort((a, b) => dateTimestamp(b.createdAt) - dateTimestamp(a.createdAt));
+    const attentionRows = [
+      { label: 'Applications', value: pendingApps },
+      { label: 'Host placement requests', value: requestQueue },
+      { label: 'Logbook entries', value: pendingLogs },
+      { label: 'New enquiries', value: newEnquiries },
+      { label: 'Draft internship listings', value: draftListings },
+    ];
     return <>
-      <p className="form-hint">Overview totals and status breakdowns come from the administrator database aggregate. Operational lists are intentionally bounded recent summaries; use Reports &amp; search for complete cursor-paginated collections.</p>
-      <div className="admin-metrics">
-        <MetricCard label="Students" value={studentMetric?.students ?? studentMetric?.byRole?.student ?? 0} note="All profiles whose current role is student" />
-        <MetricCard label="Students placed / seeking" value={`${studentMetric?.placedStudents ?? 0} / ${studentMetric?.seekingStudents ?? 0}`} note="Distinct learners with active/completed placement records vs remaining student profiles" />
-        <MetricCard label="Registered accounts" value={data.metrics.users?.total ?? 0} note="Exact database total" />
-        <MetricCard label="Published listings / open slots" value={`${data.metrics.internships?.byStatus?.published ?? 0} / ${data.metrics.internships?.availableSlots ?? 0}`} note={`${draftListings} drafts; slots reflect the current published listing records`} />
-        <MetricCard label="Host organisations pending review" value={pendingOrganizations} note={`${data.metrics.organizations?.byStatus?.verified ?? 0} verified`} />
-        <MetricCard label="Institutions pending review" value={pendingInstitutions} note={`${data.metrics.institutions?.byStatus?.verified ?? 0} verified`} />
-        <MetricCard label="Applications by status" value={data.metrics.applications?.total ?? 0} note={applicationStatusSummary} />
-        <MetricCard label="Applications to review" value={pendingApps} note="Applied, under review, or shortlisted" />
-        <MetricCard label="Host placement requests" value={requestQueue} note="Awaiting administrator review" />
-        <MetricCard label="Verified hosts" value={data.metrics.organizations?.byStatus?.verified ?? 0} note="Verified organisation records" />
-        <MetricCard label="Active / completed placements" value={`${activePlacements} / ${completedPlacements}`} note="Database-wide placement status totals" />
-        <MetricCard label="Logbook review activity" value={data.metrics.logbookEntries?.total ?? 0} note={`${pendingLogs} pending · ${data.metrics.logbookEntries?.byStatus?.returned ?? 0} returned · ${data.metrics.logbookEntries?.byStatus?.signed ?? 0} signed`} />
-        <MetricCard label="Registration reviews" value={pendingRegistrations.length} note="Host and university accounts pending" />
-        <MetricCard label="Verified institutions" value={data.metrics.institutions?.byStatus?.verified ?? 0} note="Verified institution records" />
-        <MetricCard label="Open enquiries" value={newEnquiries} note="Submitted contact and partnership requests" />
-      </div>
-      <section className="section">
-        <Card className="stack">
-          <div className="cluster cluster--between">
-            <div><h2>Registration review queue</h2><p className="muted small">Review submitted details and private verification documents before activating privileged account access.</p></div>
-            <Tag tone={pendingRegistrations.length ? 'warning' : 'success'}>{pendingRegistrations.length} pending</Tag>
-          </div>
-          {pendingRegistrations.length ? <div className="table-wrap"><table>
-            <thead><tr><th>Applicant</th><th>Requested access</th><th>Affiliation</th><th>Submitted</th><th>Verification document</th><th>Decision</th></tr></thead>
-            <tbody>{pendingRegistrations.map((item) => {
-              const role = asString(item.role);
-              const affiliation = role === 'hostSupervisor' ? asString(item.organizationName, asString(item.organizationId, '—')) : asString(item.institutionName, asString(item.institutionId, '—'));
-              const noteKey = `registration-${item.id}`;
-              return <tr key={item.id}>
-                <td><strong>{currentUserLabel(item)}</strong><br /><span className="muted small">{asString(item.email)} · {asString(item.phone)}</span></td>
-                <td>{roleLabels[role as AccountRole] ?? role}</td>
-                <td>{affiliation}<br /><span className="muted small">{asString(item.town)} · {asString(item.region)} · {asString(item.contactEmail)}</span></td>
-                <td>{dateLabel(item.createdAt)}</td>
-                <td>{['hostSupervisor', 'universityCoordinator'].includes(role) ? <Button size="small" variant="secondary" disabled={Boolean(openingVerificationDocumentId)} onClick={() => void openVerificationDocument(item.id)}>{openingVerificationDocumentId === item.id ? 'Opening…' : 'Review document'}</Button> : <span className="muted">Not required</span>}</td>
-                <td><label className="sr-only" htmlFor={noteKey}>Review reason for {currentUserLabel(item)}</label><textarea id={noteKey} rows={2} maxLength={1500} placeholder="Optional approval note; required for rejection" value={reviewNotes[noteKey] ?? ''} onChange={(event) => setReviewNotes({ ...reviewNotes, [noteKey]: event.target.value })} /><div className="cluster"><Button size="small" variant="primary" onClick={() => { if (window.confirm(`Approve ${currentUserLabel(item)}? This verifies the linked affiliation and activates the account.`)) void runCallable('reviewRegistration', { uid: item.id, decision: 'approved', note: reviewNotes[noteKey] ?? '' }, 'Registration approved.'); }}>Approve</Button><Button size="small" variant="danger" onClick={() => { if (!(reviewNotes[noteKey] ?? '').trim()) { setActionErrorText('Enter a rejection reason before rejecting a registration.'); return; } if (window.confirm(`Reject ${currentUserLabel(item)}? The account and linked affiliation will remain inaccessible.`)) void runCallable('reviewRegistration', { uid: item.id, decision: 'rejected', note: reviewNotes[noteKey] ?? '' }, 'Registration rejected.'); }}>Reject</Button></div></td>
-              </tr>;
-            })}</tbody>
-          </table></div> : <EmptyState title="No pending registrations">New host and university registrations will appear here after email confirmation.</EmptyState>}
-          <p className="form-hint">Private verification files open through short-lived signed URLs. Student profiles activate after email confirmation; staff and coordinator registrations remain pending until an administrator approves them.</p>
-        </Card>
+      <p className="text-sm leading-relaxed text-muted-foreground">Overview totals and status breakdowns come from the administrator database aggregate. Operational lists are intentionally bounded recent summaries; use Reports &amp; search for complete cursor-paginated collections.</p>
+      <section className="flex flex-col gap-3" aria-label="People and partner metrics">
+        <SectionLabel>People and partners</SectionLabel>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <StatTile label="Students" value={studentMetric?.students ?? studentMetric?.byRole?.student ?? 0} hint="All profiles whose current role is student" />
+          <StatTile label="Students placed / seeking" value={`${studentMetric?.placedStudents ?? 0} / ${studentMetric?.seekingStudents ?? 0}`} hint="Learners with active or completed placements vs remaining student profiles" />
+          <StatTile label="Registered accounts" value={data.metrics.users?.total ?? 0} hint="Exact database total" />
+          <StatTile label="Host organisations pending review" value={pendingOrganizations} hint={`${data.metrics.organizations?.byStatus?.verified ?? 0} verified`} />
+          <StatTile label="Institutions pending review" value={pendingInstitutions} hint={`${data.metrics.institutions?.byStatus?.verified ?? 0} verified`} />
+        </div>
       </section>
-      <section className="section grid grid--two" aria-label="Review queues and recent activity">
-        <Card className="stack">
-          <div className="cluster cluster--between"><h2>Awaiting attention</h2><Tag tone="warning">Review queue</Tag></div>
-          <div className="queue-row"><span>Applications</span><strong>{pendingApps}</strong></div>
-          <div className="queue-row"><span>Host placement requests</span><strong>{requestQueue}</strong></div>
-          <div className="queue-row"><span>Logbook entries</span><strong>{pendingLogs}</strong></div>
-          <div className="queue-row"><span>New enquiries</span><strong>{newEnquiries}</strong></div>
-          <div className="queue-row"><span>Draft internship listings</span><strong>{draftListings}</strong></div>
-          <p className="form-hint">Reports and placement data will return after the fresh PostgreSQL backend is implemented. The Phase 1 cleanup does not provide replacement data services.</p>
-        </Card>
-        <Card className="stack">
-          <div className="cluster cluster--between"><h2>Recent admin activity</h2><Button size="small" variant="quiet" onClick={() => setSection('audit')}>Open audit log</Button></div>
-          {data.auditLogs.length ? data.auditLogs.slice().sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? ''))).slice(0, 8).map((item) => <div className="activity-row" key={item.id}><strong>{displayStatus(item.action)}</strong><span className="muted small">{asString(item.targetType)} · {asString(item.targetId)}</span><time className="muted small">{dateLabel(item.createdAt)}</time></div>) : <EmptyState title="No admin actions recorded yet">Important actions will appear here after the first audited changes.</EmptyState>}
-        </Card>
+      <section className="flex flex-col gap-3" aria-label="Placement metrics">
+        <SectionLabel>Placements</SectionLabel>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <StatTile label="Published listings / open slots" value={`${data.metrics.internships?.byStatus?.published ?? 0} / ${data.metrics.internships?.availableSlots ?? 0}`} hint={`${draftListings} drafts; slots reflect current published listings`} />
+          <StatTile label="Active / completed placements" value={`${activePlacements} / ${completedPlacements}`} hint="Database-wide placement status totals" />
+          <StatTile label="Applications by status" value={data.metrics.applications?.total ?? 0} hint={applicationStatusSummary} />
+          <StatTile label="Applications to review" value={pendingApps} hint="Applied, under review, or shortlisted" />
+          <StatTile label="Host placement requests" value={requestQueue} hint="Awaiting administrator review" />
+        </div>
+      </section>
+      <section className="flex flex-col gap-3" aria-label="Review and verification metrics">
+        <SectionLabel>Review and verification</SectionLabel>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <StatTile label="Logbook review activity" value={data.metrics.logbookEntries?.total ?? 0} hint={`${pendingLogs} pending · ${data.metrics.logbookEntries?.byStatus?.returned ?? 0} returned · ${data.metrics.logbookEntries?.byStatus?.signed ?? 0} signed`} />
+          <StatTile label="Registration reviews" value={pendingRegistrations.length} hint="Host and university accounts pending" />
+          <StatTile label="Verified hosts" value={data.metrics.organizations?.byStatus?.verified ?? 0} hint="Verified organisation records" />
+          <StatTile label="Verified institutions" value={data.metrics.institutions?.byStatus?.verified ?? 0} hint="Verified institution records" />
+          <StatTile label="Open enquiries" value={newEnquiries} hint="Submitted contact and partnership requests" />
+        </div>
+      </section>
+      <Panel title="Registration review queue" description="Review submitted details and private verification documents before activating privileged account access." action={<Tag tone={pendingRegistrations.length ? 'warning' : 'success'}>{pendingRegistrations.length} pending</Tag>}>
+        {pendingRegistrations.length ? <div className="table-wrap"><table>
+          <thead><tr><th>Applicant</th><th>Requested access</th><th>Affiliation</th><th>Submitted</th><th>Verification document</th><th>Decision</th></tr></thead>
+          <tbody>{pendingRegistrations.map((item) => {
+            const role = asString(item.role);
+            const affiliation = role === 'hostSupervisor' ? asString(item.organizationName, asString(item.organizationId, '—')) : asString(item.institutionName, asString(item.institutionId, '—'));
+            const noteKey = `registration-${item.id}`;
+            return <tr key={item.id}>
+              <td><strong>{currentUserLabel(item)}</strong><br /><span className="muted small">{asString(item.email)} · {asString(item.phone)}</span></td>
+              <td>{roleLabels[role as AccountRole] ?? role}</td>
+              <td>{affiliation}<br /><span className="muted small">{asString(item.town)} · {asString(item.region)} · {asString(item.contactEmail)}</span></td>
+              <td>{dateLabel(item.createdAt)}</td>
+              <td>{['hostSupervisor', 'universityCoordinator'].includes(role) ? <Button size="small" variant="secondary" disabled={Boolean(openingVerificationDocumentId)} onClick={() => void openVerificationDocument(item.id)}>{openingVerificationDocumentId === item.id ? 'Opening…' : 'Review document'}</Button> : <span className="muted">Not required</span>}</td>
+              <td><label className="sr-only" htmlFor={noteKey}>Review reason for {currentUserLabel(item)}</label><textarea id={noteKey} rows={2} maxLength={1500} placeholder="Optional approval note; required for rejection" value={reviewNotes[noteKey] ?? ''} onChange={(event) => setReviewNotes({ ...reviewNotes, [noteKey]: event.target.value })} /><div className="cluster"><Button size="small" variant="primary" onClick={() => { if (window.confirm(`Approve ${currentUserLabel(item)}? This verifies the linked affiliation and activates the account.`)) void runCallable('reviewRegistration', { uid: item.id, decision: 'approved', note: reviewNotes[noteKey] ?? '' }, 'Registration approved.'); }}>Approve</Button><Button size="small" variant="danger" onClick={() => { if (!(reviewNotes[noteKey] ?? '').trim()) { setActionErrorText('Enter a rejection reason before rejecting a registration.'); return; } if (window.confirm(`Reject ${currentUserLabel(item)}? The account and linked affiliation will remain inaccessible.`)) void runCallable('reviewRegistration', { uid: item.id, decision: 'rejected', note: reviewNotes[noteKey] ?? '' }, 'Registration rejected.'); }}>Reject</Button></div></td>
+            </tr>;
+          })}</tbody>
+        </table></div> : <EmptyState title="No pending registrations">New host and university registrations will appear here after email confirmation.</EmptyState>}
+        <p className="text-xs leading-relaxed text-muted-foreground">Private verification files open through short-lived signed URLs. Student profiles activate after email confirmation; staff and coordinator registrations remain pending until an administrator approves them.</p>
+      </Panel>
+      <section className="grid gap-6 lg:grid-cols-2" aria-label="Review queues and recent activity">
+        <Panel title="Awaiting attention" action={<Tag tone="warning">Review queue</Tag>}>
+          <ul className="flex flex-col">
+            {attentionRows.map((row) => <li key={row.label} className="flex items-center justify-between gap-3 border-b py-2.5 text-sm last:border-0"><span>{row.label}</span><strong className="tabular-nums">{row.value}</strong></li>)}
+          </ul>
+          <p className="text-xs leading-relaxed text-muted-foreground">Use Reports &amp; search for complete cursor-paginated collections and CSV exports.</p>
+        </Panel>
+        <Panel title="Recent admin activity" action={<Button size="small" variant="quiet" onClick={() => setSection('audit')}>Open audit log</Button>}>
+          {data.auditLogs.length ? <div className="flex flex-col">{data.auditLogs.slice().sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? ''))).slice(0, 8).map((item) => <div className="flex flex-col gap-0.5 border-b py-2.5 last:border-0" key={item.id}><strong className="text-sm">{displayStatus(item.action)}</strong><span className="text-xs text-muted-foreground">{asString(item.targetType)} · {asString(item.targetId)}</span><time className="text-xs text-muted-foreground">{dateLabel(item.createdAt)}</time></div>)}</div> : <EmptyState title="No admin actions recorded yet">Important actions will appear here after the first audited changes.</EmptyState>}
+        </Panel>
       </section>
     </>;
   }
@@ -749,14 +804,28 @@ export function AdminPage() {
   }
 
   const sectionContent: Record<Section, () => React.ReactNode> = { overview: () => <>{renderOverview()}<StudentServiceAdminQueue /></>, reports: renderReports, health: () => <AdminOperationalHealth />, logbookOversight: () => <AdminLogbookOversight verified={verified} />, universityOversight: () => <AdminOperationalCenter category="supervision" />, assessmentOversight: () => <AdminOperationalCenter category="assessments" />, notificationOperations: () => <AdminOperationalCenter category="notifications" />, integrationOperations: () => <AdminOperationalCenter category="integrations" />, hostWorkflows: () => <AdminWorkflowQueues />, placementRequests: renderPlacementRequests, internships: renderInternships, operations: renderOperations, users: renderUsers, partners: renderPartners, skills: renderSkills, content: renderContent, legalPolicies: () => <AdminLegalPoliciesPage />, media: () => <AdminMediaLibrary />, email: () => <AdminEmailManagement />, sitePages: () => <AdminSitePagesPanel />, siteSettings: renderSiteSettings, featureManagement: renderFeatureManagement, enquiries: renderEnquiries, audit: renderAudit };
-  return <div className="shell admin-shell">
-    <aside className="side" aria-label="Administration"><p className="k k admin-label">Admin workspace</p><p className="muted small muted small admin-label--wide">{verifiedAdmin?.email || user?.email || 'Authorized administrator'}</p>{sections.map((item) => <button key={item.id} type="button" aria-pressed={section === item.id} onClick={() => { setSection(item.id); setSearch(''); setActionErrorText(''); }}>{item.label}</button>)}<Button size="small" variant="secondary" className="admin-refresh" onClick={() => void reload()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh data'}</Button></aside>
-    <main className="admin-main"><div className="reference-dashboard-heading"><div><span className="k">Platform administration · Uganda</span><h1 className="mt-12">Keep the network <em>moving</em>.</h1><p className="muted">Review records, publish approved opportunities, and maintain the platform from one protected workspace.</p></div><Tag tone="accent">Authorized admin</Tag></div>
-    <div className="admin-security-banner"><span className="admin-security-dot" aria-hidden="true" /><p><strong>Admin controls</strong><span>Only authorized administrators can change accounts and listings.</span></p></div>
-    {loading && <p role="status" aria-live="polite" className="form-hint">Loading the latest admin records…</p>}
-    {loadError && <Card role="alert" className="form-alert"><strong>Could not load admin records.</strong><p>{loadError}</p><Button size="small" className="mt-8" onClick={() => void reload()}>Try again</Button></Card>}
-    {actionErrorText && <Card role="alert" className="form-alert admin-action-error"><strong>Action not completed</strong><p>{actionErrorText}</p><Button size="small" variant="quiet" onClick={() => setActionErrorText('')}>Dismiss</Button></Card>}
+  const meta = sectionMeta[section];
+  const reviewCount = data.users.filter((item) => item.status === 'pending' && ['hostSupervisor', 'universityCoordinator'].includes(asString(item.role))).length;
+  return <AdminWorkspace
+    active={section}
+    sections={sections}
+    onSelect={(id) => { setSection(id as Section); setSearch(''); setActionErrorText(''); }}
+    eyebrow={meta.eyebrow}
+    title="Keep the network moving."
+    description={meta.description}
+    email={verifiedAdmin?.email || user?.email || ''}
+    refreshing={loading}
+    onRefresh={() => void reload()}
+    counts={{ overview: reviewCount }}
+  >
+    <div className="flex items-start gap-3 rounded-xl border bg-card p-4 text-sm">
+      <ShieldCheck className="mt-0.5 size-4 shrink-0 text-verify-inst" aria-hidden />
+      <p><strong className="font-medium">Admin controls.</strong> <span className="text-muted-foreground">Only authorized administrators can change accounts and listings. Every action is audited.</span></p>
+    </div>
+    {loading && <p role="status" aria-live="polite" className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner /> Loading the latest admin records…</p>}
+    {loadError && <InlineError title="Could not load admin records." description={loadError} action={<Button size="small" onClick={() => void reload()}>Try again</Button>} />}
+    {actionErrorText && <InlineError title="Action not completed" description={actionErrorText} action={<Button size="small" variant="quiet" onClick={() => setActionErrorText('')}>Dismiss</Button>} />}
     {sectionContent[section]()}
-    <p className="form-hint section">Headline statistics are loaded from authorized server responses. Complete collection search, sorting, pagination, and exact totals are available under Reports &amp; search.</p></main>
-  </div>;
+    <p className="text-xs leading-relaxed text-muted-foreground">Headline statistics are loaded from authorized server responses. Complete collection search, sorting, pagination, and exact totals are available under Reports &amp; search.</p>
+  </AdminWorkspace>;
 }

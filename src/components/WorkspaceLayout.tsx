@@ -1,5 +1,11 @@
-import { Link, NavLink, useLocation } from 'react-router-dom';
+import { Fragment, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { Bell, Menu, Search } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
+import { Logo } from './shared/marks';
+import { buttonVariants } from './ui/button';
+import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from './ui/sheet';
+import { cn } from '../lib/utils';
 
 type WorkspaceRole = 'student' | 'host' | 'institution';
 type WorkspaceLink = { href: string; label: string };
@@ -87,42 +93,111 @@ function isCurrent(pathname: string, hash: string, href: string, role: Workspace
   return pathname === path || pathname.startsWith(`${path}/`);
 }
 
-export function WorkspaceLayout({ children }: { children: React.ReactNode }) {
-  const { pathname, hash } = useLocation();
-  const { profile } = useAuth();
-  const role = profile && profile.status !== 'active' ? null : roleForPath(pathname, profile?.role);
-  if (!role) return <div className="container">{children}</div>;
-  const roleLabel = role === 'student' ? 'Student workspace' : role === 'host' ? 'Host workspace' : 'Institution workspace';
 
-  return (
-    <div className={`workspace-layout workspace-layout--${role}`}>
-      <aside className="workspace-sidebar">
-        <div className="workspace-sidebar__identity">
-          <span className="workspace-sidebar__mark" aria-hidden="true">IN</span>
-          <div><p className="workspace-sidebar__eyebrow">InternshipNode</p><h2>{roleLabel}</h2></div>
+export function WorkspaceLayout({ children }: { children: React.ReactNode }) {
+  const { pathname, hash, key: locationKey } = useLocation();
+  const { profile, user, signOut } = useAuth();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [signOutError, setSignOutError] = useState('');
+  const role = profile && profile.status !== 'active' ? null : roleForPath(pathname, profile?.role);
+  if (!role) return <main id="main" className="mx-auto w-full max-w-7xl px-4 py-10 md:px-6">{children}</main>;
+  const roleLabel = role === 'student' ? 'Student workspace' : role === 'host' ? 'Host workspace' : 'Institution workspace';
+  const displayName = profile?.displayName || user?.email || '';
+  const initials = displayName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('') || 'IN';
+
+  async function handleSignOut() {
+    try { setSignOutError(''); await signOut(); } catch { setSignOutError('Sign out failed. Please try again.'); }
+  }
+
+  const nav = (closeOnNavigate: boolean) => (
+    <nav aria-label={roleLabel} className="flex flex-col gap-5">
+      {groups[role].map((group, index) => (
+        <div className="flex flex-col gap-0.5" key={group.label ?? `primary-${index}`}>
+          {group.label && <p className="px-3 pb-1 text-[11px] font-medium uppercase tracking-[0.14em] text-sidebar-foreground/45">{group.label}</p>}
+          {group.links.map((link) => {
+            const active = isCurrent(pathname, hash, link.href, role);
+            const item = <Link to={link.href} aria-current={active ? 'page' : undefined} className={cn('flex items-center gap-3 rounded-md px-3 py-2 text-sm text-sidebar-foreground/70 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground', active && 'bg-sidebar-accent font-medium text-sidebar-foreground')}>
+              <span className="size-1.5 shrink-0 rounded-full bg-current opacity-60" aria-hidden />
+              {link.label}
+            </Link>;
+            return closeOnNavigate
+              ? <SheetClose key={`${link.href}-${link.label}`} render={item} />
+              : <Fragment key={`${link.href}-${link.label}`}>{item}</Fragment>;
+          })}
         </div>
-        <nav aria-label={roleLabel} className="workspace-sidebar__nav">
-          {groups[role].map((group, index) => (
-            <div className="workspace-sidebar__group" key={group.label ?? `primary-${index}`}>
-              {group.label && <p className="workspace-sidebar__group-label">{group.label}</p>}
-              {group.links.map((link) => {
-                const active = isCurrent(pathname, hash, link.href, role);
-                return <NavLink key={`${link.href}-${link.label}`} to={link.href} aria-current={active ? 'page' : undefined} className={`workspace-sidebar__link${active ? ' workspace-sidebar__link--active' : ''}`}>
-                  <span className="workspace-sidebar__dot" aria-hidden="true" />{link.label}
-                </NavLink>;
-              })}
-            </div>
-          ))}
-        </nav>
-        <p className="workspace-sidebar__note">Workspace information follows your active account permissions.</p>
-      </aside>
-      <div className="workspace-main">
-        <header className="workspace-topbar">
-          <div><p className="workspace-topbar__eyebrow">Workspace / {roleLabel}</p><p className="workspace-topbar__title">Keep your practical learning moving.</p></div>
-          <div className="workspace-topbar__actions"><Link to="/" className="workspace-topbar__link">View public site</Link><Link to="/notifications" className="workspace-topbar__notification" aria-label="Open notifications">◎</Link></div>
-        </header>
-        <div className="workspace-content">{children}</div>
+      ))}
+    </nav>
+  );
+
+  const footer = (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1 px-3 text-xs">
+        <Link to="/" className="text-sidebar-foreground/60 hover:text-sidebar-foreground">Back to public site</Link>
+        <button type="button" onClick={() => void handleSignOut()} className="text-left text-sidebar-foreground/60 hover:text-sidebar-foreground">Sign out</button>
+      </div>
+      <div className="flex items-center gap-3 rounded-lg border border-sidebar-border p-3">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-highlight text-xs font-semibold text-highlight-foreground">{initials}</span>
+        <span className="flex min-w-0 flex-col">
+          <span className="truncate text-sm font-medium text-sidebar-foreground">{displayName}</span>
+          <span className="text-xs text-sidebar-foreground/60">{roleLabel}</span>
+        </span>
       </div>
     </div>
+  );
+
+  return (
+    <div className="flex min-h-svh bg-background">
+      <aside className="sticky top-0 hidden h-svh w-64 shrink-0 flex-col gap-8 overflow-y-auto border-r border-sidebar-border bg-sidebar p-4 lg:flex">
+        <Logo className="px-2 pt-1" inverted />
+        {nav(false)}
+        <div className="mt-auto">{footer}</div>
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b bg-background/95 px-4 backdrop-blur md:px-8">
+          <div className="lg:hidden"><Logo /></div>
+          <p className="hidden text-sm text-muted-foreground lg:block">Workspace / {roleLabel}</p>
+          <div className="flex items-center gap-2">
+            <Link to="/internships" className={cn(buttonVariants({ variant: 'outline', size: 'icon' }))}>
+              <Search aria-hidden />
+              <span className="sr-only">Search InternshipNode</span>
+            </Link>
+            <Link to="/notifications" className={cn(buttonVariants({ variant: 'outline', size: 'icon' }))} aria-label="Open notifications">
+              <Bell aria-hidden />
+            </Link>
+            <Sheet open={menuOpen} onOpenChange={setMenuOpen} key={locationKey}>
+              <SheetTrigger className={cn(buttonVariants({ variant: 'outline', size: 'icon' }), 'lg:hidden')}>
+                <Menu aria-hidden />
+                <span className="sr-only">Open workspace menu</span>
+              </SheetTrigger>
+              <SheetContent side="left" className="w-72 overflow-y-auto bg-sidebar text-sidebar-foreground">
+                <SheetHeader>
+                  <SheetTitle className="text-sidebar-foreground">{roleLabel}</SheetTitle>
+                </SheetHeader>
+                <div className="flex flex-1 flex-col gap-6 px-4 pb-6">
+                  {nav(true)}
+                  <div className="mt-auto">{footer}</div>
+                </div>
+              </SheetContent>
+            </Sheet>
+          </div>
+        </header>
+        {signOutError && <p className="px-4 pt-2 text-sm text-destructive md:px-8" role="alert">{signOutError}</p>}
+        <main id="main" className="flex-1">{children}</main>
+      </div>
+    </div>
+  );
+}
+
+export function WorkspaceHeader({ eyebrow, title, description, children }: { eyebrow: string; title: string; description?: string; children?: React.ReactNode }) {
+  return (
+    <header className="flex flex-col gap-4 border-b px-4 py-8 md:flex-row md:items-end md:justify-between md:px-8">
+      <div className="flex flex-col gap-1.5">
+        <p className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">{eyebrow}</p>
+        <h1 className="text-3xl font-semibold text-balance">{title}</h1>
+        {description && <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground text-pretty">{description}</p>}
+      </div>
+      {children && <div className="flex flex-wrap gap-2">{children}</div>}
+    </header>
   );
 }

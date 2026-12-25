@@ -26,9 +26,9 @@ export const sitePageLabels: Record<SitePageKey, string> = {
 
 export const sitePageDefaults: Record<SitePageKey, SitePage> = {
   home: {
-    eyebrow: 'Field attachment in Uganda',
-    title: 'Find practical experience that fits.',
-    description: 'Find approved placements, prepare for applications, and keep your learning record in one place.',
+    eyebrow: 'Placement season for June 2027 is open',
+    title: 'The placement your course asks for, with people who will supervise it.',
+    description: 'InternshipNode connects students across Uganda with verified host organisations and the placement offices that sign off their industrial training.',
     announcement: '',
   },
   about: {

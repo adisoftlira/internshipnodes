@@ -87,8 +87,8 @@ async function assertRoutesRender(page, context, paths) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   for (const path of paths) {
     await page.goto(path, { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('main.site-main')).toBeVisible();
-    await expect(page.locator('main.site-main')).toContainText(/\S/);
+    await expect(page.locator('main#main')).toBeVisible();
+    await expect(page.locator('main#main')).toContainText(/\S/);
     expect(new URL(page.url()).pathname).toBe(path);
   }
   expect(pageErrors, `unexpected runtime errors: ${pageErrors.join('; ')}`).toEqual([]);
@@ -117,28 +117,31 @@ test('public organisation and institution directories search records, show verif
   ];
   await mockBackend(context, { publicInstitutions: institutions, publicOrganizations: organizations });
   await page.goto('/institutions');
-  await expect(page.getByRole('heading', { name: 'Mbarara Learning Institute' })).toBeVisible();
-  await expect(page.locator('.verified-badge--institution')).toHaveCount(1);
-  await expect(page.locator('.verified-badge--institution').first()).toHaveAttribute('aria-label', /Verified educational institution/);
-  await page.getByRole('searchbox', { name: 'Search institutions' }).fill('Mbarara');
-  await expect(page.getByRole('heading', { name: 'Kampala College' })).toHaveCount(0);
-  await page.getByRole('link', { name: 'View institution' }).click();
+  await expect(page.getByRole('link', { name: /Mbarara Learning Institute/ })).toBeVisible();
+  await expect(page.getByRole('img', { name: /Verified educational institution/ })).toHaveCount(1);
+  await page.getByRole('textbox', { name: 'Search' }).fill('Mbarara');
+  await page.getByRole('textbox', { name: 'Search' }).press('Enter');
+  await expect(page).toHaveURL(/q=Mbarara/);
+  await expect(page.getByRole('link', { name: /Kampala College/ })).toHaveCount(0);
+  await page.getByRole('link', { name: /Mbarara Learning Institute/ }).click();
   await expect(page).toHaveURL(/\/institutions\/institution-1$/);
   await expect(page.getByRole('heading', { name: 'Mbarara Learning Institute' })).toBeVisible();
 
   await page.goto('/organizations');
-  await expect(page.getByRole('heading', { name: 'Blue River Host' })).toBeVisible();
-  await expect(page.locator('.verified-badge--organization')).toHaveCount(1);
-  await expect(page.locator('.verified-badge--organization').first()).toHaveAttribute('aria-label', /Verified host organisation/);
-  await page.getByRole('searchbox', { name: 'Search organisations' }).fill('Green Field');
-  await expect(page.getByRole('heading', { name: 'Blue River Host' })).toHaveCount(0);
-  await page.getByRole('link', { name: 'View organisation' }).click();
+  await expect(page.getByRole('link', { name: /Blue River Host/ })).toBeVisible();
+  await expect(page.getByRole('img', { name: /Verified organisation\./ })).toHaveCount(1);
+  await page.getByRole('textbox', { name: 'Search' }).fill('Green Field');
+  await page.getByRole('textbox', { name: 'Search' }).press('Enter');
+  await expect(page).toHaveURL(/q=Green\+Field/);
+  await expect(page.getByRole('link', { name: /Blue River Host/ })).toHaveCount(0);
+  await page.getByRole('link', { name: /Green Field Works/ }).click();
   await expect(page).toHaveURL(/\/organizations\/org-2$/);
   await expect(page.getByRole('heading', { name: 'Green Field Works' })).toBeVisible();
 
   await page.goto('/organizations');
-  await page.getByRole('searchbox', { name: 'Search organisations' }).fill('no matching public host');
-  await expect(page.getByText('No organisations match your search')).toBeVisible();
+  await page.getByRole('textbox', { name: 'Search' }).fill('no matching public host');
+  await page.getByRole('textbox', { name: 'Search' }).press('Enter');
+  await expect(page.getByText(/No organi[sz]ations match/i)).toBeVisible();
 });
 
 test('Career and academic support offerings are transparent and prefill the existing enquiry workflow', async ({ page, context }) => {
@@ -148,11 +151,10 @@ test('Career and academic support offerings are transparent and prefill the exis
     await expect(page.getByRole('heading', { name: title })).toBeVisible();
   }
   await expect(page.getByText(/Enquiries are not bookings/).first()).toBeVisible();
-  await expect(page.getByText(/We do not complete assignments/)).toBeVisible();
+  await expect(page.getByText(/We do not complete assignments/).first()).toBeVisible();
   await page.getByRole('link', { name: 'Ask about Coursework Support' }).click();
-  await expect(page).toHaveURL(/service=coursework#connect-heading$/);
+  await expect(page).toHaveURL(/service=coursework/);
   await expect(page.getByLabel('Your message')).toHaveValue(/Coursework Support.*current scope and availability/);
-  await expect(page.getByText(/Your message is prefilled with the selected service/)).toBeVisible();
 });
 
 test('workspace and guidance routes render without runtime exceptions', async ({ page, context }) => {
@@ -170,13 +172,13 @@ test('account routes open and close the sign-in modal without runtime exceptions
   await page.goto('/profile', { waitUntil: 'domcontentloaded' });
   await expect(page).toHaveURL(/\/login\?modal=1/);
   await expect(page.getByRole('dialog', { name: 'Sign in' })).toBeVisible();
-  await expect(page.locator('main.site-main')).toContainText('One clear path from learning to work');
+  await expect(page.locator('main#main')).toContainText('The placement your course asks for');
   await page.getByRole('button', { name: 'Close' }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.goto('/notifications', { waitUntil: 'domcontentloaded' });
-  await expect(page.locator('main.site-main')).toContainText('Sign in to view notifications');
-  await page.locator('main.site-main').getByRole('link', { name: 'Sign in' }).click();
+  await expect(page.locator('main#main')).toContainText('Sign in to view notifications');
+  await page.locator('main#main').getByRole('link', { name: 'Sign in' }).click();
   await expect(page.getByRole('dialog', { name: 'Sign in' })).toBeVisible();
   await page.getByRole('button', { name: 'Close' }).click();
   await expect(page).toHaveURL(/\/notifications$/);
@@ -202,16 +204,16 @@ test('anonymous homepage provides a labeled visual fallback when no assignment e
   await mockBackend(context);
   await page.goto('/');
   const fallback = page.locator('.editorial-hero img.home-managed-image--hero');
-  await expect(fallback).toHaveAttribute('alt', 'Students collaborating on a laptop in a shared study space');
+  await expect(fallback).toHaveAttribute('alt', 'An engineering intern reviews drawings with her supervisor at a Kampala office');
   await expect(fallback).toBeVisible();
   await expect.poll(() => fallback.evaluate((element) => element.complete && element.naturalWidth > 0)).toBe(true);
-  await expect(page.locator('.home-hero-photo .editorial-gallery__frame--1 picture source[type="image/webp"]')).toHaveAttribute('srcset', /480w.*960w.*1440w/);
+  await expect(page.locator('.home-hero-photo .editorial-gallery__frame--1 picture source[type="image/webp"]')).toHaveAttribute('srcset', /480w.*960w.*1248w/);
 });
 
 test('Dashboard sign-in opens the retained popup and closing it preserves the background route', async ({ page, context }) => {
   await mockBackend(context);
   await page.goto('/dashboard');
-  await page.locator('.header-actions').getByRole('link', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('banner').getByRole('link', { name: 'Sign in', exact: true }).click();
   await expect(page).toHaveURL(/\/login\?modal=1/);
   await expect(page.getByRole('dialog', { name: 'Sign in' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Open your workspace' })).toBeVisible();
@@ -223,7 +225,7 @@ test('Dashboard sign-in opens the retained popup and closing it preserves the ba
 test('browser back and forward reopen and close the login popup over its retained page', async ({ page, context }) => {
   await mockBackend(context);
   await page.goto('/internships');
-  await page.locator('.header-actions').getByRole('link', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('banner').getByRole('link', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Sign in' })).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/\/internships$/);
@@ -254,30 +256,25 @@ test('direct auth and legacy admin URLs resolve to the login popup without trapp
 
 test('role-aware primary navigation opens only the matching account workspace from another page', async ({ browser }) => {
   const destinations = [
-    ['student', 'Student Account menu', 'Student workspace', '/dashboard'],
-    ['hostSupervisor', 'For Organisations menu', 'Host workspace', '/organization'],
-    ['universityCoordinator', 'For Institutions menu', 'Coordinator workspace', '/coordinator'],
-    ['institutionAdmin', 'For Institutions menu', 'Institution configuration', '/institution-admin'],
-    ['platformAdmin', null, 'Administration', '/admin'],
+    ['student', 'Student workspace', '/dashboard', true],
+    ['hostSupervisor', 'Host organisation workspace', '/organization', false],
+    ['universityCoordinator', 'Placement coordination', '/coordinator', false],
+    ['institutionAdmin', 'Configuration & analytics', '/institution-admin', false],
+    ['platformAdmin', 'Administration', '/admin', false],
   ];
-  for (const [role, menuName, destinationLink, destination] of destinations) {
+  for (const [role, destinationLink, destination, showsCvBuilder] of destinations) {
     const context = await browser.newContext();
     const page = await context.newPage();
     await seedSession(context, role);
     await mockBackend(context, { role });
     await page.goto('http://127.0.0.1:4173/internships');
-    const navigation = page.getByRole('navigation', { name: 'Main navigation' });
-    const mobileMenu = page.getByRole('button', { name: 'Open menu' });
-    if (await mobileMenu.isVisible()) await mobileMenu.click();
-    if (role === 'student') {
-      await expect(navigation.getByRole('link', { name: 'CV Builder' })).toBeVisible();
-      await expect(navigation.getByRole('button', { name: 'For Organisations menu' })).toBeVisible();
-    } else {
-      await expect(navigation.getByRole('link', { name: 'CV Builder' })).toHaveCount(0);
-      await expect(navigation.getByRole('button', { name: 'Student Account menu' })).toHaveCount(0);
-    }
-    if (menuName) await navigation.getByRole('button', { name: menuName }).click();
-    await navigation.getByRole('link', { name: destinationLink }).click();
+    const mobile = page.viewportSize().width < 1280;
+    if (mobile) await page.getByRole('button', { name: 'Open menu' }).click();
+    else await page.getByRole('button', { name: 'Workspaces' }).click();
+    const scope = mobile ? page.getByRole('navigation', { name: 'Mobile navigation' }) : page.getByRole('menu');
+    const itemRole = mobile ? 'link' : 'menuitem';
+    await expect(scope.getByRole(itemRole, { name: 'CV Builder' })).toHaveCount(showsCvBuilder ? 1 : 0);
+    await scope.getByRole(itemRole, { name: destinationLink }).click();
     expect(new URL(page.url()).pathname).toBe(destination);
     await context.close();
   }
@@ -314,29 +311,25 @@ test('wrong-role direct workspace navigation shows an access explanation', async
   await expect(page.getByRole('heading', { name: 'Access denied' })).toBeVisible();
 });
 
-test('desktop dropdowns support hover, click, keyboard, outside click, and route closure', async ({ page, context }) => {
+test('desktop header menus support click, keyboard, outside click, and route closure', async ({ page, context }) => {
   await mockBackend(context);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
-  const career = page.getByRole('button', { name: 'Career support menu' });
-  const academic = page.getByRole('button', { name: 'Academic support menu' });
-  await career.hover();
-  await expect(career).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: /^Career support/ })).toBeVisible();
-  await academic.hover();
-  await expect(career).toHaveAttribute('aria-expanded', 'false');
-  await expect(academic).toHaveAttribute('aria-expanded', 'true');
-  await page.getByRole('link', { name: 'Coursework Support' }).click();
-  await expect(page).toHaveURL(/\/support\/coursework$/);
-  await expect(academic).toHaveAttribute('aria-expanded', 'false');
-  await career.click();
-  await expect(career).toHaveAttribute('aria-expanded', 'true');
-  await page.locator('main.site-main').click({ position: { x: 8, y: 180 } });
-  await expect(career).toHaveAttribute('aria-expanded', 'false');
-  await career.hover();
+  const support = page.getByRole('button', { name: 'Support' });
+  await support.click();
+  await expect(support).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('menuitem', { name: /Career Support Desk/ })).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(career).toHaveAttribute('aria-expanded', 'false');
-  await expect(career).toBeFocused();
+  await expect(support).toHaveAttribute('aria-expanded', 'false');
+  await expect(support).toBeFocused();
+  await support.click();
+  await page.getByRole('menuitem', { name: /Career Support Desk/ }).click();
+  await expect(page).toHaveURL(/\/career-support$/);
+  await expect(support).toHaveAttribute('aria-expanded', 'false');
+  await support.click();
+  await expect(support).toHaveAttribute('aria-expanded', 'true');
+  await page.mouse.click(8, 180);
+  await expect(support).toHaveAttribute('aria-expanded', 'false');
 });
 
 test('mobile menu uses taps and closes on Escape, outside click, and route selection', async ({ page, context }) => {
@@ -344,43 +337,44 @@ test('mobile menu uses taps and closes on Escape, outside click, and route selec
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/');
   const menu = page.getByRole('button', { name: 'Open menu' });
-  const career = page.getByRole('button', { name: 'Career support menu' });
-  const academic = page.getByRole('button', { name: 'Academic support menu' });
+  const mobileNav = page.getByRole('navigation', { name: 'Mobile navigation' });
   await menu.click();
-  await expect(page.getByRole('button', { name: 'Close menu' })).toHaveAttribute('aria-expanded', 'true');
-  await career.click();
-  await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: /^Career support/ })).toBeVisible();
-  await academic.click();
-  await expect(career).toHaveAttribute('aria-expanded', 'false');
-  await expect(academic).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('dialog', { name: 'Menu' })).toBeVisible();
+  await expect(mobileNav).toBeVisible();
+  await expect(mobileNav.getByRole('link', { name: 'Placements' })).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(academic).toHaveAttribute('aria-expanded', 'false');
-  await expect(page.getByRole('button', { name: 'Close menu' })).toHaveAttribute('aria-expanded', 'true');
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Open menu' })).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(mobileNav).toHaveCount(0);
 
   await menu.click();
-  await career.click();
-  await page.locator('main.site-main').click({ position: { x: 8, y: 180 } });
-  await expect(page.getByRole('button', { name: 'Open menu' })).toHaveAttribute('aria-expanded', 'false');
+  await expect(mobileNav).toBeVisible();
+  await page.mouse.click(5, 400);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
   await menu.click();
-  await page.getByRole('button', { name: 'For Organisations menu' }).click();
-  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Organisation directory' }).click();
-  await expect(page).toHaveURL(/\/organizations$/);
-  await expect(page.getByRole('button', { name: 'Open menu' })).toHaveAttribute('aria-expanded', 'false');
+  await mobileNav.getByRole('link', { name: 'Career Support Desk' }).click();
+  await expect(page).toHaveURL(/\/career-support$/);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
 test('region filters synchronize with direct URLs and browser history', async ({ page, context }) => {
   await mockBackend(context);
+  const openFilters = async () => {
+    if (page.viewportSize().width < 1024) await page.getByRole('button', { name: /^Filters/ }).click();
+  };
   await page.goto('/internships?region=Central');
-  const region = page.getByRole('combobox', { name: 'Region', exact: true });
-  await expect(region).toHaveValue('Central');
-  await region.selectOption('Eastern');
+  await openFilters();
+  await expect(page.getByRole('checkbox', { name: 'Central' })).toBeChecked();
+  await page.getByRole('checkbox', { name: 'Eastern' }).click();
   await expect(page).toHaveURL(/region=Eastern/);
+  await openFilters();
+  await expect(page.getByRole('checkbox', { name: 'Eastern' })).toBeChecked();
   await page.goBack();
-  await expect(region).toHaveValue('Central');
+  await openFilters();
+  await expect(page.getByRole('checkbox', { name: 'Central' })).toBeChecked();
   await page.goForward();
-  await expect(region).toHaveValue('Eastern');
+  await openFilters();
+  await expect(page.getByRole('checkbox', { name: 'Eastern' })).toBeChecked();
 });
 
 test('public insight transient failures recover through bounded automatic retries', async ({ page, context }) => {
@@ -401,7 +395,7 @@ test('unknown direct paths recover to the home route', async ({ page, context })
   await mockBackend(context);
   await page.goto('/not-a-real-route');
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole('heading', { name: /One clear path from learning to work/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /The placement your course asks for/i })).toBeVisible();
 });
 
 
@@ -433,22 +427,16 @@ test('homepage hero and primary navigation stay usable across phone, tablet, des
     expect(geometry.heroWidth).toBeLessThanOrEqual(geometry.viewportWidth);
     expect(geometry.imageWidth).toBeGreaterThan(0);
     expect(geometry.imageHeight).toBeGreaterThan(0);
-    if (width > 1120) expect(geometry.imageWidth / geometry.imageHeight, `hero aspect ratio at ${width}px`).toBeGreaterThan(1.3);
     const menuButton = page.getByRole('button', { name: 'Open menu' });
     const navigation = page.getByRole('navigation', { name: 'Main navigation' });
-    if (width <= 1120) {
+    if (width < 1280) {
       await expect(menuButton).toBeVisible();
       await expect(navigation).toBeHidden();
       if (width === 375) {
         await menuButton.click();
-        await expect(navigation).toBeVisible();
-        await page.getByRole('button', { name: 'Career support menu' }).click();
-        await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: /^Career support/ })).toBeVisible();
-        const panel = await page.locator('#primary-menu-panel-career-support').boundingBox();
-        expect(panel).not.toBeNull();
-        expect(panel.x).toBeGreaterThanOrEqual(0);
-        expect(panel.x + panel.width).toBeLessThanOrEqual(width);
-        await page.getByRole('button', { name: 'Close menu' }).click();
+        await expect(page.getByRole('navigation', { name: 'Mobile navigation' })).toBeVisible();
+        await expect(page.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('link', { name: 'Placements' })).toBeVisible();
+        await page.keyboard.press('Escape');
       }
     } else {
       await expect(menuButton).toBeHidden();
@@ -457,18 +445,18 @@ test('homepage hero and primary navigation stay usable across phone, tablet, des
   }
 });
 
-
 test('homepage presents student, host, institution, career, academic, and directory entry points', async ({ page, context }) => {
   await mockBackend(context);
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Find your next placement.' })).toBeVisible();
-  await expect(page.locator('.home-audience-card')).toHaveCount(3);
-  await expect(page.getByRole('link', { name: 'Find placements', exact: true }).first()).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Browse organisations' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Browse institutions' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Explore career support' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Explore academic support' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Search organisation directory' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Search institution directory' })).toBeVisible();
+  await expect(page.locator('#main').getByRole('heading', { name: 'Students', exact: true })).toBeVisible();
+  await expect(page.locator('#main').getByRole('heading', { name: 'Host organisations', exact: true })).toBeVisible();
+  await expect(page.locator('#main').getByRole('heading', { name: 'Institutions', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Browse placements', exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Browse organisations' }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Browse institutions' }).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Career Support Desk' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Academic Support Desk' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Organisation directory' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Educational institutions' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Create a student account' })).toBeVisible();
 });

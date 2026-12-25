@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 const root = new URL('../', import.meta.url);
-const [migration, api, routes, pages, placement, navigation, workflow, verifier, dashboard, servicePages, documentsPage, workspaceNavigation] = await Promise.all([
+const [migration, api, routes, pages, placement, navigation, workflow, verifier, dashboard, servicePages, documentsPage, workspaceNavigation, saveButton] = await Promise.all([
   readFile(new URL('supabase/migrations/20261222100000_student_saved_placements.sql', root), 'utf8'),
   readFile(new URL('supabase/functions/app-api/index.ts', root), 'utf8'),
   readFile(new URL('src/App.tsx', root), 'utf8'),
@@ -16,6 +16,7 @@ const [migration, api, routes, pages, placement, navigation, workflow, verifier,
   readFile(new URL('src/pages/StudentServiceRequestsPage.tsx', root), 'utf8'),
   readFile(new URL('src/pages/StudentDocumentsPage.tsx', root), 'utf8'),
   readFile(new URL('src/components/WorkspaceLayout.tsx', root), 'utf8'),
+  readFile(new URL('src/components/placements/save-button.tsx', root), 'utf8'),
 ]);
 
 function actionCase(action) {
@@ -27,10 +28,10 @@ function actionCase(action) {
 
 test('student routes reuse existing CV and notifications features and expose new workspace pages', () => {
   for (const path of ['/profile', '/profile/edit', '/applications', '/applications/:applicationId', '/saved-placements', '/academic-services', '/academic-services/requests/:requestId', '/account/settings', '/notifications', '/cv', '/cv/:cvId', '/documents']) assert.ok(routes.includes(`path="${path}"`), `missing route ${path}`);
-  assert.match(navigation, /\['\/applications', 'My applications'\]/);
-  assert.match(navigation, /\['\/saved-placements', 'Saved placements'\]/);
-  assert.match(navigation, /\['\/academic-services', 'Academic Services'\]/);
-  assert.match(navigation, /\['\/account\/settings', 'Account settings'\]/);
+  assert.match(navigation, /\{ href: '\/applications', label: 'My applications' \}/);
+  assert.match(workspaceNavigation, /\{ href: '\/saved-placements', label: 'Saved placements' \}/);
+  assert.match(workspaceNavigation, /\{ href: '\/academic-services', label: 'Academic Services' \}/);
+  assert.match(workspaceNavigation, /\{ href: '\/account\/settings', label: 'Account settings' \}/);
   assert.ok(routes.includes('path="/organization/requests/new"'));
   assert.match(workspaceNavigation, /\{ href: '\/documents', label: 'Documents' \}/);
   assert.match(servicePages, /getMyStudentServiceRequests/);
@@ -62,7 +63,9 @@ test('saved placements enforce active student ownership and only save published 
     assert.match(policy, /p\.status = 'active'/i);
   }
   assert.match(migration, /l\.status = 'published'/i);
-  assert.match(placement, /Save placement|Remove from saved placements/);
+  assert.match(placement, /<SaveButton id=\{record\.id\} title=\{title\}/);
+  assert.match(saveButton, /callApi\('saveMyPlacement'/);
+  assert.match(saveButton, /callApi\('removeMySavedPlacement'/);
   assert.match(workflow, /20261222100000_student_saved_placements\.sql/);
   assert.match(verifier, /\('20261222100000'\)/);
   assert.match(verifier, /student_saved_placements_select_own_active_student/);

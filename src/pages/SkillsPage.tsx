@@ -6,6 +6,8 @@ import { useLocalStorage } from '../lib/storage';
 import { useAuth } from '../lib/AuthContext';
 import { callApi } from '../lib/api';
 import { supabaseConfigured } from '../lib/supabase';
+import { WorkspaceHeader } from '../components/WorkspaceLayout';
+import { PageBody } from '../components/shared/panels';
 
 type Endorsement = { id: string; note: string; createdAt?: string | null; supervisorId?: string };
 type PortfolioSkill = {
@@ -88,9 +90,10 @@ export function SkillsPage() {
 
   if (supabaseConfigured) {
     if (!user) return <Card className="notice-card"><PageHeading eyebrow="Skills portfolio" title="Sign in to track your skills" description="Your practice reflections and supervisor feedback are private to your account." /><AuthLink className="button button--primary" to="/login">Sign in</AuthLink></Card>;
-    if (!profile || profile.status !== 'active' || profile.role !== 'student') return <Card role="status"><PageHeading eyebrow="Skills portfolio" title="Student account required" description="The skills portfolio is available to active student accounts." /></Card>;
+    if (profile?.status !== 'active' || profile.role !== 'student') return <Card role="status"><PageHeading eyebrow="Skills portfolio" title="Student account required" description="The skills portfolio is available to active student accounts." /></Card>;
     return <>
-      <PageHeading eyebrow="Practice · reflect · grow" title="Skills portfolio" description="Browse, describe, and track skills developed through your internship. Supervisors assess only skills submitted for their assigned placement." />
+      <WorkspaceHeader eyebrow="Practice · reflect · grow" title="Skills portfolio" description="Browse, describe, and track skills developed through your internship. Supervisors assess only skills submitted for their assigned placement." />
+      <PageBody>
       {loading && <p className="form-hint" role="status" aria-live="polite">Loading your private skills…</p>}
       {error && <p className="form-alert" role="alert">{error} <Button size="small" onClick={() => void load()}>Try again</Button></p>}
       <Card className="notice-card"><p className="strong">Your skill estimate is not a professional certification.</p><p className="muted small">Your proficiency estimate and description are based on your own reflection. A supervisor endorsement records an observation from your assigned placement; it does not certify a professional qualification.</p></Card>
@@ -129,14 +132,17 @@ export function SkillsPage() {
         })}</div>}
       </section>
       <section className="section"><Card className="card--yellow"><p className="eyebrow">Keep it grounded</p><h3>Reflect on what you have practised</h3><p className="small mt-8">Only a supervisor assigned to the selected placement can assess or endorse your submitted skill. An endorsement records an observation; it does not certify a professional qualification.</p></Card></section>
+      </PageBody>
     </>;
   }
 
   return <>
-    <PageHeading eyebrow="Practice · reflect · grow" title="Skills portfolio" description="Track practical skills developed during field attachment and reflect on the experience you are building." />
+    <WorkspaceHeader eyebrow="Practice · reflect · grow" title="Skills portfolio" description="Track practical skills developed during field attachment and reflect on the experience you are building." />
+    <PageBody>
     <Card className="notice-card"><p className="strong">Local preview only</p><p className="muted small">Practice scores on this preview are saved on this device. No supervisor assessment or endorsement is represented as verified.</p></Card>
     <section className="section" aria-labelledby="skills-list-title"><div className="section-heading"><div><h2 id="skills-list-title">Skills in focus</h2><p className="muted small">Update your local practice estimate as you build each skill.</p></div><Tag>{skills.length} skills</Tag></div>
       {skills.length === 0 ? <Card><EmptyState title="No skills to display">Your local practice list is empty.</EmptyState></Card> : <div className="grid">{skills.map((skill) => <Card key={skill.name}><h3>{skill.name}</h3><div className="mt-18"><ProgressBar value={skill.level} label="Practice estimate" /></div><Button type="button" variant="primary" className="mt-16" onClick={() => addPreviewPractice(skill.name)} disabled={skill.level >= 100}>{skill.level >= 100 ? 'Practice estimate complete' : 'Add +5 practice progress'}</Button></Card>)}</div>}
     </section>
+    </PageBody>
   </>;
 }
