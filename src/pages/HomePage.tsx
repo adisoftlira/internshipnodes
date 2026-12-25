@@ -487,14 +487,13 @@ export function HomePage() {
 						/>
 					</div>
 					{!loading && !error && featuredPlacements.length > 0 && (
-						<div className="absolute -bottom-6 left-4 right-4 z-20 flex flex-col gap-2 sm:left-auto sm:right-6 sm:w-80 lg:-left-10 lg:right-auto">
-							{featuredPlacements.map((item, index) => {
+						<div className="home-hero-tickets absolute -bottom-6 left-4 right-4 z-20 flex flex-col gap-2 sm:left-auto sm:right-6 sm:w-80 lg:-left-10 lg:right-auto">
+							{featuredPlacements.map((item) => {
 								const remaining = daysLeft(item.applicationDeadline);
 								return (
 									<Link
 										key={item.id}
 										href={`/internships/${item.id}`}
-										style={{ animationDelay: `${300 + index * 150}ms` }}
 										className="flex items-center gap-3 rounded-lg border bg-card/95 p-3 shadow-lg backdrop-blur transition-transform hover:-translate-y-0.5 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-3 motion-safe:fill-mode-both motion-safe:duration-500"
 									>
 										<OrgMark

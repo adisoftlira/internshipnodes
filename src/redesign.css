@@ -147,3 +147,10 @@
     box-shadow: none;
   }
 }
+
+/* Hero placement tickets stagger in without inline styles (CSP-safe). */
+.home-hero-tickets > :nth-child(1) { animation-delay: 300ms; }
+.home-hero-tickets > :nth-child(2) { animation-delay: 450ms; }
+.home-hero-tickets > :nth-child(3) { animation-delay: 600ms; }
+.home-hero-tickets > :nth-child(4) { animation-delay: 750ms; }
+.home-hero-tickets > :nth-child(5) { animation-delay: 900ms; }

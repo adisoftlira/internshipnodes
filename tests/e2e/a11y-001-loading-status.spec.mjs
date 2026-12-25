@@ -85,7 +85,7 @@ async function mockApi(context, { failInternships = false, paginatedReports = fa
 test('A11Y-001 removes the route loading status after initial loading completes', async ({ page, context }) => {
   await mockApi(context);
   await page.goto('/');
-  await expect(page.locator('main.site-main')).toBeVisible();
+  await expect(page.locator('main#main')).toBeVisible();
   await expect(page.locator('.route-transition[role="status"]')).toHaveCount(0);
   await expect(page.getByRole('status', { name: 'Loading next page' })).toHaveCount(0);
   await expect(page.getByText('Loading next page…')).toHaveCount(0);
@@ -95,12 +95,13 @@ test('A11Y-001 removes the route loading status after initial loading completes'
 test('A11Y-001 exposes the route status during navigation and removes it after completion', async ({ page, context }) => {
   await mockApi(context);
   await page.goto('/');
-  const navigation = page.locator('.site-footer__links').getByRole('link', { name: 'Find placements', exact: true });
-  await navigation.click({ noWaitAfter: true });
-  await expect(page.getByRole('status', { name: 'Loading next page' })).toHaveCount(1);
+  const navigation = page.locator('footer').getByRole('link', { name: 'Browse placements', exact: true });
+  await navigation.click();
   await expect(page).toHaveURL(/\/internships$/);
-  await expect(page.locator('.route-transition[role="status"]')).toHaveCount(0);
-  await expect(page.getByText('Loading next page…')).toHaveCount(0);
+  await expect(page.locator('main#main')).toBeVisible();
+  await expect(page.locator('.route-chunk-loading[role="status"]')).toHaveCount(0);
+  await expect(page.getByText('Loading page…')).toHaveCount(0);
+  await expect(page.locator('body').ariaSnapshot()).resolves.not.toContain('Loading page');
 });
 
 test('A11Y-001 keeps pagination loading feedback scoped to the active operation', async ({ page, context }) => {

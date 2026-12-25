@@ -36,14 +36,14 @@ async function openHome(page, context, reducedMotion = true) {
   await page.goto('/');
 }
 
-const heroGallery = (page) => page.getByRole('region', { name: 'Students and mentors learning together' });
+const heroGallery = (page) => page.getByRole('region', { name: 'An intern and supervisor reviewing drawings together' });
 
 test('gallery controls navigate compositions and preserve labelled managed-image fallbacks', async ({ page, context }) => {
   await openHome(page, context);
   const gallery = heroGallery(page);
   await expect(gallery).toBeVisible();
   await expect(gallery.locator('.editorial-gallery__frame')).toHaveCount(3);
-  await expect(gallery.locator('img.home-managed-image--hero')).toHaveAttribute('alt', 'Students collaborating on a laptop in a shared study space');
+  await expect(gallery.locator('img.home-managed-image--hero')).toHaveAttribute('alt', 'An engineering intern reviews drawings with her supervisor at a Kampala office');
   await expect(gallery.locator('img.home-managed-image--hero')).toHaveAttribute('loading', 'eager');
   await expect(gallery.locator('img.home-managed-image--hero')).toHaveAttribute('fetchpriority', 'high');
   await expect(gallery.locator('.editorial-gallery__indicator')).toHaveCount(5);

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Bell, Menu, Search } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
@@ -100,7 +100,7 @@ export function WorkspaceLayout({ children }: { children: React.ReactNode }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [signOutError, setSignOutError] = useState('');
   const role = profile && profile.status !== 'active' ? null : roleForPath(pathname, profile?.role);
-  if (!role) return <div className="mx-auto w-full max-w-7xl px-4 py-10 md:px-6">{children}</div>;
+  if (!role) return <main id="main" className="mx-auto w-full max-w-7xl px-4 py-10 md:px-6">{children}</main>;
   const roleLabel = role === 'student' ? 'Student workspace' : role === 'host' ? 'Host workspace' : 'Institution workspace';
   const displayName = profile?.displayName || user?.email || '';
   const initials = displayName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('') || 'IN';
@@ -109,22 +109,20 @@ export function WorkspaceLayout({ children }: { children: React.ReactNode }) {
     try { setSignOutError(''); await signOut(); } catch { setSignOutError('Sign out failed. Please try again.'); }
   }
 
-  const nav = (
+  const nav = (closeOnNavigate: boolean) => (
     <nav aria-label={roleLabel} className="flex flex-col gap-5">
       {groups[role].map((group, index) => (
         <div className="flex flex-col gap-0.5" key={group.label ?? `primary-${index}`}>
           {group.label && <p className="px-3 pb-1 text-[11px] font-medium uppercase tracking-[0.14em] text-sidebar-foreground/45">{group.label}</p>}
           {group.links.map((link) => {
             const active = isCurrent(pathname, hash, link.href, role);
-            return (
-              <SheetClose
-                key={`${link.href}-${link.label}`}
-                render={<Link to={link.href} aria-current={active ? 'page' : undefined} className={cn('flex items-center gap-3 rounded-md px-3 py-2 text-sm text-sidebar-foreground/70 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground', active && 'bg-sidebar-accent font-medium text-sidebar-foreground')} />}
-              >
-                <span className="size-1.5 shrink-0 rounded-full bg-current opacity-60" aria-hidden />
-                {link.label}
-              </SheetClose>
-            );
+            const item = <Link to={link.href} aria-current={active ? 'page' : undefined} className={cn('flex items-center gap-3 rounded-md px-3 py-2 text-sm text-sidebar-foreground/70 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground', active && 'bg-sidebar-accent font-medium text-sidebar-foreground')}>
+              <span className="size-1.5 shrink-0 rounded-full bg-current opacity-60" aria-hidden />
+              {link.label}
+            </Link>;
+            return closeOnNavigate
+              ? <SheetClose key={`${link.href}-${link.label}`} render={item} />
+              : <Fragment key={`${link.href}-${link.label}`}>{item}</Fragment>;
           })}
         </div>
       ))}
@@ -151,7 +149,7 @@ export function WorkspaceLayout({ children }: { children: React.ReactNode }) {
     <div className="flex min-h-svh bg-background">
       <aside className="sticky top-0 hidden h-svh w-64 shrink-0 flex-col gap-8 overflow-y-auto border-r border-sidebar-border bg-sidebar p-4 lg:flex">
         <Logo className="px-2 pt-1" inverted />
-        {nav}
+        {nav(false)}
         <div className="mt-auto">{footer}</div>
       </aside>
 
@@ -177,7 +175,7 @@ export function WorkspaceLayout({ children }: { children: React.ReactNode }) {
                   <SheetTitle className="text-sidebar-foreground">{roleLabel}</SheetTitle>
                 </SheetHeader>
                 <div className="flex flex-1 flex-col gap-6 px-4 pb-6">
-                  {nav}
+                  {nav(true)}
                   <div className="mt-auto">{footer}</div>
                 </div>
               </SheetContent>

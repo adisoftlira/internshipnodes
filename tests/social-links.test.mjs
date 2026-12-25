@@ -8,7 +8,6 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const settings = readFileSync(join(root, 'src/lib/siteSettings.ts'), 'utf8');
 const admin = readFileSync(join(root, 'src/pages/AdminPage.tsx'), 'utf8');
 const shell = readFileSync(join(root, 'src/components/AppShell.tsx'), 'utf8');
-const styles = readFileSync(join(root, 'src/styles.css'), 'utf8');
 const api = readFileSync(join(root, 'supabase/functions/app-api/index.ts'), 'utf8');
 
 test('social settings share supported-platform and HTTPS URL validation', () => {
@@ -53,9 +52,8 @@ test('administrator publication choice reaches the save RPC and public retrieval
 test('public social display is icon-only, filtered, accessible, and opens safely', () => {
   assert.match(shell, /footerSocialLinks = .*settings\.socialLinks\.filter/);
   assert.match(shell, /target="_blank" rel="noopener noreferrer"/);
-  assert.match(shell, /aria-label=\{socialPlatformLabels\[item\.platform\]\}/);
+  assert.match(shell, /aria-label=\{socialPlatformLabels\[item\.platform(?: as keyof typeof socialPlatformLabels)?\]\}/);
   assert.doesNotMatch(shell, /title=\{item\.label/);
   assert.doesNotMatch(shell, /<SocialMark platform=\{item\.platform\} \/><span>\{item\.label\}<\/span>/);
-  assert.match(styles, /\.site-footer__social a:focus-visible/);
-  assert.match(styles, /width: 40px; height: 40px/);
+  assert.match(shell, /aria-label="Social media links"/);
 });

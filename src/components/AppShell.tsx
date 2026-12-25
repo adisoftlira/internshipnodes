@@ -67,11 +67,13 @@ function isActivePath(pathname: string, href: string) {
 }
 
 function SiteHeader() {
-  const { pathname, key: locationKey } = useLocation();
+  const location = useLocation();
+  const { pathname, key: locationKey } = location;
   const { user, profile, signOut } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const [signOutPending, setSignOutPending] = useState(false);
   const [signOutError, setSignOutError] = useState('');
+  const authNavigationState = { backgroundLocation: location, from: pathname, modalHistoryEntry: true };
   const workspaces = workspaceLinks(profile?.role, profile?.status === 'active');
   const displayName = profile?.displayName || user?.email || '';
   const initials = displayName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('') || 'IN';
@@ -90,7 +92,7 @@ function SiteHeader() {
     <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
       <div className="mx-auto flex h-16 max-w-7xl items-center gap-6 px-4 md:px-6">
         <Logo />
-        <nav aria-label="Main navigation" className="hidden items-center gap-1 lg:flex">
+        <nav aria-label="Main navigation" className="hidden items-center gap-1 xl:flex">
           {primary.map((item) => (
             <Link
               key={item.href}
@@ -129,7 +131,7 @@ function SiteHeader() {
 
         <div className="ml-auto flex items-center gap-2">
           <DropdownMenu>
-            <DropdownMenuTrigger className={cn(buttonVariants({ variant: 'ghost' }), 'hidden md:inline-flex')}>
+            <DropdownMenuTrigger className={cn(buttonVariants({ variant: 'ghost' }), 'hidden xl:inline-flex')}>
               Workspaces
               <ChevronDown data-icon="inline-end" aria-hidden />
             </DropdownMenuTrigger>
@@ -141,10 +143,6 @@ function SiteHeader() {
                     {w.label}
                   </DropdownMenuItem>
                 ))}
-              </DropdownMenuGroup>
-              <DropdownMenuSeparator />
-              <DropdownMenuGroup>
-                <DropdownMenuItem render={<Link href="/cv" />}>CV Builder</DropdownMenuItem>
               </DropdownMenuGroup>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -173,13 +171,13 @@ function SiteHeader() {
             </DropdownMenu>
           ) : (
             <>
-              <Link href="/login?modal=1" className={cn(buttonVariants({ variant: 'ghost' }), 'h-9')}>Sign in</Link>
-              <Link href="/signup?modal=1" className={cn(buttonVariants({ size: 'lg' }), 'hidden h-9 sm:inline-flex')}>Join</Link>
+              <Link href="/login?modal=1" state={authNavigationState} className={cn(buttonVariants({ variant: 'ghost' }), 'h-9')}>Sign in</Link>
+              <Link href="/signup?modal=1" state={authNavigationState} className={cn(buttonVariants({ size: 'lg' }), 'hidden h-9 sm:inline-flex')}>Join</Link>
             </>
           )}
 
           <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
-            <SheetTrigger className={cn(buttonVariants({ variant: 'outline', size: 'icon-lg' }), 'lg:hidden')}>
+            <SheetTrigger className={cn(buttonVariants({ variant: 'outline', size: 'icon-lg' }), 'xl:hidden')}>
               <Menu aria-hidden />
               <span className="sr-only">Open menu</span>
             </SheetTrigger>
@@ -204,8 +202,8 @@ function SiteHeader() {
                 </SheetClose>
                 {!user && (
                   <div className="mt-2 flex gap-2">
-                    <SheetClose render={<Link href="/login?modal=1" className={cn(buttonVariants({ variant: 'outline' }), 'flex-1')} />}>Sign in</SheetClose>
-                    <SheetClose render={<Link href="/signup?modal=1" className={cn(buttonVariants(), 'flex-1')} />}>Join</SheetClose>
+                    <SheetClose render={<Link href="/login?modal=1" state={authNavigationState} className={cn(buttonVariants({ variant: 'outline' }), 'flex-1')} />}>Sign in</SheetClose>
+                    <SheetClose render={<Link href="/signup?modal=1" state={authNavigationState} className={cn(buttonVariants(), 'flex-1')} />}>Join</SheetClose>
                   </div>
                 )}
               </nav>

@@ -12,23 +12,23 @@ test('capture responsive primary navigation measurements and screenshots', async
     const height = width <= 768 ? 844 : 900;
     await page.setViewportSize({ width, height });
     await page.goto('/', { waitUntil: 'domcontentloaded' });
-    const header = page.locator('.site-header');
-    const navigation = page.getByRole('navigation', { name: 'Main navigation' });
+    const header = page.locator('header').first();
     const initialHeader = await header.boundingBox();
-    const mobile = width <= 1120;
+    const mobile = width < 1280;
     if (mobile) await page.getByRole('button', { name: 'Open menu' }).click();
+    const navigation = page.getByRole('navigation', { name: mobile ? 'Mobile navigation' : 'Main navigation' });
     const navigationBox = await navigation.boundingBox();
     await page.screenshot({ path: `${evidenceDir}/primary-nav-${width}-top.png`, fullPage: false });
 
     await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
     await page.waitForTimeout(100);
-    const footer = await page.locator('.site-footer__bottom').boundingBox();
+    const footer = await page.locator('footer').first().boundingBox();
     const headerAtFooter = await header.boundingBox();
     await page.screenshot({ path: `${evidenceDir}/primary-nav-${width}-footer.png`, fullPage: false });
 
     measurements.push({
       viewport: { width, height },
-      mobileMenuBreakpoint: 1120,
+      mobileMenuBreakpoint: 1280,
       isMobileLayout: mobile,
       header: initialHeader && { x: initialHeader.x, y: initialHeader.y, width: initialHeader.width, height: initialHeader.height },
       navigation: navigationBox && { x: navigationBox.x, y: navigationBox.y, width: navigationBox.width, height: navigationBox.height },

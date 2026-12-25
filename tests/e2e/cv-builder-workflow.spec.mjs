@@ -131,7 +131,7 @@ test('active student can create, open, rename, duplicate, and confirm deletion o
   await page.getByRole('button', { name: 'Save and open CV' }).click();
   await expect(page).toHaveURL(`/cv/${firstCvId}`);
   await expect(page.getByRole('heading', { name: 'Software Engineering CV' })).toBeVisible();
-  await expect(page.getByText('Test Student', { exact: true })).toBeVisible();
+  await expect(page.locator('main#main').getByText('Test Student', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /Projects/ })).toBeVisible();
 
   await page.getByRole('link', { name: 'My CVs' }).click();

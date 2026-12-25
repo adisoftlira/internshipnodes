@@ -5,7 +5,7 @@ import fs from 'node:fs';
 const migration = fs.readFileSync(new URL('../supabase/migrations/20261216090000_student_profile_directory_consent.sql', import.meta.url), 'utf8');
 const api = fs.readFileSync(new URL('../supabase/functions/app-api/index.ts', import.meta.url), 'utf8');
 const profile = fs.readFileSync(new URL('../src/pages/ProfilePage.tsx', import.meta.url), 'utf8');
-const directory = fs.readFileSync(new URL('../src/pages/PlacementExtensions.tsx', import.meta.url), 'utf8');
+const directory = fs.readFileSync(new URL('../src/pages/PublicDirectories.tsx', import.meta.url), 'utf8');
 
 test('student directory schema requires explicit consent and field-level projection', () => {
   assert.match(migration, /directory_visible = true/i);
@@ -32,7 +32,7 @@ test('profile editor exposes explicit consent, field controls, and secure pictur
 });
 
 test('directory links to a public detail route without private contact fields', () => {
-  assert.match(directory, /to=\{`\/students\/\$\{item\.id\}`\}/);
+  assert.match(directory, /to=\{`\/students\/\$\{student\.id\}`\}/);
   assert.match(directory, /StudentProfilePage/);
-  assert.doesNotMatch(directory, /item\.phone|item\.email|item\.cv/);
+  assert.doesNotMatch(directory, /student\.(phone|email|cv)/i);
 });
