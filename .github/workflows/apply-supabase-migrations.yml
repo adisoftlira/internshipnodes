@@ -124,6 +124,7 @@ jobs:
           test -f supabase/migrations/20261220160000_legal_policy_lifecycle_acceptance.sql
           test -f supabase/migrations/20261222100000_student_saved_placements.sql
           test -f supabase/migrations/20261224180000_student_service_requests.sql
+          test -f supabase/migrations/20261225120000_sec005_public_student_directory_view.sql
 
           # The target already records these three earlier migrations. Keep local
           # placeholders so db push can reconcile history without replaying them.
@@ -181,6 +182,7 @@ jobs:
           cp supabase/migrations/20261220160000_legal_policy_lifecycle_acceptance.sql /tmp/release-migrations/
           cp supabase/migrations/20261222100000_student_saved_placements.sql /tmp/release-migrations/
           cp supabase/migrations/20261224180000_student_service_requests.sql /tmp/release-migrations/
+          cp supabase/migrations/20261225120000_sec005_public_student_directory_view.sql /tmp/release-migrations/
 
           mv supabase/migrations /tmp/repository-migrations
           mv /tmp/release-migrations supabase/migrations
