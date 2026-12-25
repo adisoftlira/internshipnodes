@@ -3,6 +3,9 @@ import { CvDocumentPreview, TemplatePicker, downloadCvDocx, downloadCvPdf, norma
 import { CvFinalReview } from './CvFinalReview';
 import { callApi } from '../lib/api';
 import { putSignedFile } from '../lib/fileUpload';
+import { useOffline } from '../lib/OfflineContext';
+import { isQueueableFailure } from '../lib/offlineConfig';
+import { enqueueOfflineMutation } from '../lib/offlineDb';
 import {
   normalizeCvContent,
   updateMyCvDocumentContent,
@@ -226,6 +229,7 @@ function emptyLink(): CvProfessionalLink {
 function emptyHighlight(): CvHighlightEntry { return { id: newId(), title: '', organization: '', date: '', description: '', url: '' }; }
 
 export function CvDocumentEditor({ document, onDocumentUpdated }: { document: CvDocument; onDocumentUpdated: (document: CvDocument) => void }) {
+  const { accountId, saveDraft, loadDraft, removeDraft, discardChange, syncNow, online } = useOffline();
   const [restoredDraft] = useState(() => readSessionDraft(document.id));
   const [content, setContent] = useState(() => normalizeCvContent(restoredDraft ?? document.content));
   const [activeSection, setActiveSection] = useState<SectionId>('personal');
@@ -234,9 +238,11 @@ export function CvDocumentEditor({ document, onDocumentUpdated }: { document: Cv
   const [exportState, setExportState] = useState<'idle' | 'pdf' | 'docx'>('idle');
   const [exportError, setExportError] = useState('');
   const template = normalizeTemplate(content.template);
-  const [saveState, setSaveState] = useState<'saved' | 'pending' | 'saving' | 'error'>(restoredDraft ? 'pending' : 'saved');
+  const [saveState, setSaveState] = useState<'saved' | 'pending' | 'saving' | 'queued' | 'error'>(restoredDraft ? 'pending' : 'saved');
   const [saveError, setSaveError] = useState('');
+  const [saveConflict, setSaveConflict] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState(document.updatedAt);
+  const lastSavedAtRef = useRef(document.updatedAt);
   const contentRef = useRef(content);
   const dirtyRef = useRef(Boolean(restoredDraft));
   const versionRef = useRef(0);
@@ -251,21 +257,49 @@ export function CvDocumentEditor({ document, onDocumentUpdated }: { document: Cv
       while (dirtyRef.current) {
         const version = versionRef.current;
         const snapshot = contentRef.current;
-        if (mountedRef.current) { setSaveState('saving'); setSaveError(''); }
+        if (mountedRef.current) { setSaveState('saving'); setSaveError(''); setSaveConflict(false); }
         try {
-          const result = await updateMyCvDocumentContent(document.id, snapshot, lastSavedAt);
+          const result = await updateMyCvDocumentContent(document.id, snapshot, lastSavedAtRef.current);
           if (mountedRef.current) {
             onDocumentUpdated(result.document);
+            lastSavedAtRef.current = result.document.updatedAt;
             setLastSavedAt(result.document.updatedAt);
           }
+          // A direct save supersedes any older queued snapshot for this CV.
+          // Leaving that record behind would replay stale content on the next sync.
+          await discardChange(`cv:${document.id}`);
           if (version === versionRef.current) {
             dirtyRef.current = false;
             clearSessionDraft(document.id);
-            if (mountedRef.current) setSaveState('saved');
+            void removeDraft('cv', document.id);
+            if (mountedRef.current) { setSaveState('saved'); setSaveConflict(false); }
           }
         } catch (cause) {
+          if (isQueueableFailure(cause) && accountId !== 'public') {
+            try {
+              await enqueueOfflineMutation({
+                accountId,
+                action: 'updateMyCvDocumentContent',
+                payload: {
+                  cvId: document.id,
+                  content: snapshot as unknown as Record<string, unknown>,
+                  expectedUpdatedAt: lastSavedAtRef.current,
+                },
+                entityKey: `cv:${document.id}`,
+              });
+              if (version === versionRef.current) dirtyRef.current = false;
+              if (mountedRef.current) {
+                setSaveState('queued');
+                setSaveError('It will sync automatically when you are back online.');
+              }
+              return;
+            } catch {
+              // Fall through to the normal save error when local storage is unavailable.
+            }
+          }
           if (mountedRef.current) {
             setSaveState('error');
+            setSaveConflict(false);
             setSaveError(cause instanceof Error ? cause.message : 'Your changes could not be saved. Try again.');
           }
           return;
@@ -287,6 +321,64 @@ export function CvDocumentEditor({ document, onDocumentUpdated }: { document: Cv
   }, []);
 
   useEffect(() => {
+    let active = true;
+    void loadDraft<CvDocumentContent>('cv', document.id).then((record) => {
+      if (!active || !record || dirtyRef.current) return;
+      const serverTime = Date.parse(document.updatedAt);
+      if (Number.isFinite(serverTime) && record.updatedAt <= serverTime) return;
+      const next = normalizeCvContent(record.data);
+      contentRef.current = next;
+      versionRef.current += 1;
+      dirtyRef.current = true;
+      setContent(next);
+      setSaveState('pending');
+      setSaveError('Restored the copy saved on this device. It will sync when you are online.');
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [document.id, document.updatedAt, loadDraft]);
+
+  useEffect(() => {
+    const onSyncResult = (event: Event) => {
+      const detail = event instanceof CustomEvent ? event.detail as { action?: string; payload?: { cvId?: string }; result?: { document?: CvDocument } } : {};
+      if (detail.action !== 'updateMyCvDocumentContent' || detail.payload?.cvId !== document.id || !detail.result?.document) return;
+      lastSavedAtRef.current = detail.result.document.updatedAt;
+      setLastSavedAt(detail.result.document.updatedAt);
+      onDocumentUpdated(detail.result.document);
+      clearSessionDraft(document.id);
+      void removeDraft('cv', document.id);
+      setSaveConflict(false);
+      if (!dirtyRef.current) { setSaveState('saved'); setSaveError(''); }
+      else void drainRef.current();
+    };
+    const onSyncProblem = (event: Event) => {
+      const detail = event instanceof CustomEvent ? event.detail as { action?: string; payload?: { cvId?: string }; message?: string } : {};
+      if (detail.action !== 'updateMyCvDocumentContent' || detail.payload?.cvId !== document.id) return;
+      setSaveState('error');
+      const conflict = event.type === 'offline:conflict';
+      setSaveConflict(conflict);
+      setSaveError(conflict
+        ? `This CV changed on the server, so the queued copy was not applied. Your device copy is preserved until you choose the server version. ${detail.message ?? ''}`.trim()
+        : `A queued CV change could not be applied. Your device copy is preserved. ${detail.message ?? ''}`.trim());
+    };
+    window.addEventListener('offline:sync-result', onSyncResult);
+    window.addEventListener('offline:conflict', onSyncProblem);
+    window.addEventListener('offline:queue-failed', onSyncProblem);
+    return () => {
+      window.removeEventListener('offline:sync-result', onSyncResult);
+      window.removeEventListener('offline:conflict', onSyncProblem);
+      window.removeEventListener('offline:queue-failed', onSyncProblem);
+    };
+  }, [document.id, onDocumentUpdated, removeDraft]);
+
+  async function useServerVersion() {
+    if (!window.confirm('Discard the device copy of this CV and load the latest saved server version? This cannot be undone.')) return;
+    clearSessionDraft(document.id);
+    await removeDraft('cv', document.id);
+    await discardChange(`cv:${document.id}`);
+    window.location.reload();
+  }
+
+  useEffect(() => {
     mountedRef.current = true;
     if (dirtyRef.current) {
       timerRef.current = setTimeout(() => {
@@ -306,6 +398,7 @@ export function CvDocumentEditor({ document, onDocumentUpdated }: { document: Cv
     versionRef.current += 1;
     dirtyRef.current = true;
     saveSessionDraft(document.id, next);
+    void saveDraft('cv', document.id, next);
     setContent(next);
     setSaveState('pending');
     setSaveError('');
@@ -476,9 +569,11 @@ export function CvDocumentEditor({ document, onDocumentUpdated }: { document: Cv
   return <section className="cv-editor stack" aria-label={`Edit ${document.title}`}>
     <div className="cv-editor-toolbar">
       <div className="cv-save-indicator" role="status" aria-live="polite">
-        {saveState === 'saving' ? 'Saving changes…' : saveState === 'pending' ? 'Changes not saved yet' : saveState === 'error' ? `Save failed: ${saveError}` : `All changes saved · ${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(lastSavedAt))}`}
+        {saveState === 'saving' ? 'Saving changes…' : saveState === 'pending' ? 'Changes not saved yet' : saveState === 'queued' ? `Saved on this device · waiting to sync${saveError ? ` · ${saveError}` : ''}` : saveState === 'error' ? `Save failed: ${saveError}` : `All changes saved · ${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(lastSavedAt))}`}
       </div>
-      {saveState === 'error' && <button className="button button--secondary button--small" type="button" onClick={() => void drainSaves()}>Retry save</button>}
+      {saveState === 'error' && !saveConflict && <button className="button button--secondary button--small" type="button" onClick={() => void drainSaves()}>Retry save</button>}
+      {saveConflict && <button className="button button--secondary button--small" type="button" onClick={() => void useServerVersion()}>Use server version</button>}
+      {saveState === 'queued' && online && <button className="button button--secondary button--small" type="button" onClick={() => void syncNow()}>Sync now</button>}
       {exportError && <p className="form-alert" role="alert">{exportError}</p>}
       <div className="cluster"><button className="button button--secondary" type="button" aria-pressed={mode === 'preview'} onClick={() => setMode((current) => current === 'edit' ? 'preview' : 'edit')}>{mode === 'preview' ? 'Back to editing' : 'Preview CV'}</button><button className="button button--secondary" type="button" aria-pressed={mode === 'review'} onClick={() => setMode((current) => current === 'review' ? 'edit' : 'review')}>{mode === 'review' ? 'Back to editing' : 'Final review'}</button><button className="button button--secondary" type="button" disabled={exportState !== 'idle'} onClick={() => void exportDocument('pdf')}>{exportState === 'pdf' ? 'Preparing PDF…' : 'Download PDF'}</button><button className="button button--secondary" type="button" disabled={exportState !== 'idle'} onClick={() => void exportDocument('docx')}>{exportState === 'docx' ? 'Preparing DOCX…' : 'Download DOCX'}</button></div>
     </div>

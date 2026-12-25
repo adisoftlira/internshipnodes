@@ -21,6 +21,7 @@ import { Separator } from './ui/separator';
 import { cn } from '../lib/utils';
 import { WorkspaceLayout } from './WorkspaceLayout';
 import { ThemeToggle } from './ThemeToggle';
+import { InstallAppButton } from './pwa/InstallAppButton';
 
 function SocialMark({ platform }: { platform: string }) {
   const paths: Record<string, string> = {
@@ -151,6 +152,7 @@ function SiteHeader() {
             Request a placement
           </Link>
 
+          <InstallAppButton />
           <ThemeToggle />
 
           {user ? (

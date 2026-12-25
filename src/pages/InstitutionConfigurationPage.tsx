@@ -57,7 +57,18 @@ export function InstitutionConfigurationPage() {
     return () => { window.cancelAnimationFrame(frame); window.removeEventListener('afterprint', afterPrint); };
   }, [printReport]);
 
-  async function saveInstitutionProfile(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setProfileBusy(true); setStatus(''); setError(''); try { const result = await callApi<{ institution: InstitutionProfile }>('updateMyInstitutionProfile', { data: institutionDraft }); setInstitution(result.institution); setInstitutionDraft(editableInstitution(result.institution)); setStatus('Institution profile saved.'); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Institution profile could not be saved.'); } finally { setProfileBusy(false); } }
+  async function saveInstitutionProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setProfileBusy(true); setStatus(''); setError('');
+    try {
+      const coordinatorFields = ['description', 'address', 'website', 'contactEmail', 'officialEmail', 'officialPhone'];
+      const editableFields = profile?.role === 'universityCoordinator' ? coordinatorFields : Object.keys(institutionDraft);
+      const data = Object.fromEntries(editableFields.map((key) => [key, institutionDraft[key] ?? '']));
+      const result = await callApi<{ institution: InstitutionProfile }>('updateMyInstitutionProfile', { data });
+      setInstitution((current) => ({ ...result.institution, logoUrl: result.institution.logoUrl ?? current?.logoUrl ?? null, coverUrl: result.institution.coverUrl ?? current?.coverUrl ?? null }));
+      setInstitutionDraft(editableInstitution(result.institution)); setStatus('Institution profile saved.');
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Institution profile could not be saved.'); }
+    finally { setProfileBusy(false); }
+  }
   async function uploadInstitutionImage(kind: 'logo' | 'cover', file: File) { setProfileBusy(true); setError(''); try { const upload = await callApi<{ uploadUrl: string; path: string; contentType: string }>('createInstitutionImageUpload', { kind, fileName: file.name, contentType: file.type, size: file.size }); const response = await fetch(upload.uploadUrl, { method: 'PUT', headers: { 'Content-Type': upload.contentType }, body: file }); if (!response.ok) throw new Error('The image upload could not be completed.'); await callApi('completeInstitutionImageUpload', { kind, path: upload.path, fileName: file.name, contentType: file.type, size: file.size }); const result = await callApi<{ institution: InstitutionProfile }>('getMyInstitutionProfile'); setInstitution(result.institution); setInstitutionDraft(editableInstitution(result.institution)); setStatus(`${kind === 'logo' ? 'Logo' : 'Cover image'} updated.`); } catch (cause) { setError(cause instanceof Error ? cause.message : 'The image could not be uploaded.'); } finally { setProfileBusy(false); } }
   async function removeInstitutionImage(kind: 'logo' | 'cover') { setProfileBusy(true); setError(''); try { await callApi('removeInstitutionImage', { kind }); const result = await callApi<{ institution: InstitutionProfile }>('getMyInstitutionProfile'); setInstitution(result.institution); setInstitutionDraft(editableInstitution(result.institution)); setStatus(`${kind === 'logo' ? 'Logo' : 'Cover image'} removed.`); } catch (cause) { setError(cause instanceof Error ? cause.message : 'The image could not be removed.'); } finally { setProfileBusy(false); } }
 

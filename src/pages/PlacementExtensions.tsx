@@ -12,7 +12,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Button, Card, EmptyState, MetricCard, PageHeading, ProgressBar, Tag } from '../components/ui';
 import { callApi } from '../lib/api';
 import { useAuth } from '../lib/AuthContext';
-import { calendarDayOfMonth, calendarMonthKey, formatCalendarDate } from '../lib/calendarDate';
+import { calendarDayOfMonth, calendarDaysUntil, calendarMonthKey, formatCalendarDate } from '../lib/calendarDate';
 import { applicationStatusLabel } from '../lib/applicationStatus';
 
 type Listing = { id: string; title: string; host: string; organizationId?: string; organizationVerified?: boolean; institutionVerified?: boolean; role: string; town: string; region: string; district: string; discipline: string; institution: string; slots: number; applicationDeadline?: string | null; expectedStartDate?: string | null; expectedEndDate?: string | null; durationWeeks?: number | null; stipend?: string; support?: string; featured?: boolean; publishedAt?: string | null; description?: string; requirements?: string; applicationInstructions?: string; supervisorName?: string; coordinatorVisitWeek?: string; coordinatorVisitPurpose?: string };
@@ -61,7 +61,17 @@ export function PlacementDetailPage() {
       setApplicationCheck('ready'); setConfirmOpen(false);
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'Application could not be submitted.';
-      if (/already applied/i.test(message)) { setApplication({ id: `${user.id}_${record.id}`, internshipId: record.id, status: 'applied' }); setApplicationCheck('ready'); setConfirmOpen(false); }
+      if (/already applied/i.test(message)) {
+        try {
+          const dashboard = await callApi<{ applications: DashboardApplication[] }>('getMyDashboard');
+          const existing = dashboard.applications.find((item) => item.internshipId === record.id);
+          if (existing) setApplication(existing);
+          else setApplyError('Your existing application could not be loaded. Open your dashboard to review it.');
+        } catch {
+          setApplyError('Your existing application could not be loaded. Open your dashboard to review it.');
+        }
+        setApplicationCheck('ready'); setConfirmOpen(false);
+      }
       else setApplyError(message);
     } finally { setBusy(false); }
   }
@@ -76,11 +86,11 @@ export function PlacementDetailPage() {
   if (!record) return <p className="mx-auto max-w-7xl px-4 py-12 text-sm text-muted-foreground md:px-6" role="status">Loading placement details…</p>;
 
   const title = record.title || record.role;
-  const orgName = record.institution || record.host || 'Host organisation';
+  const orgName = record.host || record.institution || 'Host organisation';
   const initials = orgName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('') || 'IN';
   const actualStudent = Boolean(user && profile?.role === 'student' && profile.status === 'active');
   const isApplied = Boolean(application && application.status !== 'withdrawn');
-  const daysLeft = record.applicationDeadline ? Math.ceil((new Date(record.applicationDeadline).getTime() - Date.now()) / 86400000) : null;
+  const daysLeft = calendarDaysUntil(record.applicationDeadline);
   const closingSoon = daysLeft !== null && daysLeft >= 0 && daysLeft <= 14;
   const weeks = listingWeeks(record as PlacementListing);
   const deadline = dateLabel(record.applicationDeadline); const startDate = dateLabel(record.expectedStartDate); const endDate = dateLabel(record.expectedEndDate);

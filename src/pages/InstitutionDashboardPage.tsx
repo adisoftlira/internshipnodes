@@ -29,6 +29,7 @@ type Institution = {
 type Analytics = { metrics: Record<string, number | null>; generatedAt: string };
 type Workspace = { placements: Array<{ id: string; status: string; studentName: string; internshipTitle: string; startDate: string | null; endDate: string | null }>; hasMore: boolean };
 type Notification = { id: string; title: string; message: string; href?: string | null; read: boolean; createdAt: string };
+type NotificationResponse = { records: Notification[] };
 
 const statusLabels: Record<string, string> = { pending: 'Pending review', verified: 'Verified', rejected: 'Changes required', archived: 'Archived' };
 function formatStatus(status?: string | null) { return statusLabels[status || ''] || 'Status unavailable'; }
@@ -49,13 +50,13 @@ export function InstitutionDashboardPage() {
     if (!user || !allowed) return;
     setLoading(true); setError('');
     try {
-      const requests: [Promise<{ institution: Institution }>, Promise<Analytics>, Promise<{ notifications: Notification[] }>] = [
+      const requests: [Promise<{ institution: Institution }>, Promise<Analytics>, Promise<NotificationResponse>] = [
         callApi('getMyInstitutionProfile'),
         callApi('getInstitutionAnalytics'),
         callApi('getMyNotifications'),
       ];
       const [profileResult, analyticsResult, notificationResult] = await Promise.all(requests);
-      setInstitution(profileResult.institution); setAnalytics(analyticsResult); setNotifications(notificationResult.notifications.slice(0, 5));
+      setInstitution(profileResult.institution); setAnalytics(analyticsResult); setNotifications(notificationResult.records.slice(0, 5));
       if (profile.role === 'universityCoordinator') {
         try { setWorkspace(await callApi('getMyCoordinatorWorkspace', { pageSize: 6 })); } catch { setWorkspace(null); }
       } else setWorkspace(null);

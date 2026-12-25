@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Session, User } from '@supabase/supabase-js';
 import { callApi } from './api';
 import { supabase, supabaseConfigured } from './supabase';
+import { clearPrivateOfflineData } from './offlineDb';
 
 export type AccountRole = 'student' | 'hostSupervisor' | 'universityCoordinator' | 'institutionAdmin' | 'platformAdmin';
 export type AccountStatus = 'active' | 'suspended' | 'pending' | 'rejected';
@@ -92,6 +93,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const sequence = useRef(0);
   const profileRequest = useRef<Promise<WhoAmI> | null>(null);
   const lastProfileRefresh = useRef(0);
+  const previousUserId = useRef<string | null>(null);
 
   useEffect(() => {
     if (!supabase) {
@@ -100,8 +102,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
     let mounted = true;
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (!mounted) return;
+      if (event === 'SIGNED_OUT' && previousUserId.current) void clearPrivateOfflineData(previousUserId.current);
+      previousUserId.current = nextSession?.user?.id ?? null;
       setSession(nextSession);
       setProfile(null);
       setError('');
@@ -111,6 +115,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!mounted) return;
       if (sessionError) setError('We could not keep you signed in. Please sign in again.');
       setSession(data.session);
+      previousUserId.current = data.session?.user?.id ?? null;
       setSessionLoaded(true);
     }).catch(() => {
       if (!mounted) return;
@@ -185,15 +190,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     if (!supabase) return;
+    const departingUserId = session?.user?.id;
     const { error: signOutError } = await supabase.auth.signOut();
     if (signOutError) {
       setError('Sign out failed. Please try again.');
       throw new Error('Sign out failed. Please try again.');
     }
+    if (departingUserId) await clearPrivateOfflineData(departingUserId);
     setSession(null);
     setProfile(null);
     setError('');
-  }, []);
+  }, [session?.user?.id]);
 
   const value = useMemo(() => ({
     configured: supabaseConfigured,

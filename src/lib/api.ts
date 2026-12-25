@@ -1,4 +1,6 @@
 import { supabase, supabasePublishableKey } from './supabase';
+import { accountIdFromToken, isNetworkFailure, isOffline, OFFLINE_CACHE_ACTIONS, OfflineActionError, OfflineDataUnavailableError } from './offlineConfig';
+import { getOfflineCache, offlineAccountGeneration, offlineCacheKey, putOfflineCache } from './offlineDb';
 
 export type ApiError = Error & { status?: number };
 export type ApiRequestOptions = {
@@ -131,6 +133,9 @@ export async function callApi<T = unknown>(
 ): Promise<T> {
   if (!supabasePublishableKey) throw new Error('Account services are temporarily unavailable. Please try again later.');
   const token = await currentToken(accessToken);
+  const offlineCacheable = OFFLINE_CACHE_ACTIONS.has(action);
+  if (isOffline() && !READ_ACTIONS.has(action)) throw new OfflineActionError();
+  if (isOffline() && !offlineCacheable) throw new OfflineDataUnavailableError();
   const key = requestKey(action, payload, token);
   const canDeduplicate = READ_ACTIONS.has(action) && !options.signal;
   const cacheTtlMs = options.cacheTtlMs ?? (PUBLIC_CACHE_ACTIONS.has(action) ? API_PUBLIC_CACHE_TTL_MS : 0);
@@ -143,14 +148,45 @@ export async function callApi<T = unknown>(
     const existing = inFlight.get(key);
     if (existing) return existing as Promise<T>;
   }
-  const promise = request<T>(action, payload, token, options).then((data) => {
-    if (cacheTtlMs > 0 && !token) responseCache.set(key, { data, expiresAt: Date.now() + cacheTtlMs });
-    return data;
-  }).finally(() => { if (canDeduplicate) inFlight.delete(key); });
+  const accountId = accountIdFromToken(token);
+  const cacheGeneration = offlineAccountGeneration();
+  const promise = (async () => {
+    try {
+      const data = await request<T>(action, payload, token, options);
+      if (cacheTtlMs > 0 && !token) responseCache.set(key, { data, expiresAt: Date.now() + cacheTtlMs });
+      if (offlineCacheable && cacheGeneration === offlineAccountGeneration()) {
+        const updatedAt = Date.now();
+        await putOfflineCache({
+          key: offlineCacheKey(accountId, action, payload),
+          accountId,
+          action,
+          payload: JSON.stringify(payload),
+          data,
+          updatedAt,
+        }).then(() => dispatchOfflineEvent('offline:cache-updated', { action, updatedAt, accountId })).catch(() => undefined);
+      }
+      return data;
+    } catch (cause) {
+      if (offlineCacheable && isNetworkFailure(cause)) {
+        const cached = await getOfflineCache(accountId, action, payload);
+        if (cached) {
+          dispatchOfflineEvent('offline:cache-hit', { action, updatedAt: cached.updatedAt, accountId });
+          return cached.data as T;
+        }
+        throw new OfflineDataUnavailableError();
+      }
+      throw cause;
+    }
+  })().finally(() => { if (canDeduplicate) inFlight.delete(key); });
   if (canDeduplicate) inFlight.set(key, promise);
   return promise;
 }
 
 export function clearApiCaches() {
   responseCache.clear();
+}
+
+function dispatchOfflineEvent(name: string, detail: Record<string, unknown>) {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(name, { detail }));
 }
