@@ -20,6 +20,7 @@ import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger 
 import { Separator } from './ui/separator';
 import { cn } from '../lib/utils';
 import { WorkspaceLayout } from './WorkspaceLayout';
+import { ThemeToggle } from './ThemeToggle';
 
 function SocialMark({ platform }: { platform: string }) {
   const paths: Record<string, string> = {
@@ -149,6 +150,8 @@ function SiteHeader() {
           <Link href="/organization/requests/new" className={cn(buttonVariants({ size: 'lg' }), 'hidden px-3.5 sm:inline-flex')}>
             Request a placement
           </Link>
+
+          <ThemeToggle />
 
           {user ? (
             <DropdownMenu>

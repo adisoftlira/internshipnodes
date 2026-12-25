@@ -220,8 +220,8 @@ export function InternshipsPage() {
               )}
             </p>
             <div className="flex flex-wrap items-center gap-4 text-sm">
-              <label className="flex items-center gap-2">
-                <span className="text-muted-foreground">Group by</span>
+              <label className="flex shrink-0 items-center gap-2">
+                <span className="whitespace-nowrap text-muted-foreground">Group by</span>
                 <select value={groupBy} onChange={(event) => setGroupBy(event.target.value as GroupBy)} className="h-8 rounded-md border bg-card px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   <option value="none">None</option>
                   <option value="discipline">Field</option>
@@ -229,8 +229,8 @@ export function InternshipsPage() {
                   <option value="institution">Host organisation</option>
                 </select>
               </label>
-              <label className="flex items-center gap-2">
-                <span className="text-muted-foreground">Sort by</span>
+              <label className="flex shrink-0 items-center gap-2">
+                <span className="whitespace-nowrap text-muted-foreground">Sort by</span>
                 <select value={sort} onChange={(event) => setSort(event.target.value as Sort)} className="h-8 rounded-md border bg-card px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   <option value="deadline">Closing soonest</option>
                   <option value="newest">Newest first</option>

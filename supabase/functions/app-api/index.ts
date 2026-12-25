@@ -57,7 +57,8 @@ const ADMIN_COLLECTIONS: Record<string, { table: string; search?: string[]; stat
 const SITE_KEYS = new Set(['home', 'about', 'contact', 'terms', 'privacy', 'cv', 'report']);
 const SITE_FIELDS = new Set(['eyebrow', 'title', 'description', 'body', 'announcement', 'checklist', 'chapters', 'chapterGuidance', 'status']);
 const PUBLIC_IMAGE_SLOTS = [
-  { key: 'home.hero', label: 'Homepage hero banner', description: 'Large opening visual beside the homepage headline.', dimensions: '1600 × 1000 px', aspectRatio: '8:5' },
+  { key: 'home.hero', label: 'Homepage hero banner (legacy layout)', description: 'Large opening visual used by the previous homepage layout.', dimensions: '1600 × 1000 px', aspectRatio: '8:5' },
+  { key: 'home.hero.redesign', label: 'Homepage hero banner', description: 'Photographic opening visual used by the current homepage layout.', dimensions: '1600 × 1000 px', aspectRatio: '8:5' },
   { key: 'home.student-opportunities', label: 'Student opportunities section', description: 'Image shown with the student opportunities doorway.', dimensions: '1200 × 900 px', aspectRatio: '4:3' },
   { key: 'home.institution-partnerships', label: 'Institution partnerships section', description: 'Wide visual for verified institution partnerships.', dimensions: '1600 × 700 px', aspectRatio: '16:7' },
   { key: 'home.employer-partnerships', label: 'Employer partnerships section', description: 'Image shown with the host-organisation partnership doorway.', dimensions: '1200 × 900 px', aspectRatio: '4:3' },

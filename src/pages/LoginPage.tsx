@@ -1,11 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, type Location } from 'react-router-dom';
-import { Button } from '../components/ui';
+import { Button } from '../components/ui/button';
+import { AuthAlert, AuthHeading, AuthLayout } from '../components/auth/AuthLayout';
 import { useAuth } from '../lib/AuthContext';
 import { workspacePathForRole } from '../lib/navigation';
 import { supabase } from '../lib/supabase';
 
 type LocationState = { from?: string; backgroundLocation?: Location; modalHistoryEntry?: boolean } | null;
+const inputClass = 'h-10 w-full rounded-md border border-input bg-transparent px-3 text-sm outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50';
 
 function friendlyAuthError(error: unknown) {
   const message = error instanceof Error ? error.message : '';
@@ -82,38 +84,59 @@ export function LoginPage() {
     }
   }
 
-  return (
-    <div className="reference-auth-page">
-      <div className="auth reference-auth">
-        <aside>
-          <span className="k k text-sun" >Account access</span>
-          <h1>Sign in to your <em className="text-sun">workspace</em>.</h1>
-          <p className="lead">Access your applications, placement record, logbook, and role-specific tools.</p>
-          <div className="auth-entry-list" aria-label="Choose a route">
-            <Link className="auth-entry" to="/students" state={null}><span className="auth-entry__number">01</span><span><strong>Students</strong><small>Browse placements and follow your record.</small></span><span aria-hidden="true">↗</span></Link>
-            <Link className="auth-entry" to="/signup?role=hostSupervisor&modal=1" state={authState}><span className="auth-entry__number">02</span><span><strong>Host organisations</strong><small>Register for the supervised host workflow.</small></span><span aria-hidden="true">↗</span></Link>
-            <Link className="auth-entry" to="/signup?role=universityCoordinator&modal=1" state={authState}><span className="auth-entry__number">03</span><span><strong>Universities</strong><small>Register for institution-scoped coordination.</small></span><span aria-hidden="true">↗</span></Link>
-          </div>
-          <p className="auth-footnote">New here? <Link to="/signup?modal=1" state={authState}>Create an account</Link></p>
-        </aside>
-        <main>
-          <p className="k">Secure sign in</p>
-          <h2 className="mt-14">Open your workspace</h2>
-          <p className="hint hint mt-10" >Available tools depend on your role and account status.</p>
-          <form className="reference-form" onSubmit={submit} noValidate>
-            <label>Email address<input type="email" autoComplete="username" required maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} /></label>
-            <label>Password<div className="input-with-action"><input type={showPassword ? 'text' : 'password'} autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /><button type="button" className="input-action" onClick={() => setShowPassword((value) => !value)}>{showPassword ? 'Hide' : 'Show'}</button></div></label>
-            {!configured && <p className="ban" role="alert">Account sign-in is temporarily unavailable. Please try again later or contact the platform team.</p>}
-            {configured && loading && <p className="form-hint" role="status" aria-live="polite">Checking your existing account session…</p>}
-            {(error || authError) && <p className="ban" role="alert">{error || authError}</p>}
-            {message && <p className="ban" role="status" aria-live="polite">{message}</p>}
-            <Button type="submit" variant="primary" disabled={pending || loading || !configured}>{pending ? 'Please wait…' : 'Sign in'}</Button>
-          </form>
-          <button type="button" className="button button--quiet" onClick={() => void resetPassword()} disabled={!configured || resetPending || pending}>{resetPending ? 'Sending reset link…' : 'Forgot password? Send a reset link'}</button>
-          <p className="form-hint form-hint mt-20" >Administrator access is assigned separately; it cannot be created through sign-up.</p>
-          <Link to="/internships" state={null} className="button button--secondary button button--secondary mt-14" >Browse internships first</Link>
-        </main>
+  const isModal = new URLSearchParams(location.search).get('modal') === '1';
+  const content = (
+    <div className="flex flex-col gap-7">
+      <AuthHeading
+        eyebrow="Welcome back"
+        title="Open your workspace"
+        description="One sign-in for students, host organisations, institutions and Operations."
+      />
+      <form className="flex flex-col gap-4" onSubmit={submit}>
+        <label className="flex flex-col gap-1.5 text-sm font-medium">
+          Email
+          <input className={inputClass} type="email" autoComplete="username" required maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} />
+        </label>
+        <label className="flex flex-col gap-1.5 text-sm font-medium">
+          <span className="flex items-center justify-between gap-3">
+            Password
+            <button type="button" className="text-xs font-normal text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" onClick={() => void resetPassword()} disabled={!configured || resetPending || pending}>
+              {resetPending ? 'Sending reset link…' : 'Forgot password?'}
+            </button>
+          </span>
+          <span className="relative block">
+            <input className={`${inputClass} pr-16`} type={showPassword ? 'text' : 'password'} autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} />
+            <button type="button" className="absolute right-2 top-1/2 -translate-y-1/2 rounded px-2 py-1 text-xs font-medium text-muted-foreground hover:text-foreground" onClick={() => setShowPassword((value) => !value)}>
+              {showPassword ? 'Hide' : 'Show'}
+            </button>
+          </span>
+        </label>
+        {!configured && <AuthAlert>Account sign-in is temporarily unavailable. Please try again later or contact the platform team.</AuthAlert>}
+        {configured && loading && <AuthAlert tone="info">Checking your existing account session…</AuthAlert>}
+        {(error || authError) && <AuthAlert>{error || authError}</AuthAlert>}
+        {message && <AuthAlert tone="info">{message}</AuthAlert>}
+        <Button type="submit" size="lg" className="w-full" disabled={pending || loading || !configured}>
+          {pending ? 'Signing in…' : 'Sign in'}
+        </Button>
+      </form>
+      <div className="flex flex-col gap-3 border-t pt-5 text-sm text-muted-foreground">
+        <p>
+          New to InternshipNode?
+          <Link to="/signup?modal=1" state={authState} className="ml-1 font-medium text-foreground underline underline-offset-4">
+            Create an account
+          </Link>
+        </p>
+        <p>
+          <Link to="/internships" state={null} className="underline-offset-4 hover:text-foreground hover:underline">
+            Browse placements first
+          </Link>
+        </p>
+        <p className="text-xs leading-relaxed text-muted-foreground/80">
+          Administrator access is assigned separately; it cannot be created through sign-up.
+        </p>
       </div>
     </div>
   );
+
+  return isModal ? content : <AuthLayout>{content}</AuthLayout>;
 }
