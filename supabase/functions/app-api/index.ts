@@ -1280,7 +1280,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       return { records: rows.map((row) => ({ ...asDict(camel(row)), verified: true, placementCount: counts.get(String(row.id)) ?? 0, logoUrl: images.get(`${row.id}:logoUrl`) })) };
     }
     case 'getPublicOrganizationDetail': {
-      const id = uuid(payload.id, 'Organisation ID'); const pub = client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY'));
+      const id = uuid(payload.id, 'Organisation ID'); const pub = service();
       const { data, error } = await pub.from('public_organizations').select('*').eq('id', id).maybeSingle(); if (error) throw error; if (!data) fail(404, 'NOT_FOUND', 'This organisation profile is not available.');
       const listings = await pub.from('public_internship_listings').select('*').eq('organization_id', id).order('published_at', { ascending: false }).limit(100); if (listings.error) throw listings.error;
       const media = await service().from('organization_media').select('kind,object_key,content_type').eq('organization_id', id).eq('active', true); if (media.error) throw media.error;
@@ -1288,7 +1288,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       return { organization: { ...asDict(camel(data)), ...images }, listings: (listings.data ?? []).map((row) => listingDto(row as Dict)) };
     }
     case 'getPublicInstitutionDetail': {
-      const id = uuid(payload.id, 'Institution ID'); const pub = client(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY'));
+      const id = uuid(payload.id, 'Institution ID'); const pub = service();
       const { data, error } = await pub.from('public_institutions').select('*').eq('id', id).maybeSingle(); if (error) throw error; if (!data) fail(404, 'NOT_FOUND', 'This institution profile is not available.');
       const listings = await pub.from('public_internship_listings').select('*').eq('institution_id', id).order('published_at', { ascending: false }).limit(100); if (listings.error && listings.error.code !== '42703') throw listings.error;
       const media = await service().from('institution_media').select('kind,object_key,content_type').eq('institution_id', id).eq('active', true); if (media.error) throw media.error;
@@ -1667,6 +1667,28 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       if (attachmentError) throw attachmentError;
       if (dailyAttachmentError) throw dailyAttachmentError;
       if (cvError) throw cvError;
+      const { data: reviewRows, error: reviewError } = entryIds.length
+        ? await service().from('logbook_reviews').select('id,entry_id,reviewer_id,decision,note,created_at').in('entry_id', entryIds).order('created_at', { ascending: false }).limit(5000)
+        : { data: [], error: null };
+      if (reviewError) throw reviewError;
+      const reviewerIds = [...new Set(((reviewRows ?? []) as Dict[]).map((row) => String(row.reviewer_id)).filter(Boolean))];
+      const { data: reviewerRows, error: reviewerError } = reviewerIds.length
+        ? await service().from('profiles').select('id,display_name').in('id', reviewerIds)
+        : { data: [], error: null };
+      if (reviewerError) throw reviewerError;
+      const reviewerNameById = new Map(((reviewerRows ?? []) as Dict[]).map((row) => [String(row.id), String(row.display_name ?? '')]));
+      const reviewHistoryByEntry = new Map<string, Dict[]>();
+      for (const review of (reviewRows ?? []) as Dict[]) {
+        const entryId = String(review.entry_id);
+        reviewHistoryByEntry.set(entryId, [...(reviewHistoryByEntry.get(entryId) ?? []), {
+          id: review.id,
+          decision: review.decision,
+          note: review.note,
+          reviewerUid: review.reviewer_id,
+          reviewerName: reviewerNameById.get(String(review.reviewer_id)) || undefined,
+          reviewedAt: review.created_at,
+        }]);
+      }
       const attachmentMap = new Map((attachmentRows ?? []).map((row) => [String((row as Dict).entry_id), row as Dict]));
       const dailyAttachmentMap = new Map((dailyAttachmentRows ?? []).map((row) => [String((row as Dict).daily_record_id), row as Dict]));
       const cvStudentIds = new Set((cvRows ?? []).map((row) => String((row as Dict).profile_id)));
@@ -1675,7 +1697,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
         const student = studentMap.get(String(p.student_id)) ?? {};
         return { id: p.id, studentUid: p.student_id, studentName: student.display_name ?? '', studentCourse: student.course ?? '', supervisorUid: p.supervisor_id, institutionId: p.institution_id, organizationId: p.organization_id, status: p.status, internshipTitle: listing.title ?? listing.role ?? '', startDate: p.start_date, endDate: p.end_date, studentCvAvailable: cvStudentIds.has(String(p.student_id)) };
       });
-      const resultEntries = (entriesResult.data ?? []).map((row) => { const entry = row as Dict; const attachment = attachmentMap.get(String(entry.id)); return { ...asDict(camel(entry)), studentUid: entry.student_id, attachmentName: attachment?.original_name ?? undefined, attachmentContentType: attachment?.content_type ?? undefined, attachmentSize: attachment?.size_bytes ?? undefined }; });
+      const resultEntries = (entriesResult.data ?? []).map((row) => { const entry = row as Dict; const attachment = attachmentMap.get(String(entry.id)); return { ...asDict(camel(entry)), studentUid: entry.student_id, attachmentName: attachment?.original_name ?? undefined, attachmentContentType: attachment?.content_type ?? undefined, attachmentSize: attachment?.size_bytes ?? undefined, reviewHistory: reviewHistoryByEntry.get(String(entry.id)) ?? [] }; });
       const resultDailyRecords = (dailyResult.data ?? []).map((row) => { const daily = row as Dict; const attachment = dailyAttachmentMap.get(String(daily.id)); return { ...asDict(camel(row)), studentUid: daily.student_id, attachmentName: attachment?.original_name ?? undefined, attachmentContentType: attachment?.content_type ?? undefined, attachmentSize: attachment?.size_bytes ?? undefined }; });
       const resultAttendance = (attendanceResult.data ?? []).map((row) => ({ ...asDict(camel(row)), studentUid: (row as Dict).student_id }));
       const resultWeeklyReports = (reportResult.data ?? []).map((row) => ({ ...asDict(camel(row)), studentUid: (row as Dict).student_id }));

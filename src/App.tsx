@@ -4,8 +4,10 @@ import { AppShell } from './components/AppShell';
 import { ProtectedAdminRoute } from './components/ProtectedAdminRoute';
 import { ToastProvider } from './components/ui';
 import { AuthProvider } from './lib/AuthContext';
+import { OfflineProvider } from './lib/OfflineContext';
 import { TooltipProvider } from './components/ui/tooltip';
 import { Toaster } from './components/ui/sonner';
+import { PwaStatus } from './components/pwa/PwaStatus';
 
 const HomePage = lazy(() => import('./pages/HomePage').then((module) => ({ default: module.HomePage })));
 const InternshipsPage = lazy(() => import('./pages/InternshipsPage').then((module) => ({ default: module.InternshipsPage })));
@@ -185,8 +187,11 @@ export default function App() {
       <TooltipProvider>
         <ToastProvider>
           <AuthProvider>
-            <AppRoutes />
-            <Toaster position="bottom-right" />
+            <OfflineProvider>
+              <AppRoutes />
+              <PwaStatus />
+              <Toaster position="bottom-right" />
+            </OfflineProvider>
           </AuthProvider>
         </ToastProvider>
       </TooltipProvider>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { Card, Tag } from '../components/ui';
@@ -7,6 +7,7 @@ import { PageBody } from '../components/shared/panels';
 import { callApi, clearApiCaches } from '../lib/api';
 import { useAuth } from '../lib/AuthContext';
 import { putSignedFile } from '../lib/fileUpload';
+import { useOffline } from '../lib/OfflineContext';
 
 const regions = ['Central', 'Eastern', 'Northern', 'Western'];
 const studyYears = ['Year 1', 'Year 2', 'Year 3', 'Year 4', 'Year 5+', 'Other'];
@@ -18,6 +19,7 @@ const visibilityFields = [['displayName', 'Name'], ['profilePicture', 'Profile p
 
 export function ProfilePage() {
   const { profile, loading, refreshProfile } = useAuth();
+  const { online, saveDraft, loadDraft, removeDraft } = useOffline();
   const location = useLocation();
   const [values, setValues] = useState<FormValues>({});
   const [saving, setSaving] = useState(false);
@@ -28,15 +30,66 @@ export function ProfilePage() {
   const [picture, setPicture] = useState<string | null>(null);
   const [pictureFile, setPictureFile] = useState<File | null>(null);
   const [pictureBusy, setPictureBusy] = useState(false);
+  const [draftNotice, setDraftNotice] = useState('');
+  const valuesRef = useRef<FormValues>({});
+  const profileRef = useRef(profile);
+  const saveDraftRef = useRef(saveDraft);
+  const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const draftLoadedFor = useRef('');
+
+  valuesRef.current = values;
+  profileRef.current = profile;
+  saveDraftRef.current = saveDraft;
+
+  function scheduleDraft(next: FormValues) {
+    if (!profile) return;
+    if (draftTimer.current) clearTimeout(draftTimer.current);
+    draftTimer.current = setTimeout(() => {
+      draftTimer.current = null;
+      void saveDraft('profile', profile.uid, { values: next, baseRevision: profile.profileRevision });
+    }, 500);
+  }
 
   useEffect(() => {
-    if (profile) { setValues(Object.fromEntries(Object.keys(profile).map((key) => [key, profile[key as keyof typeof profile] ?? '']))); if (profile.role) void callApi<{ url: string }>('createProfileDownload', { kind: 'profilePicture' }).then((result) => setPicture(result.url)).catch(() => setPicture(null)); }
-  }, [profile]);
+    if (!profile) return;
+    setValues(Object.fromEntries(Object.keys(profile).map((key) => [key, profile[key as keyof typeof profile] ?? ''])));
+    if (profile.role) void callApi<{ url: string }>('createProfileDownload', { kind: 'profilePicture' }).then((result) => setPicture(result.url)).catch(() => setPicture(null));
+    const key = `${profile.uid}:${profile.profileRevision ?? 0}`;
+    if (draftLoadedFor.current === key) return;
+    draftLoadedFor.current = key;
+    void loadDraft<{ values: FormValues; baseRevision?: number }>('profile', profile.uid).then((record) => {
+      if (!record) return;
+      if (record.data.baseRevision === profile.profileRevision) {
+        setValues((current) => ({ ...current, ...record.data.values }));
+        setDraftNotice('Unsaved profile edits were restored from this device.');
+      } else {
+        setDraftNotice('A profile draft from an earlier version is stored on this device but was not applied. Save your current edits to replace it.');
+      }
+    }).catch(() => undefined);
+  }, [loadDraft, profile]);
+
+  useEffect(() => () => {
+    if (!draftTimer.current) return;
+    clearTimeout(draftTimer.current);
+    draftTimer.current = null;
+    const currentProfile = profileRef.current;
+    if (currentProfile) {
+      void saveDraftRef.current('profile', currentProfile.uid, {
+        values: valuesRef.current,
+        baseRevision: currentProfile.profileRevision,
+      });
+    }
+  }, []);
 
   if (loading) return <Card><p className="form-hint">Loading your profile…</p></Card>;
   if (!profile) return <Navigate to="/login?modal=1" replace state={{ backgroundLocation: { ...location, pathname: '/', search: '', hash: '', state: null }, from: `${location.pathname}${location.search}${location.hash}` }} />;
   const profileRevision = profile.profileRevision;
-  const set = (key: string, value: any) => setValues((current) => ({ ...current, [key]: value }));
+  const profileUid = profile.uid;
+  const set = (key: string, value: any) => setValues((current) => {
+    const next = { ...current, [key]: value };
+    scheduleDraft(next);
+    return next;
+  });
   const role = profile.role;
   const completionKeys = profile.role === 'student'
     ? ['displayName', 'phone', 'town', 'region', 'contactEmail', 'course', 'studyYear', 'skillsAndInterests', 'preferredInternshipField', 'preferredInternshipLocation']
@@ -50,7 +103,7 @@ export function ProfilePage() {
 
   async function uploadPicture(file: File) { setPictureBusy(true); setError(''); try { const upload = await callApi<{ uploadUrl: string; path: string }>('createProfileUpload', { kind: 'profilePicture', fileName: file.name, contentType: file.type, size: file.size }); await putSignedFile(upload.uploadUrl, file); await callApi('completeProfileUpload', { kind: 'profilePicture', path: upload.path, fileName: file.name, contentType: file.type, size: file.size }); const result = await callApi<{ url: string }>('createProfileDownload', { kind: 'profilePicture' }); setPicture(`${result.url}&refresh=${Date.now()}`); setPictureFile(null); clearApiCaches(); await refreshProfile(); setMessage('Profile picture updated.'); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Profile picture could not be uploaded.'); } finally { setPictureBusy(false); } }
   async function removePicture() { setPictureBusy(true); setError(''); try { await callApi('removeProfilePicture'); setPicture(null); clearApiCaches(); await refreshProfile(); setMessage('Profile picture removed.'); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Profile picture could not be removed.'); } finally { setPictureBusy(false); } }
-  async function reloadLatestProfile() { setSaving(true); try { await refreshProfile(); setStale(false); setError(''); setMessage('Latest profile loaded. Your previous unsaved edits were discarded.'); } catch (cause) { setError(cause instanceof Error ? cause.message : 'The latest profile could not be loaded.'); } finally { setSaving(false); } }
+  async function reloadLatestProfile() { const uid = profile?.uid; if (!uid) return; setSaving(true); try { await refreshProfile(); await removeDraft('profile', uid); setDraftNotice(''); setStale(false); setError(''); setMessage('Latest profile loaded. Your previous unsaved edits were discarded.'); } catch (cause) { setError(cause instanceof Error ? cause.message : 'The latest profile could not be loaded.'); } finally { setSaving(false); } }
 
   async function submit(event: FormEvent) {
     event.preventDefault(); setSaving(true); setMessage(''); setError('');
@@ -71,7 +124,9 @@ export function ProfilePage() {
         await callApi('completeProfileUpload', { kind, path: upload.path, fileName: document.name, contentType: document.type, size: document.size });
         setDocument(null);
       }
-      clearApiCaches(); await refreshProfile(); setMessage('Your profile has been saved.');
+      if (draftTimer.current) { clearTimeout(draftTimer.current); draftTimer.current = null; }
+      await removeDraft('profile', profileUid);
+      setDraftNotice(''); clearApiCaches(); await refreshProfile(); setMessage('Your profile has been saved.');
     }
     catch (cause) { const conflict = cause && typeof cause === 'object' && 'status' in cause && Number(cause.status) === 409; setStale(Boolean(conflict)); setError(conflict ? 'This profile changed in another session. Your unsaved edits are still here until you choose to reload the latest profile.' : cause instanceof Error ? cause.message : 'Profile could not be saved.'); }
     finally { setSaving(false); }
@@ -81,6 +136,7 @@ export function ProfilePage() {
     <WorkspaceHeader eyebrow="Account profile" title="Keep your profile up to date" description="Required information keeps your account accurate. Optional details help the programme match you with suitable opportunities."><Tag tone={completion === completionKeys.length ? 'success' : 'warning'}>{Math.round((completion / completionKeys.length) * 100)}% complete</Tag></WorkspaceHeader>
     <PageBody>
     <Card className="stack">
+      {draftNotice && <p className="form-hint" role="status">{draftNotice}</p>}
       {message && <p className="form-success" role="status">{message}</p>}{error && <p className="form-alert" role="alert">{error} {stale && <button className="button button--quiet button--small" type="button" onClick={() => void reloadLatestProfile()} disabled={saving}>Reload latest profile</button>}</p>}
       <form className="stack" onSubmit={submit}>
         {(role === 'institutionAdmin' || role === 'platformAdmin') && <p className="form-hint">Edit your personal contact details here. Shared institution, organisation, and protected administrator settings are managed in separate workspaces.</p>}
@@ -96,7 +152,7 @@ export function ProfilePage() {
           </>}
         {profile.role === 'hostSupervisor' && <><div className="form-row"><label>Position<input required value={values.position || ''} onChange={(e) => set('position', e.target.value)} /></label><label>Organisation type<select required value={values.organizationType || ''} onChange={(e) => set('organizationType', e.target.value)}><option value="">Choose type</option>{organisationTypes.map((item) => <option key={item}>{item}</option>)}</select></label></div><label>Organisation physical address<input required value={values.organizationAddress || ''} onChange={(e) => set('organizationAddress', e.target.value)} /></label><label>Organisation description <span className="muted">(optional)</span><textarea rows={3} value={values.organizationDescription || ''} onChange={(e) => set('organizationDescription', e.target.value)} /></label><div className="form-row"><label>Organisation website <span className="muted">(optional)</span><input type="url" value={values.organizationWebsite || ''} onChange={(e) => set('organizationWebsite', e.target.value)} /></label><label>Official organisation phone <span className="muted">(optional)</span><input type="tel" value={values.organizationOfficialPhone || ''} onChange={(e) => set('organizationOfficialPhone', e.target.value)} /></label></div><label>Organisation registration number <span className="muted">(optional / where applicable)</span><input value={values.organizationRegistrationNumber || ''} onChange={(e) => set('organizationRegistrationNumber', e.target.value)} /></label><label>Supporting verification document <span className="muted">(optional / where required · PDF, JPG or PNG, max 10 MB)</span><input type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" onChange={(e) => setDocument(e.target.files?.[0] || null)} /></label></>}
         {role === 'universityCoordinator' && <><div className="form-row"><label>Position<input required value={values.position || ''} onChange={(e) => set('position', e.target.value)} /></label><label>Institution type<select required value={values.institutionType || ''} onChange={(e) => set('institutionType', e.target.value)}><option value="">Choose type</option>{institutionTypes.map((item) => <option key={item}>{item}</option>)}</select></label></div><label>Institution physical address<input required value={values.institutionAddress || ''} onChange={(e) => set('institutionAddress', e.target.value)} /></label><label>Department or faculty<input required value={values.department || ''} onChange={(e) => set('department', e.target.value)} /></label><div className="form-row"><label>Institution website <span className="muted">(optional)</span><input type="url" value={values.institutionWebsite || ''} onChange={(e) => set('institutionWebsite', e.target.value)} /></label><label>Official institutional email <span className="muted">(optional)</span><input type="email" value={values.officialInstitutionalEmail || ''} onChange={(e) => set('officialInstitutionalEmail', e.target.value)} /></label></div><label>Institution registration/accreditation details <span className="muted">(optional / where applicable)</span><textarea rows={3} value={values.accreditationDetails || ''} onChange={(e) => set('accreditationDetails', e.target.value)} /></label></>}
-        <div className="cluster cluster--between"><p className="muted small">Optional information can be completed later; it will not block normal platform access.</p><button className="button button--primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save profile'}</button></div>
+        <div className="cluster cluster--between"><p className="muted small">Optional information can be completed later; it will not block normal platform access.{!online && ' You are offline: edits are saved as a draft on this device and profile changes will need internet to submit.'}</p><button className="button button--primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save profile'}</button></div>
       </form>
     </Card>
     </PageBody>

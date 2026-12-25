@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Search, SlidersHorizontal, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -15,13 +15,16 @@ import { placements } from '../data/content';
 import { usePublishedRecords } from '../lib/usePublishedRecords';
 import { useAuth } from '../lib/AuthContext';
 import { callApi } from '../lib/api';
+import { applicationStatusLabel } from '../lib/applicationStatus';
 import { calendarDaysUntil } from '../lib/calendarDate';
+import { DataFreshness } from '../components/pwa/DataFreshness';
 import { cn } from '@/lib/utils';
 
 type Listing = PlacementListing;
 type View = 'all' | 'featured' | 'closing';
 type Sort = 'deadline' | 'newest' | 'places' | 'name';
 type GroupBy = 'none' | 'discipline' | 'location' | 'institution';
+type StudentDashboard = { applications: { internshipId: string; status: string }[] };
 
 const prototypeListings: Listing[] = placements.map((placement) => ({ ...placement, id: String(placement.id), title: placement.role, district: placement.town, discipline: placement.role, institution: placement.host, stipend: placement.support, durationWeeks: null, applicationDeadline: null }));
 const itemDiscipline = (item: Listing) => item.discipline || item.role;
@@ -45,6 +48,7 @@ export function InternshipsPage() {
   const [sort, setSort] = useState<Sort>('deadline');
   const [applying, setApplying] = useState('');
   const [appliedIds, setAppliedIds] = useState<Set<string>>(() => new Set());
+  const [applicationStatuses, setApplicationStatuses] = useState<Map<string, string>>(() => new Map());
   const [applyError, setApplyError] = useState('');
   const [reportId, setReportId] = useState('');
   const [reportReason, setReportReason] = useState('inaccurate');
@@ -53,6 +57,19 @@ export function InternshipsPage() {
   const [reportPending, setReportPending] = useState(false);
   const { records: listings, loading, error, isPrototype, reload } = usePublishedRecords<Listing>('internships', prototypeListings);
   const { user, profile } = useAuth();
+
+  useEffect(() => {
+    if (!user || profile?.role !== 'student' || profile?.status !== 'active') return;
+    let active = true;
+    void callApi<StudentDashboard>('getMyDashboard')
+      .then((result) => {
+        if (!active) return;
+        setAppliedIds(new Set((result.applications ?? []).map((item) => item.internshipId)));
+        setApplicationStatuses(new Map((result.applications ?? []).map((item) => [item.internshipId, item.status])));
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [user, profile?.role, profile?.status]);
 
   const options = useMemo(() => ({
     disciplines: [...new Set(listings.map(itemDiscipline).filter(Boolean))].sort(),
@@ -101,6 +118,7 @@ export function InternshipsPage() {
     try {
       await callApi('submitApplication', { internshipId: listing.id });
       setAppliedIds((current) => new Set(current).add(listing.id));
+      setApplicationStatuses((current) => new Map(current).set(listing.id, 'applied'));
     } catch (cause) { setApplyError(cause instanceof Error ? cause.message : 'Your application could not be submitted.'); }
     finally { setApplying(''); }
   }
@@ -116,11 +134,11 @@ export function InternshipsPage() {
   }
 
   const applyControl = (item: Listing) => {
-    const hasApplied = appliedIds.has(item.id);
+    const applicationStatus = applicationStatuses.get(item.id);
+    if (applicationStatus) return <Button size="sm" variant="outline" disabled>{applicationStatus === 'applied' ? 'Applied' : applicationStatusLabel(applicationStatus)}</Button>;
     if (item.slots === 0) return <Button size="sm" variant="outline" disabled>Full</Button>;
     if (!user) return <Link to="/login?modal=1" className="inline-flex h-8 items-center justify-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90">Sign in to apply</Link>;
     if (profile?.role !== 'student') return <Button size="sm" variant="outline" disabled>Student account required</Button>;
-    if (hasApplied) return <Button size="sm" variant="outline" disabled>Applied</Button>;
     return <Button size="sm" disabled={Boolean(applying)} onClick={() => void apply(item)}>{applying === item.id ? 'Submitting…' : 'Apply'}</Button>;
   };
 
@@ -184,6 +202,7 @@ export function InternshipsPage() {
         <p className="max-w-2xl leading-relaxed text-muted-foreground text-pretty">Every placement here was requested by a host organisation and reviewed by our team before it was published.</p>
         {isPrototype && <p className="text-sm text-muted-foreground">These example listings are for display only and are not current opportunities.</p>}
       </header>
+      <DataFreshness action="getPublicInternshipListings" />
       <div className="grid gap-8 lg:grid-cols-[15rem_1fr]">
         <aside aria-label="Filters" className="hidden lg:block"><div className="sticky top-24">{filters}</div></aside>
         <div className="flex min-w-0 flex-col gap-5">

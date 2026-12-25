@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 const root = new URL('../', import.meta.url);
-const [migration, api, routes, pages, placement, navigation, workflow, verifier, dashboard, servicePages, documentsPage, workspaceNavigation, saveButton] = await Promise.all([
+const [migration, api, routes, pages, placement, navigation, workflow, verifier, dashboard, servicePages, documentsPage, workspaceNavigation, saveButton, offline] = await Promise.all([
   readFile(new URL('supabase/migrations/20261222100000_student_saved_placements.sql', root), 'utf8'),
   readFile(new URL('supabase/functions/app-api/index.ts', root), 'utf8'),
   readFile(new URL('src/App.tsx', root), 'utf8'),
@@ -17,6 +17,7 @@ const [migration, api, routes, pages, placement, navigation, workflow, verifier,
   readFile(new URL('src/pages/StudentDocumentsPage.tsx', root), 'utf8'),
   readFile(new URL('src/components/WorkspaceLayout.tsx', root), 'utf8'),
   readFile(new URL('src/components/placements/save-button.tsx', root), 'utf8'),
+  readFile(new URL('src/lib/offline.ts', root), 'utf8'),
 ]);
 
 function actionCase(action) {
@@ -64,8 +65,9 @@ test('saved placements enforce active student ownership and only save published 
   }
   assert.match(migration, /l\.status = 'published'/i);
   assert.match(placement, /<SaveButton id=\{record\.id\} title=\{title\}/);
-  assert.match(saveButton, /callApi\('saveMyPlacement'/);
-  assert.match(saveButton, /callApi\('removeMySavedPlacement'/);
+  assert.match(saveButton, /savePlacement\(id, !saved\)/);
+  assert.match(offline, /saved \? 'saveMyPlacement' : 'removeMySavedPlacement'/);
+  assert.match(offline, /callApi<unknown>\(item\.action/);
   assert.match(workflow, /20261222100000_student_saved_placements\.sql/);
   assert.match(verifier, /\('20261222100000'\)/);
   assert.match(verifier, /student_saved_placements_select_own_active_student/);

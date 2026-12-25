@@ -4,6 +4,7 @@ import { Clock, MapPin } from 'lucide-react';
 import { OrgMark, VerifiedBadge } from '@/components/shared/marks';
 import { SaveButton } from '@/components/placements/save-button';
 import { cn } from '@/lib/utils';
+import { calendarDaysUntil } from '@/lib/calendarDate';
 
 export type PlacementListing = {
   id: string; title?: string; host: string; organizationId?: string; organizationVerified?: boolean; institutionVerified?: boolean; role: string; town: string;
@@ -12,7 +13,7 @@ export type PlacementListing = {
   description?: string; requirements?: string; applicationInstructions?: string; supervisorName?: string; coordinatorVisitWeek?: string; coordinatorVisitPurpose?: string;
 };
 
-export const listingOrg = (item: PlacementListing) => item.institution || item.host || 'Host organisation';
+export const listingOrg = (item: PlacementListing) => item.host || item.institution || 'Host organisation';
 export const listingInitials = (item: PlacementListing) => listingOrg(item).split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('') || 'IN';
 
 export function listingWeeks(item: PlacementListing): number | null {
@@ -27,7 +28,7 @@ export function PlacementTicket({ placement, className, panelAction }: { placeme
   const title = placement.title || placement.role;
   const summary = placement.description || `${placement.discipline || placement.role} placement with ${listingOrg(placement)} in ${placement.district || placement.town}.`;
   const weeks = listingWeeks(placement);
-  const daysLeft = placement.applicationDeadline ? Math.ceil((new Date(placement.applicationDeadline).getTime() - Date.now()) / 86400000) : null;
+  const daysLeft = calendarDaysUntil(placement.applicationDeadline);
   const closingSoon = daysLeft !== null && daysLeft >= 0 && daysLeft <= 14;
 
   return (

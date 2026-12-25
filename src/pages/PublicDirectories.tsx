@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, CalendarDays, MapPin } from 'lucide-react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { DirectoryShell } from '@/components/shared/directory-shell';
-import { Eyebrow, InstitutionMark, OrgMark, StudentMark, VerifiedBadge } from '@/components/shared/marks';
+import { Eyebrow, InstitutionMark, VerifiedBadge } from '@/components/shared/marks';
+import { EntityLogo, StudentAvatar } from '@/components/shared/entity-logo';
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -12,8 +13,7 @@ import { callApi } from '../lib/api';
 type Listing = PlacementListing;
 type Organization = {
   id: string; name: string; verified?: boolean; type?: string; industry?: string; town?: string; region?: string; address?: string;
-  website?: string; description?: string; officialPhone?: string; contactEmail?: string; logoUrl?: string; coverUrl?: string;
-  placementCount?: number; supervision?: string; size?: string; founded?: number | string;
+  website?: string; description?: string; logoUrl?: string; coverUrl?: string; placementCount?: number;
 };
 type Institution = {
   id: string; name: string; verified?: boolean; type?: string; industry?: string; town: string; region: string; address?: string;
@@ -45,7 +45,7 @@ export function OrganizationsPage() {
           {list.map((item) => {
             const count = item.placementCount ?? 0;
             return <li key={item.id}><Link to={`/organizations/${item.id}`} className="grid gap-4 p-5 transition-colors hover:bg-muted/50 md:grid-cols-[1fr_12rem_8rem] md:items-center">
-              <div className="flex items-start gap-4"><OrgMark initials={initials(item.name)} />
+              <div className="flex items-start gap-4"><EntityLogo name={item.name} logoUrl={item.logoUrl} kind="organisation" className="size-11" />
                 <div className="flex min-w-0 flex-col gap-1"><span className="flex flex-wrap items-center gap-1.5 font-semibold">{item.name}{item.verified ? <VerifiedBadge kind="organisation" /> : <span className="rounded-full border px-2 py-0.5 text-xs font-normal text-muted-foreground">Verification pending</span>}</span>
                   <span className="line-clamp-1 text-sm text-muted-foreground">{item.description || 'Verified host organisation on InternshipNode.'}</span></div></div>
               <span className="text-sm text-muted-foreground md:text-right">{[item.industry || item.type, item.town].filter(Boolean).join(' · ')}</span>
@@ -64,21 +64,20 @@ export function OrganizationProfilePage() {
   if (error) return <Unavailable eyebrow="Organisation directory" title="Organisation profile unavailable" error={error} backTo="/organizations" backLabel="Organisations" />;
   if (!record) return <Loading label="Loading organisation profile…" />;
   const { organization: org, listings } = record;
-  const facts = [['Sector', org.industry || org.type || 'Not listed'], ['Location', location(org) || org.address || 'Not listed'], ['Open placements', String(listings.length)], ...(org.size ? [['Team size', org.size]] : []), ...(org.founded ? [['Founded', String(org.founded)]] : [])];
+  const facts = [['Sector', org.industry || org.type || 'Not listed'], ['Location', location(org) || org.address || 'Not listed'], ['Open placements', String(listings.length)]];
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-10 px-4 py-8 md:px-6 md:py-12">
       <Link to="/organizations" className="flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" aria-hidden />Organisations</Link>
       {org.coverUrl && <img src={org.coverUrl} alt="" className="h-44 w-full rounded-2xl object-cover md:h-64" />}
       <header className="grid gap-8 border-b pb-10 md:grid-cols-[1fr_20rem]">
-        <div className="flex flex-col gap-5"><OrgMark initials={initials(org.name)} className="size-16 text-lg" />
+        <div className="flex flex-col gap-5"><EntityLogo name={org.name} logoUrl={org.logoUrl} kind="organisation" className="size-16" />
           <div className="flex flex-col gap-2"><h1 className="flex flex-wrap items-center gap-2 text-4xl font-semibold md:text-5xl">{org.name}{org.verified && <VerifiedBadge kind="organisation" className="[&_svg]:size-7" />}</h1><p className="text-muted-foreground">{[org.industry || org.type, org.address || location(org)].filter(Boolean).join(' · ')}</p></div>
           {org.description && <p className="max-w-2xl text-lg leading-relaxed text-pretty">{org.description}</p>}
-          <div className="flex flex-wrap gap-2">{org.website && <a href={org.website} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted">Organisation website<ArrowUpRight className="size-4" aria-hidden /></a>}{org.contactEmail && <a href={`mailto:${org.contactEmail}`} className="inline-flex h-9 items-center rounded-md border px-3 text-sm font-medium hover:bg-muted">Contact organisation</a>}</div>
+          <div className="flex flex-wrap gap-2">{org.website && <a href={org.website} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted">Organisation website<ArrowUpRight className="size-4" aria-hidden /></a>}</div>
         </div>
         <dl className="flex flex-col divide-y self-start rounded-xl border bg-card text-sm">{facts.map(([label, value]) => <div key={label} className="flex justify-between gap-4 p-4"><dt className="text-muted-foreground">{label}</dt><dd className="text-right font-medium">{value}</dd></div>)}</dl>
       </header>
       {org.verified === false && <div className="rounded-xl border bg-muted/50 p-4"><p className="font-medium">Verification in progress</p><p className="mt-1 text-sm leading-relaxed text-muted-foreground">This organisation's placements will be published once our team has confirmed its registration and supervisor.</p></div>}
-      {org.supervision && <section className="grid gap-6 md:grid-cols-[16rem_1fr]"><Eyebrow>How interns are supervised</Eyebrow><p className="max-w-2xl leading-relaxed">{org.supervision}</p></section>}
       <section className="flex flex-col gap-5 border-t pt-10"><h2 className="text-2xl font-semibold">Open placements</h2>{listings.length ? <div className="grid gap-4 lg:grid-cols-2">{listings.map((item) => <PlacementTicket key={item.id} placement={item} />)}</div> : <p className="text-muted-foreground">No placements are open right now.</p>}</section>
     </div>
   );
@@ -96,7 +95,7 @@ export function InstitutionsPage() {
       {state === 'error' && <div className="rounded-xl border border-dashed p-8 text-center"><p className="font-medium">The institution directory could not be loaded.</p><Button variant="outline" className="mt-4" onClick={() => setRetry((value) => value + 1)}>Try again</Button></div>}
       {state === 'ready' && (list.length === 0 ? <Empty className="border border-dashed"><EmptyHeader><EmptyTitle>No institutions match</EmptyTitle><EmptyDescription>Try searching by programme or district.</EmptyDescription></EmptyHeader></Empty> : (
         <ul className="grid gap-4 md:grid-cols-2">{list.map((item) => <li key={item.id}><Link to={`/institutions/${item.id}`} className="flex h-full flex-col gap-5 rounded-xl border bg-card p-6 transition-all hover:-translate-y-0.5 hover:border-foreground/25">
-          <div className="flex items-start gap-4"><InstitutionMark initials={initials(item.name)} className="size-14 text-base" /><div className="flex flex-col gap-1"><span className="flex items-center gap-1.5 text-lg font-semibold leading-snug">{item.name}{item.verified && <VerifiedBadge kind="institution" />}</span><span className="text-sm text-muted-foreground">{[item.type || item.industry, item.town].filter(Boolean).join(' · ')}</span></div></div>
+          <div className="flex items-start gap-4"><EntityLogo name={item.name} logoUrl={item.logoUrl} kind="institution" className="size-14" /><div className="flex flex-col gap-1"><span className="flex items-center gap-1.5 text-lg font-semibold leading-snug">{item.name}{item.verified && <VerifiedBadge kind="institution" />}</span><span className="text-sm text-muted-foreground">{[item.type || item.industry, item.town].filter(Boolean).join(' · ')}</span></div></div>
           <dl className="mt-auto grid grid-cols-3 gap-4 border-t border-dashed pt-4 text-sm"><div className="flex flex-col gap-0.5"><dt className="text-xs text-muted-foreground">Published placements</dt><dd className="font-medium">{item.placementCount}</dd></div><div className="flex flex-col gap-0.5"><dt className="text-xs text-muted-foreground">Region</dt><dd className="font-medium">{item.region || 'Not listed'}</dd></div><div className="flex flex-col gap-0.5"><dt className="text-xs text-muted-foreground">Verification</dt><dd className="font-medium">{item.verified ? 'Verified' : 'In review'}</dd></div></dl>
         </Link></li>)}</ul>
       ))}
@@ -116,7 +115,7 @@ export function InstitutionProfilePage() {
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-10 px-4 pb-12 md:px-6">
         <header className="relative -mt-12 flex flex-col gap-5 rounded-2xl border bg-card p-6 md:-mt-16 md:p-8">
           <Link to="/institutions" className="flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" aria-hidden />Institutions</Link>
-          <div className="flex flex-col gap-5 md:flex-row md:items-center"><InstitutionMark initials={initials(inst.name)} className="size-20 text-xl" /><div className="flex flex-col gap-1.5"><h1 className="flex flex-wrap items-center gap-2 text-3xl font-semibold md:text-4xl">{inst.name}{inst.verified && <VerifiedBadge kind="institution" className="[&_svg]:size-6" />}</h1><p className="text-muted-foreground">{[inst.type || inst.industry, inst.town, inst.region].filter(Boolean).join(' · ')}</p></div></div>
+          <div className="flex flex-col gap-5 md:flex-row md:items-center"><EntityLogo name={inst.name} logoUrl={inst.logoUrl} kind="institution" className="size-20" /><div className="flex flex-col gap-1.5"><h1 className="flex flex-wrap items-center gap-2 text-3xl font-semibold md:text-4xl">{inst.name}{inst.verified && <VerifiedBadge kind="institution" className="[&_svg]:size-6" />}</h1><p className="text-muted-foreground">{[inst.type || inst.industry, inst.town, inst.region].filter(Boolean).join(' · ')}</p></div></div>
           {inst.description && <p className="max-w-3xl leading-relaxed text-pretty">{inst.description}</p>}
           <dl className="grid gap-4 border-t border-dashed pt-5 text-sm sm:grid-cols-2"><div className="flex flex-col gap-0.5"><dt className="text-xs text-muted-foreground">Published placements</dt><dd className="font-medium">{listings.length}</dd></div><div className="flex flex-col gap-0.5"><dt className="text-xs text-muted-foreground">Placement office</dt><dd className="font-medium">Contact information is shared by the institution</dd></div></dl>
           {inst.website && <a href={inst.website} target="_blank" rel="noreferrer" className="inline-flex w-fit h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted">Institution website<ArrowUpRight className="size-4" aria-hidden /></a>}
@@ -140,7 +139,7 @@ export function StudentDirectoryPage() {
       {state === 'error' && <div className="rounded-xl border border-dashed p-8 text-center"><p className="font-medium">The student directory could not be loaded.</p><Button variant="outline" className="mt-4" onClick={() => setRetry((value) => value + 1)}>Try again</Button></div>}
       {state === 'ready' && <><p className="border-b pb-3 text-sm text-muted-foreground"><span className="font-medium text-foreground">{list.length}</span> {list.length === 1 ? 'student' : 'students'}</p>{list.length === 0 ? <Empty className="border border-dashed"><EmptyHeader><EmptyTitle>No students match</EmptyTitle><EmptyDescription>Students control whether their profile appears in this directory. Try a broader skill or another field.</EmptyDescription></EmptyHeader></Empty> : (
         <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{list.map((student) => <li key={student.id}><Link to={`/students/${student.id}`} className="flex h-full flex-col gap-4 rounded-xl border bg-card p-5 transition-all hover:-translate-y-0.5 hover:border-foreground/25">
-          <div className="flex items-center gap-3"><StudentMark initials={initials(student.name)} /><div className="flex min-w-0 flex-col"><span className="font-semibold">{student.name}</span><span className="truncate text-sm text-muted-foreground">{student.course || 'Programme not listed'}{student.institutionName ? ` · ${student.institutionName}` : ''}</span></div></div>
+          <div className="flex items-center gap-3"><StudentAvatar name={student.name} imageUrl={student.profilePictureUrl} className="size-11" /><div className="flex min-w-0 flex-col"><span className="font-semibold">{student.name}</span><span className="truncate text-sm text-muted-foreground">{student.course || 'Programme not listed'}{student.institutionName ? ` · ${student.institutionName}` : ''}</span></div></div>
           {student.biography && <p className="line-clamp-2 text-sm leading-relaxed text-muted-foreground">{student.biography}</p>}
           <ul className="mt-auto flex flex-wrap gap-1.5" aria-label="Skills">{(student.skills || []).slice(0, 4).map((skill) => <li key={skill} className="rounded-full bg-muted px-2.5 py-0.5 text-xs">{skill}</li>)}</ul>
           <p className="flex items-center gap-1.5 border-t border-dashed pt-3 text-xs text-muted-foreground"><MapPin className="size-3.5" aria-hidden />{location(student) || 'Location not listed'}<span className="ml-auto flex items-center gap-1"><CalendarDays className="size-3.5" aria-hidden />Open to public opportunities</span></p>
@@ -159,7 +158,7 @@ export function StudentProfilePage() {
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-8 px-4 py-8 md:px-6 md:py-12">
       <Link to="/students" className="flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" aria-hidden />Student directory</Link>
-      <header className="flex flex-col gap-6 rounded-2xl border bg-card p-6 md:flex-row md:items-start md:p-8"><StudentMark initials={initials(student.name)} className="size-20 text-2xl" />
+      <header className="flex flex-col gap-6 rounded-2xl border bg-card p-6 md:flex-row md:items-start md:p-8"><StudentAvatar name={student.name} imageUrl={student.profilePictureUrl} className="size-20" />
         <div className="flex flex-1 flex-col gap-3"><Eyebrow>Public student profile</Eyebrow><h1 className="text-3xl font-semibold md:text-4xl">{student.name}</h1>{student.biography && <p className="text-lg leading-relaxed text-pretty">{student.biography}</p>}
           <ul className="flex flex-wrap gap-x-5 gap-y-1.5 text-sm text-muted-foreground">{(student.town || student.region) && <li className="flex items-center gap-1.5"><MapPin className="size-3.5" aria-hidden />{location(student)}</li>}{student.course && <li>{student.course}</li>}{student.institutionName && <li>{student.institutionName}</li>}</ul>
         </div>

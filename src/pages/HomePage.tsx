@@ -19,6 +19,7 @@ import workplace960 from "../assets/home/workplace-learning-960.webp";
 import workplace1440 from "../assets/home/workplace-learning-1440.webp";
 import { AuthLink } from "../components/AuthLink";
 import { EditorialImageCarousel } from "../components/EditorialImageCarousel";
+import { PartnerMarquee } from "../components/home/PartnerMarquee";
 import {
 	OrgMark,
 	VerifiedBadge as SharedVerifiedBadge,
@@ -51,8 +52,10 @@ type Listing = {
 	applicationDeadline?: string;
 	publishedAt?: string;
 	summary?: string;
+	description?: string;
 	mode?: string;
 	weeks?: number | string;
+	durationWeeks?: number | null;
 	years?: string;
 	stipend?: string;
 	stipendDisplay?: string;
@@ -530,6 +533,8 @@ export function HomePage() {
 				</div>
 			</section>
 
+			<PartnerMarquee />
+
 			<section aria-labelledby="audiences-title" className="border-y bg-card">
 				<h2 id="audiences-title" className="sr-only">
 					Who InternshipNode is for
@@ -832,9 +837,9 @@ export function HomePage() {
 												</h3>
 											</div>
 										</div>
-										{item.summary && (
+										{(item.summary || item.description) && (
 											<p className="line-clamp-2 text-sm leading-relaxed text-muted-foreground">
-												{item.summary}
+												{item.summary || item.description}
 											</p>
 										)}
 										<ul
@@ -850,8 +855,8 @@ export function HomePage() {
 											{item.region && <li>{item.region}</li>}
 											{item.discipline && <li>{item.discipline}</li>}
 											{item.mode && <li>{item.mode}</li>}
-											{item.weeks != null && item.weeks !== "" && (
-												<li>{item.weeks} weeks</li>
+											{(item.durationWeeks ?? item.weeks) != null && (item.durationWeeks ?? item.weeks) !== "" && (
+												<li>{item.durationWeeks ?? item.weeks} weeks</li>
 											)}
 											{item.institution && <li>{item.institution}</li>}
 											{item.years && <li>{item.years}</li>}

@@ -14,6 +14,8 @@ import { roleViews } from '../data/content';
 import { useLocalStorage } from '../lib/storage';
 import { useAuth } from '../lib/AuthContext';
 import { callApi } from '../lib/api';
+import { useOffline } from '../lib/OfflineContext';
+import { DataFreshness } from '../components/pwa/DataFreshness';
 import { supabaseConfigured } from '../lib/supabase';
 import { selectPublishedOpenListings, studentPanelState, summarizeLogbook } from '../lib/studentJourney';
 import { applicationStatusLabel } from '../lib/applicationStatus';
@@ -66,6 +68,7 @@ export function DashboardPage() {
   const [inlineDraftBusy, setInlineDraftBusy] = useState(false);
   const [inlineDraftMessage, setInlineDraftMessage] = useState('');
   const { user, profile } = useAuth();
+  const { savePlacement } = useOffline();
   const toast = useToast();
   const selectedView = roleViews.find((option) => option.id === view) ?? roleViews[0];
   const stats = previewStats[selectedView.id];
@@ -140,9 +143,9 @@ export function DashboardPage() {
   async function removeSavedPlacement(internshipId: string, title: string) {
     setRemovingSavedId(internshipId);
     try {
-      await callApi('removeMySavedPlacement', { internshipId });
+      const result = await savePlacement(internshipId, false);
       setSavedPlacements((current) => current.filter((item) => item.internshipId !== internshipId));
-      toast(`Removed ${title} from saved.`);
+      toast(result === 'queued' ? `Removal of ${title} saved on this device; it will sync when you reconnect.` : `Removed ${title} from saved.`);
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'The saved placement could not be removed.'); }
     finally { setRemovingSavedId(''); }
   }
@@ -223,6 +226,7 @@ export function DashboardPage() {
       {isStudent ? <Link to="/cv" className="inline-flex h-9 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/80">Open CV Builder</Link> : <Link to={profile.role === 'hostSupervisor' ? '/organization' : '/coordinator'} className="inline-flex h-9 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/80">Open full workspace</Link>}
     </WorkspaceHeader>
     <PageBody>
+      <DataFreshness action="getMyDashboard" />
       {loading && <p className="text-sm text-muted-foreground" role="status">Loading your records…</p>}
       {retrievalNotice && <p className="text-sm text-muted-foreground" role="status">This view shows the latest records only. Contact the programme team if you need older records.</p>}
       {error && <InlineError title="Your records could not be loaded" description={error} action={<UiButton variant="outline" onClick={() => window.location.reload()}>Try again</UiButton>} />}

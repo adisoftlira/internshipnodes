@@ -7,6 +7,8 @@ import { ProfilePage } from './ProfilePage';
 import { useAuth } from '../lib/AuthContext';
 import { callApi } from '../lib/api';
 import { supabase } from '../lib/supabase';
+import { useOffline } from '../lib/OfflineContext';
+import { DataFreshness } from '../components/pwa/DataFreshness';
 
 type Application = {
   id: string; internshipId: string; status: string; submittedAt: string | null; reviewedAt: string | null;
@@ -130,10 +132,12 @@ export function ApplicationDetailsPage() {
 
 export function SavedPlacementsPage() {
   const { profile } = useAuth();
+  const { savePlacement, pending, online } = useOffline();
   const [records, setRecords] = useState<SavedPlacement[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const load = useCallback(async () => {
     if (!profile || profile.role !== 'student' || profile.status !== 'active') { setRecords([]); setLoading(false); return; }
     setLoading(true); setError('');
@@ -143,12 +147,19 @@ export function SavedPlacementsPage() {
   }, [profile]);
   useEffect(() => { void load(); }, [load]);
   async function remove(id: string) {
-    setBusy(id); setError('');
-    try { await callApi('removeMySavedPlacement', { internshipId: id }); setRecords((current) => current.filter((item) => item.internshipId !== id)); }
+    setBusy(id); setError(''); setNotice('');
+    try {
+      const result = await savePlacement(id, false);
+      setRecords((current) => current.filter((item) => item.internshipId !== id));
+      if (result === 'queued') setNotice('Removal saved on this device. It will sync when you are back online.');
+    }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'This placement could not be removed.'); }
     finally { setBusy(''); }
   }
   return <WorkspacePage eyebrow="Student workspace" title="Saved placements" description="Placements you bookmarked. We’ll remind you three days before each deadline." action={<><Link className="button button--secondary" to="/internships">Browse more</Link><Button variant="secondary" onClick={() => void load()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</Button></>}>
+    <DataFreshness action="getMySavedPlacements" />
+    {pending > 0 && <p className="form-hint" role="status">{pending} change{pending === 1 ? '' : 's'} saved on this device {online ? 'and waiting to sync.' : 'will sync when you reconnect.'}</p>}
+    {notice && <p className="form-success" role="status">{notice}</p>}
     {error && <p className="form-alert" role="alert">{error}</p>}
     {loading && <Card><p role="status">Loading your saved placements…</p></Card>}
     {!loading && !error && records.length === 0 && <Card><EmptyState title="No saved placements yet">Browse current openings and save opportunities you want to review later.</EmptyState><Link className="button button--primary" to="/internships">Find placements</Link></Card>}
