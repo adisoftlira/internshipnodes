@@ -84,13 +84,12 @@ export function LoginPage() {
     }
   }
 
-  const isModal = new URLSearchParams(location.search).get('modal') === '1';
   const content = (
     <div className="flex flex-col gap-7">
       <AuthHeading
-        eyebrow="Welcome back"
-        title="Open your workspace"
-        description="One sign-in for students, host organisations, institutions and Operations."
+        eyebrow="Sign in"
+        title="Welcome back"
+        description="Sign in to your InternshipNode account to continue."
       />
       <form className="flex flex-col gap-4" onSubmit={submit}>
         <label className="flex flex-col gap-1.5 text-sm font-medium">
@@ -138,5 +137,5 @@ export function LoginPage() {
     </div>
   );
 
-  return isModal ? content : <AuthLayout>{content}</AuthLayout>;
+  return <AuthLayout>{content}</AuthLayout>;
 }

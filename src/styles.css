@@ -820,22 +820,23 @@ td { padding:14px 12px; border-bottom:1px solid var(--line); }
 }
 @media (prefers-reduced-motion:reduce) { .auth-modal { animation:none; } }
 
-/* Compact card treatment: the full site remains the visual context behind auth. */
-.auth-modal__panel { width:min(640px,100%); }
-.auth-modal__panel .reference-auth { display:flex; flex-direction:column; }
-.auth-modal__panel .reference-auth > main { order:1; width:100%; max-width:none; padding:50px 48px 20px !important; }
-.auth-modal__panel .reference-auth > aside { order:2; display:block; width:100%; padding:0 48px 34px !important; background:var(--paper); color:var(--ink); }
-.auth-modal__panel .reference-auth > aside > * { display:none; }
-.auth-modal__panel .reference-auth > aside .auth-footnote { display:block; position:static; margin:0; color:var(--mut); }
+/* Auth dialogs retain the reference's two-column form and contextual panel. */
+.auth-modal__panel { width:min(1120px,100%); }
+.auth-modal__panel .reference-auth { display:grid; grid-template-columns:minmax(0,1.12fr) minmax(18rem,.88fr); min-height:min(78vh,760px); }
+.auth-modal__panel .reference-auth > main { order:1; width:auto; max-width:none; min-width:0; padding:42px clamp(28px,5vw,64px) !important; }
+.auth-modal__panel .reference-auth > aside { order:2; display:flex; width:auto; padding:48px clamp(26px,4vw,52px) !important; background:var(--g2); color:var(--on); }
+.auth-modal__panel .reference-auth > aside > div { display:block; }
+.auth-modal__panel .reference-auth > aside .auth-footnote { display:flex; position:static; margin:0; color:var(--on); }
 .auth-modal__close { background:var(--surface-alt); color:var(--ink); border-color:var(--line); }
 .auth-modal__close:hover, .auth-modal__close:focus-visible { background:var(--sun); color:var(--ink); }
 @media (max-width:900px) {
-  .auth-modal__panel .reference-auth > main { padding:42px 32px 18px !important; }
-  .auth-modal__panel .reference-auth > aside { padding:0 32px 30px !important; }
+  .auth-modal__panel .reference-auth { grid-template-columns:minmax(0,1fr); }
+  .auth-modal__panel .reference-auth > main { padding:38px 32px 30px !important; }
+  .auth-modal__panel .reference-auth > aside { padding:30px 32px !important; }
 }
 @media (max-width:560px) {
-  .auth-modal__panel .reference-auth > main { padding:38px 22px 16px !important; }
-  .auth-modal__panel .reference-auth > aside { padding:0 22px 26px !important; }
+  .auth-modal__panel .reference-auth > main { padding:38px 22px 24px !important; }
+  .auth-modal__panel .reference-auth > aside { padding:24px 22px !important; }
 }
 
 

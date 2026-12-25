@@ -25,7 +25,7 @@ for (const width of viewports) {
     }
 
     const navigation = page.getByRole('navigation', { name: mobile ? 'Mobile navigation' : 'Main navigation' });
-    await expect(navigation.getByRole('link', { name: 'Placements' })).toBeVisible();
+    await expect(navigation.getByRole('link', { name: 'Find Placements' })).toBeVisible();
     const navBox = await navigation.boundingBox();
     expect(navBox).not.toBeNull();
     expect(navBox.x).toBeGreaterThanOrEqual(0);
