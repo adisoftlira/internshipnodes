@@ -1,6 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, type Location } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
+import { RouteErrorBoundary } from './components/RouteErrorBoundary';
+import { ScrollRevealObserver } from './components/ScrollRevealObserver';
 import { ProtectedAdminRoute } from './components/ProtectedAdminRoute';
 import { ToastProvider } from './components/ui';
 import { AuthProvider } from './lib/AuthContext';
@@ -181,6 +183,11 @@ function AppRoutes() {
   );
 }
 
+function ProtectedRoutes() {
+  const location = useLocation();
+  return <RouteErrorBoundary resetKey={`${location.pathname}${location.search}`}><AppRoutes /></RouteErrorBoundary>;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
@@ -188,7 +195,8 @@ export default function App() {
         <ToastProvider>
           <AuthProvider>
             <OfflineProvider>
-              <AppRoutes />
+              <ProtectedRoutes />
+              <ScrollRevealObserver />
               <PwaStatus />
               <Toaster position="bottom-right" />
             </OfflineProvider>

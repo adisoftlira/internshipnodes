@@ -715,11 +715,21 @@ td { padding:14px 12px; border-bottom:1px solid var(--line); }
   .brand-intro p { animation:none; }
 }
 
+/* Scroll reveal for major content blocks; IntersectionObserver adds these classes only when motion is allowed. */
+main section.scroll-reveal, main article.scroll-reveal { opacity:0; transform:translate3d(0,28px,0); transition:opacity .62s cubic-bezier(.2,.75,.25,1),transform .62s cubic-bezier(.2,.75,.25,1); }
+main section.scroll-reveal.is-visible, main article.scroll-reveal.is-visible { opacity:1; transform:translate3d(0,0,0); }
+@media (prefers-reduced-motion:reduce) { main section.scroll-reveal, main article.scroll-reveal { opacity:1 !important; transform:none !important; transition:none !important; } }
+
 /* Route-specific compositions from the supplied prototype. */
 .reference-auth-page { display:block; margin:0 -24px !important; max-width:none !important; min-height:calc(100vh - 68px); }
 .reference-auth-page::before { display:none; }
 .reference-auth { display:grid; grid-template-columns:1fr 1.2fr; min-height:calc(100vh - 68px); }
 .reference-auth > aside { background:var(--g2); color:var(--on); padding:64px 52px; position:relative; overflow:hidden; }
+.reference-auth > aside.auth-visual { display:flex; min-height:540px; flex-direction:column; background:#102b25; }
+.auth-visual__image { position:absolute; z-index:0; inset:0; width:100%; height:100%; object-fit:cover; object-position:center; }
+.auth-visual__scrim { position:absolute; z-index:1; inset:0; background:linear-gradient(180deg,rgb(5 20 26 / 72%) 0%,rgb(6 24 26 / 58%) 50%,rgb(5 20 20 / 82%) 100%); }
+.auth-visual__content { position:relative; z-index:2; display:flex; flex:1; flex-direction:column; justify-content:space-between; gap:36px; }
+.auth-visual .auth-footnote { position:static; margin-top:auto; padding-top:36px; color:#e1ebe6; }
 .reference-auth > aside h1 { margin:16px 0 24px; font-size:clamp(2.6rem,5vw,4.8rem); }
 .reference-auth > aside .lead { max-width:38ch; color:#cfe3d6; margin:20px 0 28px; }
 .reference-auth > aside .plain { padding:0; margin:0; list-style:none; }
@@ -776,6 +786,7 @@ td { padding:14px 12px; border-bottom:1px solid var(--line); }
   .reference-auth-page { margin:0 -16px !important; }
   .reference-auth { grid-template-columns:1fr; }
   .reference-auth > aside { padding:36px 24px; }
+  .reference-auth > aside.auth-visual { min-height:420px; }
   .auth-footnote { position:static; margin-top:32px; }
   .reference-auth > main { padding:36px 24px 56px; }
   .admin-shell { grid-template-columns:1fr; gap:18px; padding-top:24px; }

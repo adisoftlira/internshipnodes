@@ -440,6 +440,71 @@ test('desktop navigation dropdowns open on hover and stay open while moving into
   }
 });
 
+test('signed-in header account menu opens without navigation and its destinations never render blank', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  const pageErrors = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  await seedSession(context, 'student');
+  await mockBackend(context, { role: 'student' });
+  await page.goto('/internships');
+
+  const accountMenu = page.getByRole('button', { name: 'Account menu' });
+  await expect(accountMenu).toBeVisible();
+  await accountMenu.hover();
+  await expect(page.getByRole('menuitem', { name: 'Account settings' })).toBeVisible();
+  await expect(page).toHaveURL(/\/internships$/);
+  await page.getByRole('menuitem', { name: 'Account settings' }).click();
+  await expect(page).toHaveURL(/\/account\/settings$/);
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+
+  await page.goto('/internships');
+  const reopenedMenu = page.getByRole('button', { name: 'Account menu' });
+  await reopenedMenu.click();
+  await expect(page.getByRole('menuitem', { name: 'Profile' })).toBeVisible();
+  await expect(page).toHaveURL(/\/internships$/);
+  await page.getByRole('menuitem', { name: 'Profile' }).click();
+  await expect(page).toHaveURL(/\/profile$/);
+  await expect(page.getByRole('heading', { name: 'Test student' })).toBeVisible();
+  expect(pageErrors).toEqual([]);
+  await context.close();
+});
+
+test('public page sections reveal upward on scroll and reduced motion stays fully visible', async ({ page, context }) => {
+  await mockBackend(context);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/');
+
+  const section = page.locator('.home-photo-panel--support');
+  await expect(section).toHaveClass(/scroll-reveal/);
+  const isBelowViewport = await section.evaluate((element) => element.getBoundingClientRect().top >= window.innerHeight);
+  expect(isBelowViewport).toBe(true);
+  await expect(section).not.toHaveClass(/is-visible/);
+  await section.scrollIntoViewIfNeeded();
+  await expect(section).toHaveClass(/is-visible/);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const reducedMotionStyles = await section.evaluate((element) => ({
+    opacity: getComputedStyle(element).opacity,
+    transform: getComputedStyle(element).transform,
+  }));
+  expect(reducedMotionStyles).toEqual({ opacity: '1', transform: 'none' });
+});
+
+test('sign-in and sign-up surfaces both load their photo-backed auth panel', async ({ page, context }) => {
+  await mockBackend(context);
+  await page.goto('/login?modal=1');
+  const loginImage = page.locator('.auth-visual__image');
+  await expect(loginImage).toBeVisible();
+  await expect.poll(() => loginImage.evaluate((image) => image.complete && image.naturalWidth > 0)).toBe(true);
+
+  await page.goto('/signup?modal=1');
+  const signupImage = page.locator('.auth-visual__image');
+  await expect(signupImage).toBeVisible();
+  await expect.poll(() => signupImage.evaluate((image) => image.complete && image.naturalWidth > 0)).toBe(true);
+});
+
 test('mobile menu uses taps and closes on Escape, outside click, and route selection', async ({ page, context }) => {
   await mockBackend(context);
   await page.setViewportSize({ width: 375, height: 812 });
