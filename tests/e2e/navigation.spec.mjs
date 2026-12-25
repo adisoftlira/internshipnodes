@@ -254,6 +254,45 @@ test('direct auth and legacy admin URLs resolve to the login popup without trapp
   await expect(page.getByRole('dialog', { name: 'Sign in' })).toBeVisible();
 });
 
+test('auth dialogs use the reference width on desktop and fit mobile without horizontal overflow', async ({ page, context }) => {
+  await mockBackend(context);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/login');
+  const loginDialog = page.getByRole('dialog', { name: 'Sign in' });
+  await expect(loginDialog).toBeVisible();
+  const desktop = await loginDialog.evaluate((dialog) => {
+    const layout = dialog.querySelector('.reference-auth');
+    const main = layout?.querySelector(':scope > main');
+    const aside = layout?.querySelector(':scope > aside');
+    return {
+      dialogWidth: dialog.getBoundingClientRect().width,
+      mainWidth: main?.getBoundingClientRect().width ?? 0,
+      asideWidth: aside?.getBoundingClientRect().width ?? 0,
+      layoutWidth: layout?.clientWidth ?? 0,
+      layoutScrollWidth: layout?.scrollWidth ?? 0,
+    };
+  });
+  expect(desktop.dialogWidth).toBeGreaterThan(1000);
+  expect(desktop.mainWidth).toBeGreaterThan(450);
+  expect(desktop.asideWidth).toBeGreaterThan(350);
+  expect(desktop.layoutScrollWidth).toBeLessThanOrEqual(desktop.layoutWidth);
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/signup?modal=1');
+  const signupDialog = page.getByRole('dialog', { name: 'Create an account' });
+  await expect(signupDialog).toBeVisible();
+  const mobile = await signupDialog.evaluate((dialog) => ({
+    dialogWidth: dialog.getBoundingClientRect().width,
+    viewportWidth: window.innerWidth,
+    documentWidth: document.documentElement.scrollWidth,
+    layoutWidth: dialog.querySelector('.reference-auth')?.clientWidth ?? 0,
+    layoutScrollWidth: dialog.querySelector('.reference-auth')?.scrollWidth ?? 0,
+  }));
+  expect(mobile.dialogWidth).toBeLessThanOrEqual(mobile.viewportWidth);
+  expect(mobile.documentWidth).toBeLessThanOrEqual(mobile.viewportWidth);
+  expect(mobile.layoutScrollWidth).toBeLessThanOrEqual(mobile.layoutWidth);
+});
+
 test('role-aware primary navigation opens only the matching account workspace from another page', async ({ browser }) => {
   const destinations = [
     ['student', 'Student workspace', '/dashboard', true],
