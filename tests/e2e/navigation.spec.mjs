@@ -216,7 +216,7 @@ test('Dashboard sign-in opens the retained popup and closing it preserves the ba
   await page.getByRole('banner').getByRole('link', { name: 'Sign in', exact: true }).click();
   await expect(page).toHaveURL(/\/login\?modal=1/);
   await expect(page.getByRole('dialog', { name: 'Sign in' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Open your workspace' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible();
   await page.getByRole('button', { name: 'Close' }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -273,7 +273,7 @@ test('role-aware primary navigation opens only the matching account workspace fr
     else await page.getByRole('button', { name: 'Workspaces' }).click();
     const scope = mobile ? page.getByRole('navigation', { name: 'Mobile navigation' }) : page.getByRole('menu');
     const itemRole = mobile ? 'link' : 'menuitem';
-    await expect(scope.getByRole(itemRole, { name: 'CV Builder' })).toHaveCount(showsCvBuilder ? 1 : 0);
+    await expect(scope.getByRole(itemRole, { name: 'CV Builder' })).toHaveCount(mobile ? 1 : showsCvBuilder ? 1 : 0);
     await scope.getByRole(itemRole, { name: destinationLink }).click();
     expect(new URL(page.url()).pathname).toBe(destination);
     await context.close();
@@ -311,11 +311,11 @@ test('wrong-role direct workspace navigation shows an access explanation', async
   await expect(page.getByRole('heading', { name: 'Access denied' })).toBeVisible();
 });
 
-test('desktop header menus support click, keyboard, outside click, and route closure', async ({ page, context }) => {
+test('reference navigation dropdowns support click, keyboard, outside click, and route closure', async ({ page, context }) => {
   await mockBackend(context);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
-  const support = page.getByRole('button', { name: 'Support' });
+  const support = page.getByRole('button', { name: 'Career support' });
   await support.click();
   await expect(support).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByRole('menuitem', { name: /Career Support Desk/ })).toBeVisible();
@@ -330,6 +330,9 @@ test('desktop header menus support click, keyboard, outside click, and route clo
   await expect(support).toHaveAttribute('aria-expanded', 'true');
   await page.mouse.click(8, 180);
   await expect(support).toHaveAttribute('aria-expanded', 'false');
+  const academic = page.getByRole('button', { name: 'Academic support' });
+  await academic.click();
+  await expect(page.getByRole('menuitem', { name: /Coursework support/ })).toBeVisible();
 });
 
 test('mobile menu uses taps and closes on Escape, outside click, and route selection', async ({ page, context }) => {
@@ -341,7 +344,7 @@ test('mobile menu uses taps and closes on Escape, outside click, and route selec
   await menu.click();
   await expect(page.getByRole('dialog', { name: 'Menu' })).toBeVisible();
   await expect(mobileNav).toBeVisible();
-  await expect(mobileNav.getByRole('link', { name: 'Placements' })).toBeVisible();
+  await expect(mobileNav.getByRole('link', { name: 'Find Placements' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(mobileNav).toHaveCount(0);
@@ -355,6 +358,36 @@ test('mobile menu uses taps and closes on Escape, outside click, and route selec
   await mobileNav.getByRole('link', { name: 'Career Support Desk' }).click();
   await expect(page).toHaveURL(/\/career-support$/);
   await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('signup shows the reference account chooser before registration and keeps direct role links', async ({ page, context }) => {
+  await mockBackend(context);
+  await page.goto('/signup?modal=1');
+  await expect(page.getByRole('dialog', { name: 'Create an account' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'How will you use InternshipNode?' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'How InternshipNode works' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /I’m a student/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /host organisation/ })).toBeVisible();
+  await page.getByRole('button', { name: /I’m a student/ }).click();
+  await expect(page.getByRole('heading', { name: 'Set up your workspace' })).toBeVisible();
+  await page.goto('/signup?role=hostSupervisor&modal=1');
+  await expect(page.getByRole('heading', { name: 'Set up your workspace' })).toBeVisible();
+  await expect(page.getByText(/I represent a host organisation account/)).toBeVisible();
+});
+
+test('Request a placement from the organisation menu shows a sign-in screen instead of a blank page', async ({ page, context }) => {
+  await mockBackend(context);
+  const pageErrors = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'For Organisations' }).click();
+  await page.getByRole('menuitem', { name: /Request a placement/ }).click();
+  await expect(page).toHaveURL(/\/organization\/requests\/new$/);
+  await expect(page.locator('#main').getByRole('heading', { name: 'Request a placement' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Sign in to continue' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Register a host organisation' })).toBeVisible();
+  expect(pageErrors).toEqual([]);
 });
 
 test('region filters synchronize with direct URLs and browser history', async ({ page, context }) => {
@@ -435,7 +468,7 @@ test('homepage hero and primary navigation stay usable across phone, tablet, des
       if (width === 375) {
         await menuButton.click();
         await expect(page.getByRole('navigation', { name: 'Mobile navigation' })).toBeVisible();
-        await expect(page.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('link', { name: 'Placements' })).toBeVisible();
+        await expect(page.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('link', { name: 'Find Placements' })).toBeVisible();
         await page.keyboard.press('Escape');
       }
     } else {

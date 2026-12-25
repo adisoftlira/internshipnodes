@@ -1,5 +1,6 @@
 import { useMemo, useState, type FormEvent, type InputHTMLAttributes } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams, type Location } from 'react-router-dom';
+import { ArrowRight, Building2, GraduationCap, Landmark } from 'lucide-react';
 import { Button, buttonVariants } from '../components/ui/button';
 import { AuthAlert, AuthHeading, AuthLayout } from '../components/auth/AuthLayout';
 import { callApi } from '../lib/api';
@@ -13,10 +14,11 @@ type WhoAmI = { profile: { role: 'student' | 'hostSupervisor' | 'universityCoord
 type LocationState = { from?: string; backgroundLocation?: Location; modalHistoryEntry?: boolean } | null;
 
 const roles: { id: RegistrationRole; label: string; description: string }[] = [
-  { id: 'student', label: 'Student', description: 'Find placements, submit applications, and track your learning.' },
-  { id: 'hostSupervisor', label: 'Host organisation', description: 'Register as the person supervising interns at your organisation.' },
-  { id: 'universityCoordinator', label: 'University', description: 'Coordinate placements for your institution.' },
+  { id: 'student', label: 'I’m a student', description: 'Find verified placements, build your CV and track applications. Free.' },
+  { id: 'hostSupervisor', label: 'I represent a host organisation', description: 'Request interns and find students. Your organisation is reviewed before requests go live.' },
+  { id: 'universityCoordinator', label: 'I coordinate placements at an institution', description: 'Approve offers, follow student progress and plan supervision visits.' },
 ];
+const roleIcons = { student: GraduationCap, hostSupervisor: Building2, universityCoordinator: Landmark };
 const interestOptions = ['Health', 'Engineering', 'ICT', 'Education', 'Agriculture'];
 const cycleOptions = ['1-2', '3-5', '6-10', '10+'];
 const supervisorOptions = ['1', '2', '3 or more'];
@@ -46,6 +48,7 @@ export function SignupPage() {
   const requestedRole = searchParams.get('role');
   const initialRole: RegistrationRole = requestedRole === 'hostSupervisor' || requestedRole === 'universityCoordinator' ? requestedRole : 'student';
   const [role, setRole] = useState<RegistrationRole>(initialRole);
+  const [roleChosen, setRoleChosen] = useState(Boolean(requestedRole));
   const [step, setStep] = useState(0);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -95,6 +98,7 @@ export function SignupPage() {
 
   function chooseRole(nextRole: RegistrationRole) {
     setRole(nextRole);
+    setRoleChosen(true);
     setStep(0);
     setError('');
     setMessage('');
@@ -276,34 +280,14 @@ export function SignupPage() {
     </select></label>
   );
 
-  const isModal = searchParams.get('modal') === '1';
-  const content = (
+  const content = roleChosen ? (
     <div className="flex flex-col gap-6">
       <AuthHeading
         eyebrow="Create an account"
         title={step === 4 ? 'Check your inbox' : 'Set up your workspace'}
         description={step === 4 ? 'Confirm your email, then sign in to continue.' : 'Choose your role, add your details, and access the tools you need for practical learning.'}
       />
-      <div className="grid gap-2 sm:grid-cols-3" role="group" aria-label="Account type">
-        {roles.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className={cn(
-              'rounded-lg border px-3 py-2.5 text-left text-sm font-medium transition-colors',
-              role === item.id ? 'border-primary bg-primary text-primary-foreground' : 'bg-card hover:bg-muted',
-            )}
-            aria-pressed={role === item.id}
-            aria-current={role === item.id ? 'page' : undefined}
-            onClick={() => chooseRole(item.id)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-      <p key={role} className="text-sm text-muted-foreground" role="status" aria-live="polite">
-        <strong className="font-medium text-foreground">{currentRole.label}:</strong> {currentRole.description}
-      </p>
+      {step === 0 && <button type="button" className="w-fit text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" onClick={() => setRoleChosen(false)}>Change account type</button>}
       <div className="flex flex-col gap-2">
         <div className="flex gap-2" aria-label={`Registration progress, step ${Math.min(step + 1, 5)} of 5`}>
           {stepLabels.map((label, index) => (
@@ -423,7 +407,38 @@ export function SignupPage() {
         {user ? `You are already signed in${profile?.displayName ? ` as ${profile.displayName}` : ''}.` : <>Already registered?<Link to="/login?modal=1" state={authState} className="ml-1 font-medium text-foreground underline underline-offset-4">Sign in</Link></>}
       </p>
     </div>
+  ) : (
+    <div className="flex flex-col gap-6">
+      <AuthHeading
+        eyebrow="Create an account"
+        title="How will you use InternshipNode?"
+        description="Choose the account that matches your role."
+      />
+      <div className="grid gap-3" role="group" aria-label="Choose your account type">
+        {roles.map((item) => {
+          const Icon = roleIcons[item.id];
+          return (
+            <button
+              key={item.id}
+              type="button"
+              className="group flex w-full items-center gap-4 rounded-xl border bg-card p-4 text-left transition-colors hover:border-primary/50 hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-5"
+              onClick={() => chooseRole(item.id)}
+            >
+              <Icon className="size-5 shrink-0 text-muted-foreground group-hover:text-primary" aria-hidden />
+              <span className="flex min-w-0 flex-1 flex-col gap-1">
+                <strong className="text-sm font-semibold text-foreground">{item.label}</strong>
+                <span className="text-sm leading-relaxed text-muted-foreground">{item.description}</span>
+              </span>
+              <ArrowRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-1" aria-hidden />
+            </button>
+          );
+        })}
+      </div>
+      <p className="text-sm text-muted-foreground">
+        Already have an account? <Link to="/login?modal=1" state={authState} className="font-medium text-foreground underline underline-offset-4">Sign in</Link>
+      </p>
+    </div>
   );
 
-  return isModal ? content : <AuthLayout>{content}</AuthLayout>;
+  return <AuthLayout>{content}</AuthLayout>;
 }

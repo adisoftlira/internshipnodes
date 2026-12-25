@@ -41,15 +41,37 @@ function SocialMark({ platform }: { platform: string }) {
 }
 
 const primary = [
-  { href: '/internships', label: 'Placements' },
-  { href: '/students', label: 'Students' },
-  { href: '/organizations', label: 'Organisations' },
-  { href: '/institutions', label: 'Institutions' },
+  { href: '/', label: 'Home' },
+  { href: '/internships', label: 'Find Placements' },
+  { href: '/cv', label: 'CV Builder' },
 ];
 
-const support = [
-  { href: '/career-support', label: 'Career Support Desk', detail: 'CV reviews, interview practice' },
-  { href: '/help', label: 'Academic Support Desk', detail: 'Proposals, dissertations, reports' },
+const careerSupport = [
+  { href: '/career-support', label: 'Career Support Desk', detail: 'CV reviews and interview guidance' },
+  { href: '/help', label: 'Help centre', detail: 'Account and placement questions' },
+  { href: '/events', label: 'Events and workshops', detail: 'Explore upcoming events' },
+  { href: '/contact', label: 'Contact the team', detail: 'Send us a message' },
+];
+
+const academicSupport = [
+  { href: '/help', label: 'Academic Support Desk', detail: 'All academic support services' },
+  { href: '/support/coursework', label: 'Coursework support', detail: 'Scope, feedback and delivery' },
+  { href: '/support/research-proposal', label: 'Research proposal support', detail: 'Proposal planning and feedback' },
+  { href: '/support/dissertation', label: 'Dissertation support', detail: 'Planning, structure and feedback' },
+  { href: '/support/internship-report', label: 'Internship report support', detail: 'Report planning and feedback' },
+];
+
+const organizationLinks = [
+  { href: '/organizations', label: 'Organisation directory', detail: 'Browse verified host organisations' },
+  { href: '/signup?role=hostSupervisor', label: 'Register an organisation', detail: 'Create a host organisation account' },
+  { href: '/organization/requests/new', label: 'Request a placement', detail: 'Submit a supervised opportunity' },
+  { href: '/contact', label: 'Discuss a partnership', detail: 'Talk with the InternshipNode team' },
+];
+
+const institutionLinks = [
+  { href: '/institutions', label: 'Institution directory', detail: 'Browse participating institutions' },
+  { href: '/signup?role=universityCoordinator', label: 'Register an institution', detail: 'Create an institution account' },
+  { href: '/contact', label: 'Discuss a partnership', detail: 'Coordinate placements with us' },
 ];
 
 function workspaceLinks(role?: string | null, active?: boolean): { href: string; label: string }[] {
@@ -68,6 +90,32 @@ function isActivePath(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
+function PublicDropdown({ label, links, active }: { label: string; links: { href: string; label: string; detail: string }[]; active?: boolean }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        className={cn(
+          'flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-2 text-xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
+          active && 'font-medium text-foreground',
+        )}
+      >
+        {label}
+        <ChevronDown className="size-3.5" aria-hidden />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-72">
+        <DropdownMenuGroup>
+          {links.map((item) => (
+            <DropdownMenuItem key={`${item.href}-${item.label}`} render={<Link href={item.href} />} className="flex-col items-start gap-0.5 py-2">
+              <span className="font-medium">{item.label}</span>
+              <span className="text-xs text-muted-foreground">{item.detail}</span>
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function SiteHeader() {
   const location = useLocation();
   const { pathname, key: locationKey } = location;
@@ -77,6 +125,7 @@ function SiteHeader() {
   const [signOutError, setSignOutError] = useState('');
   const authNavigationState = { backgroundLocation: location, from: pathname, modalHistoryEntry: true };
   const workspaces = workspaceLinks(profile?.role, profile?.status === 'active');
+  const mobileWorkspaces = workspaces.filter((item) => item.href !== '/cv');
   const displayName = profile?.displayName || user?.email || '';
   const initials = displayName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('') || 'IN';
 
@@ -94,64 +143,7 @@ function SiteHeader() {
     <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
       <div className="mx-auto flex h-16 max-w-7xl items-center gap-6 px-4 md:px-6">
         <Logo />
-        <nav aria-label="Main navigation" className="hidden items-center gap-1 xl:flex">
-          {primary.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              aria-current={isActivePath(pathname, item.href) ? 'page' : undefined}
-              className={cn(
-                'rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground',
-                isActivePath(pathname, item.href) && 'text-foreground font-medium',
-              )}
-            >
-              {item.label}
-            </Link>
-          ))}
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              className={cn(
-                'flex items-center gap-1 rounded-md px-3 py-2 text-sm text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
-                (pathname.startsWith('/support') || pathname === '/career-support' || pathname === '/help') && 'text-foreground font-medium',
-              )}
-            >
-              Support
-              <ChevronDown className="size-3.5" aria-hidden />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent className="w-72">
-              <DropdownMenuGroup>
-                {support.map((s) => (
-                  <DropdownMenuItem key={s.href} render={<Link href={s.href} />} className="flex-col items-start gap-0.5 py-2">
-                    <span className="font-medium">{s.label}</span>
-                    <span className="text-xs text-muted-foreground">{s.detail}</span>
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </nav>
-
         <div className="ml-auto flex items-center gap-2">
-          <DropdownMenu>
-            <DropdownMenuTrigger className={cn(buttonVariants({ variant: 'ghost' }), 'hidden xl:inline-flex')}>
-              Workspaces
-              <ChevronDown data-icon="inline-end" aria-hidden />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-60">
-              <DropdownMenuGroup>
-                <DropdownMenuLabel>Signed-in areas</DropdownMenuLabel>
-                {workspaces.map((w) => (
-                  <DropdownMenuItem key={w.href} render={<Link href={w.href} />}>
-                    {w.label}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <Link href="/organization/requests/new" className={cn(buttonVariants({ size: 'lg' }), 'hidden px-3.5 sm:inline-flex')}>
-            Request a placement
-          </Link>
-
           <InstallAppButton />
           <ThemeToggle />
 
@@ -191,20 +183,36 @@ function SiteHeader() {
                 <SheetTitle>Menu</SheetTitle>
               </SheetHeader>
               <nav aria-label="Mobile navigation" className="flex flex-col gap-1 px-4 pb-6">
-                {[...primary, ...support].map((item) => (
+                {primary.map((item) => (
                   <SheetClose key={item.href} render={<Link href={item.href} className={cn('rounded-md px-3 py-2.5 text-sm hover:bg-muted', isActivePath(pathname, item.href) && 'bg-muted font-medium')} />}>
                     {item.label}
                   </SheetClose>
                 ))}
-                <Separator className="my-3" />
-                {workspaces.map((item) => (
-                  <SheetClose key={item.href} render={<Link href={item.href} className="rounded-md px-3 py-2.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground" />}>
-                    {item.label}
-                  </SheetClose>
+                <Separator className="my-2" />
+                <p className="px-3 py-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Career support</p>
+                {careerSupport.map((item) => (
+                  <SheetClose key={`${item.href}-${item.label}`} render={<Link href={item.href} className="rounded-md px-3 py-2 text-sm hover:bg-muted" />}>{item.label}</SheetClose>
                 ))}
-                <SheetClose render={<Link href="/organization/requests/new" className={cn(buttonVariants({ size: 'lg' }), 'mt-4')} />}>
-                  Request a placement
-                </SheetClose>
+                <p className="px-3 pt-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Academic support</p>
+                {academicSupport.map((item) => (
+                  <SheetClose key={`${item.href}-${item.label}`} render={<Link href={item.href} className="rounded-md px-3 py-2 text-sm hover:bg-muted" />}>{item.label}</SheetClose>
+                ))}
+                <p className="px-3 pt-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">For organisations</p>
+                {organizationLinks.map((item) => (
+                  <SheetClose key={`${item.href}-${item.label}`} render={<Link href={item.href} className="rounded-md px-3 py-2 text-sm hover:bg-muted" />}>{item.label}</SheetClose>
+                ))}
+                <p className="px-3 pt-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">For institutions</p>
+                {institutionLinks.map((item) => (
+                  <SheetClose key={`${item.href}-${item.label}`} render={<Link href={item.href} className="rounded-md px-3 py-2 text-sm hover:bg-muted" />}>{item.label}</SheetClose>
+                ))}
+                <Separator className="my-2" />
+                <p className="px-3 py-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Student account</p>
+                {user ? mobileWorkspaces.map((item) => (
+                  <SheetClose key={item.href} render={<Link href={item.href} className="rounded-md px-3 py-2 text-sm hover:bg-muted" />}>{item.label}</SheetClose>
+                )) : <>
+                  <SheetClose render={<Link href="/login?modal=1" state={authNavigationState} className="rounded-md px-3 py-2 text-sm hover:bg-muted" />}>Sign in to Student Account</SheetClose>
+                  <SheetClose render={<Link href="/signup?role=student&modal=1" state={authNavigationState} className="rounded-md px-3 py-2 text-sm hover:bg-muted" />}>Create a student account</SheetClose>
+                </>}
                 {!user && (
                   <div className="mt-2 flex gap-2">
                     <SheetClose render={<Link href="/login?modal=1" state={authNavigationState} className={cn(buttonVariants({ variant: 'outline' }), 'flex-1')} />}>Sign in</SheetClose>
@@ -215,6 +223,36 @@ function SiteHeader() {
             </SheetContent>
           </Sheet>
         </div>
+      </div>
+      <div className="hidden border-t xl:block">
+        <nav aria-label="Main navigation" className="mx-auto flex h-11 max-w-7xl items-center justify-between gap-1 px-4 md:px-6">
+          {primary.map((item) => (
+            <Link key={item.href} href={item.href} aria-current={isActivePath(pathname, item.href) ? 'page' : undefined} className={cn('whitespace-nowrap rounded-md px-2.5 py-2 text-xs text-muted-foreground transition-colors hover:text-foreground', isActivePath(pathname, item.href) && 'font-medium text-foreground')}>
+              {item.label}
+            </Link>
+          ))}
+          <PublicDropdown label="Career support" links={careerSupport} active={pathname === '/career-support' || pathname === '/events' || pathname === '/contact'} />
+          <PublicDropdown label="Academic support" links={academicSupport} active={pathname.startsWith('/support') || pathname === '/help'} />
+          <PublicDropdown label="For Organisations" links={organizationLinks} active={pathname === '/organizations' || pathname.startsWith('/organization')} />
+          <PublicDropdown label="For Institutions" links={institutionLinks} active={pathname === '/institutions' || pathname.startsWith('/institution') || pathname === '/coordinator'} />
+          <DropdownMenu>
+            <DropdownMenuTrigger aria-label="Workspaces" className="flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-2 text-xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+              Student Account
+              <ChevronDown className="size-3.5" aria-hidden />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-64">
+              <DropdownMenuGroup>
+                {user ? <>
+                  <DropdownMenuLabel>Signed-in areas</DropdownMenuLabel>
+                  {workspaces.map((item) => <DropdownMenuItem key={item.href} render={<Link href={item.href} />}>{item.label}</DropdownMenuItem>)}
+                </> : <>
+                  <DropdownMenuItem render={<Link href="/login?modal=1" state={authNavigationState} />}>Sign in to Student Account</DropdownMenuItem>
+                  <DropdownMenuItem render={<Link href="/signup?role=student&modal=1" state={authNavigationState} />}>Create a student account</DropdownMenuItem>
+                </>}
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </nav>
       </div>
       {signOutError && <p className="mx-auto max-w-7xl px-4 pb-2 text-sm text-destructive" role="alert">{signOutError}</p>}
     </header>
