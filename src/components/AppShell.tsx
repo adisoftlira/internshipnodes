@@ -94,6 +94,8 @@ function PublicDropdown({ label, links, active }: { label: string; links: { href
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
+        openOnHover
+        closeDelay={150}
         className={cn(
           'flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-2 text-xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
           active && 'font-medium text-foreground',
@@ -149,7 +151,7 @@ function SiteHeader() {
 
           {user ? (
             <DropdownMenu>
-              <DropdownMenuTrigger className={cn(buttonVariants({ variant: 'outline' }), 'h-9 gap-2 px-2')} aria-label="Account menu">
+              <DropdownMenuTrigger openOnHover closeDelay={150} className={cn(buttonVariants({ variant: 'outline' }), 'h-9 gap-2 px-2')} aria-label="Account menu">
                 <span className="flex size-6 items-center justify-center rounded-full bg-highlight text-[11px] font-semibold text-highlight-foreground">{initials}</span>
                 <span className="hidden max-w-28 truncate sm:inline">{displayName.split(' ')[0] || 'Account'}</span>
                 <ChevronDown data-icon="inline-end" aria-hidden />
@@ -236,7 +238,7 @@ function SiteHeader() {
           <PublicDropdown label="For Organisations" links={organizationLinks} active={pathname === '/organizations' || pathname.startsWith('/organization')} />
           <PublicDropdown label="For Institutions" links={institutionLinks} active={pathname === '/institutions' || pathname.startsWith('/institution') || pathname === '/coordinator'} />
           <DropdownMenu>
-            <DropdownMenuTrigger aria-label="Workspaces" className="flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-2 text-xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+            <DropdownMenuTrigger openOnHover closeDelay={150} aria-label="Workspaces" className="flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-2 text-xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
               Student Account
               <ChevronDown className="size-3.5" aria-hidden />
             </DropdownMenuTrigger>
