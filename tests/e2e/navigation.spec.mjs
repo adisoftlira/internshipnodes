@@ -213,6 +213,7 @@ test('anonymous homepage provides a labeled visual fallback when no assignment e
 test('prominent homepage photos fill their text sections behind the foreground copy', async ({ page, context }) => {
   await mockBackend(context);
   await page.goto('/');
+  await expect(page.locator('.editorial-hero--backdrop')).toBeVisible();
   const geometry = await page.evaluate(() => {
     const fills = (image, section) => {
       if (!image || !section) return false;
@@ -223,19 +224,20 @@ test('prominent homepage photos fill their text sections behind the foreground c
         && Math.abs(imageRect.width - sectionRect.width) < 2
         && Math.abs(imageRect.height - sectionRect.height) < 2;
     };
+    const above = (foreground, background) => {
+      if (!foreground || !background) return false;
+      return Number(getComputedStyle(foreground).zIndex) > Number(getComputedStyle(background).zIndex);
+    };
     const hero = document.querySelector('.editorial-hero--backdrop');
     const journey = document.querySelector('.home-photo-panel--journey');
     const support = document.querySelector('.home-photo-panel--support');
     return {
       heroImageFillsSection: fills(hero?.querySelector('.home-managed-image--hero'), hero),
-      heroCopyOverImage: Number(getComputedStyle(hero?.querySelector('.editorial-hero__content')).zIndex)
-        > Number(getComputedStyle(hero?.querySelector('.home-hero-photo')).zIndex),
+      heroCopyOverImage: above(hero?.querySelector('.editorial-hero__content'), hero?.querySelector('.home-hero-photo')),
       journeyImageFillsSection: fills(journey?.querySelector('.home-panel-photo-image'), journey),
-      journeyCopyOverImage: Number(getComputedStyle(journey?.querySelector('.relative.z-10')).zIndex)
-        > Number(getComputedStyle(journey?.querySelector('.home-photo-panel__image')).zIndex),
+      journeyCopyOverImage: above(journey?.querySelector('.home-photo-panel__content'), journey?.querySelector('.home-photo-panel__image')),
       supportImageFillsSection: fills(support?.querySelector('.home-panel-photo-image'), support),
-      supportCopyOverImage: Number(getComputedStyle(support?.querySelector('.relative.z-10')).zIndex)
-        > Number(getComputedStyle(support?.querySelector('.home-photo-panel__image')).zIndex),
+      supportCopyOverImage: above(support?.querySelector('.home-photo-panel__content'), support?.querySelector('.home-photo-panel__image')),
     };
   });
   expect(geometry.heroImageFillsSection).toBe(true);

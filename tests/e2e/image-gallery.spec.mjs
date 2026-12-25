@@ -38,6 +38,23 @@ async function openHome(page, context, reducedMotion = true) {
 
 const heroGallery = (page) => page.getByRole('region', { name: 'An intern and supervisor reviewing drawings together' });
 
+async function hoverExposedGallerySurface(page, gallery) {
+  const point = await gallery.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    for (let y = rect.top + 8; y < rect.bottom - 8; y += 12) {
+      for (let x = rect.left + 8; x < rect.right - 8; x += 12) {
+        const target = document.elementFromPoint(x, y);
+        if (target && element.contains(target) && !target.closest('.editorial-gallery__controls')) {
+          return { x, y };
+        }
+      }
+    }
+    return null;
+  });
+  expect(point, 'expected an exposed hero-photo surface outside the foreground copy').not.toBeNull();
+  await page.mouse.move(point.x, point.y);
+}
+
 test('gallery controls navigate compositions and preserve labelled managed-image fallbacks', async ({ page, context }) => {
   await openHome(page, context);
   const gallery = heroGallery(page);
@@ -66,7 +83,7 @@ test('automatic rotation advances every 4.5 seconds and pauses on hover, focus, 
   await page.waitForTimeout(4700);
   await expect.poll(currentIndex, { timeout: 3000 }).not.toBe(initialIndex);
 
-  await gallery.hover();
+  await hoverExposedGallerySurface(page, gallery);
   await page.waitForTimeout(300);
   const hoverIndex = await currentIndex();
   await page.waitForTimeout(4700);

@@ -565,7 +565,18 @@
   border: 0;
   border-radius: 0;
   box-shadow: none;
-  animation: none;
+  animation: home-hero-photo-fade 0.62s ease-out both;
+}
+
+@keyframes home-hero-photo-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-redesign .editorial-hero--backdrop .editorial-gallery__frame--1 {
+    animation: none;
+  }
 }
 
 .home-redesign .editorial-hero--backdrop .editorial-gallery__frame:not(:first-child) {

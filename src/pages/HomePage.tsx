@@ -919,9 +919,9 @@ export function HomePage() {
 							sizes="100vw"
 							className="home-panel-photo-image"
 						/>
-					</div>
+				</div>
 				<div className="home-photo-panel__scrim home-photo-panel__scrim--journey pointer-events-none absolute inset-0 z-[1]" aria-hidden="true" />
-				<div className="relative z-10 mx-auto max-w-7xl px-4 py-20 md:px-6">
+				<div className="home-photo-panel__content relative z-10 mx-auto max-w-7xl px-4 py-20 md:px-6">
 					<div className="flex max-w-5xl flex-col gap-10">
 						<div className="flex flex-col gap-3">
 							<p className="text-xs font-medium uppercase tracking-[0.14em] text-primary-foreground/60">
@@ -1030,9 +1030,9 @@ export function HomePage() {
 								sizes="100vw"
 								className="home-panel-photo-image"
 							/>
-						</div>
+					</div>
 					<div className="home-photo-panel__scrim home-photo-panel__scrim--support pointer-events-none absolute inset-0 z-[1]" aria-hidden="true" />
-					<div className="relative z-10 mx-auto grid max-w-7xl gap-4 px-4 py-16 md:grid-cols-2 md:px-6 md:py-20">
+					<div className="home-photo-panel__content relative z-10 mx-auto grid max-w-7xl gap-4 px-4 py-16 md:grid-cols-2 md:px-6 md:py-20">
 							<Link
 								href="/career-support"
 								className="group flex h-full flex-col gap-4 rounded-xl border border-white/25 bg-black/55 p-7 text-white shadow-lg backdrop-blur-md transition-colors hover:bg-black/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
