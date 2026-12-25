@@ -307,7 +307,6 @@ export function HomePage() {
 		: !user
 			? "/signup?role=student&modal=1"
 			: "/resources#career-support";
-	const hasMultipleHeroImages = heroGallery.items.length > 1;
 	const hasFilters = Boolean(query || regionFilter || disciplineFilter);
 
 	async function subscribe(event: FormEvent<HTMLFormElement>) {
@@ -356,10 +355,11 @@ export function HomePage() {
 			)}
 
 			<section
-				className="editorial-hero mx-auto grid max-w-7xl items-center gap-12 px-4 pb-20 pt-10 md:px-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] max-[1120px]:!grid-cols-1 lg:gap-16 lg:pt-16"
+				className="editorial-hero editorial-hero--backdrop relative isolate w-full overflow-hidden"
 				aria-labelledby="home-title"
 			>
-				<div className="flex min-w-0 flex-col gap-8 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-700">
+				<div className="editorial-hero__content pointer-events-none relative z-10 mx-auto grid min-h-[40rem] w-full max-w-7xl items-center px-4 pb-44 pt-12 md:min-h-[42rem] md:px-6 md:pb-48 lg:pt-16">
+					<div className="editorial-hero__copy pointer-events-auto flex min-w-0 max-w-3xl flex-col gap-8 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-700">
 					<div className="flex flex-col gap-5">
 						<p className="flex w-fit items-center gap-2 rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground">
 							<span
@@ -369,13 +369,13 @@ export function HomePage() {
 							{page.eyebrow ||
 								"Placements, industrial training and career support"}
 						</p>
-						<h1
-							id="home-title"
-							className="text-4xl font-semibold leading-[1.05] md:text-6xl"
+							<h1
+								id="home-title"
+								className="text-4xl font-semibold leading-[1.05] text-white md:text-6xl"
 						>
 							{page.title}
 						</h1>
-						<p className="max-w-xl text-lg leading-relaxed text-muted-foreground text-pretty">
+							<p className="max-w-xl text-lg leading-relaxed text-white/85 text-pretty">
 							{page.description}
 						</p>
 					</div>
@@ -447,7 +447,7 @@ export function HomePage() {
 					<div className="flex flex-wrap items-center gap-x-6 gap-y-3 text-sm">
 						<AuthLink
 							to={hostHref}
-							className="group flex items-center gap-1.5 font-medium"
+							className="group flex items-center gap-1.5 font-medium text-white"
 						>
 							Hosting interns? Request a placement
 							<ArrowRight
@@ -457,43 +457,37 @@ export function HomePage() {
 						</AuthLink>
 						<AuthLink
 							to={cvHref}
-							className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+							className="text-white/80 underline-offset-4 hover:text-white hover:underline"
 						>
 							Build your CV first
 						</AuthLink>
 						<Link
 							href={home.primaryCtaHref}
-							className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+							className="text-white/80 underline-offset-4 hover:text-white hover:underline"
 						>
 							{home.primaryCtaLabel}
 						</Link>
 						<Link
 							href={home.secondaryCtaHref}
-							className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+							className="text-white/80 underline-offset-4 hover:text-white hover:underline"
 						>
 							{home.secondaryCtaLabel}
 						</Link>
 					</div>
 				</div>
+				</div>
 
-				<div className="home-hero-photo relative min-w-0">
-					<div
-						className={cn(
-							"relative aspect-[4/5] min-w-0 overflow-hidden rounded-2xl bg-muted/60 sm:aspect-[5/4] lg:aspect-[4/5]",
-							"[&>div]:h-full [&_figure]:inset-0 [&_figure]:m-0 [&_figure]:h-full [&_figure]:w-full [&_figure]:rounded-none [&_figure]:border-0 [&_figure]:shadow-none [&_figure:not(:first-child)]:hidden [&_.home-managed-image--hero]:min-h-0 [&_.home-managed-image--hero]:aspect-auto [&_.home-managed-image--hero]:rounded-none [&_.home-managed-image--hero]:shadow-none [&_picture>img]:size-full [&_picture]:block [&_picture]:size-full [&>div+div]:bottom-0 [&>div+div]:min-h-12 [&>div+div]:flex-wrap [&>div+div]:rounded-t-lg [&>div+div]:bg-card [&>div+div]:p-2 [&_p]:bottom-14",
-							hasMultipleHeroImages
-								? "[&>div>div]:bottom-14 [&_p]:bottom-14"
-									: "[&>div>div]:bottom-0 [&_p]:bottom-3",
-							)}
-						>
-							<EditorialImageCarousel
+				<div className="home-hero-photo absolute inset-0 z-0 w-full">
+					<div className="relative size-full min-h-full overflow-hidden">
+						<EditorialImageCarousel
 							{...heroGallery}
 							layout="hero"
 							label="An intern and supervisor reviewing drawings together"
 						/>
+						<div className="home-hero-scrim pointer-events-none absolute inset-0 z-[2]" aria-hidden="true" />
 					</div>
 					{!loading && !error && featuredPlacements.length > 0 && (
-						<div className="home-hero-tickets absolute -bottom-6 left-4 right-4 z-20 flex flex-col gap-2 sm:left-auto sm:right-6 sm:w-80 lg:-left-10 lg:right-auto">
+						<div className="home-hero-tickets pointer-events-auto absolute -bottom-6 left-4 right-4 z-20 flex flex-col gap-2 sm:left-auto sm:right-6 sm:w-80 lg:-left-10 lg:right-auto">
 							{featuredPlacements.map((item) => {
 								const remaining = daysLeft(item.applicationDeadline);
 								return (
@@ -914,20 +908,21 @@ export function HomePage() {
 				</div>
 			</section>
 
-			<section className="bg-primary text-primary-foreground">
-				<div className="mx-auto grid max-w-7xl gap-12 px-4 py-20 md:px-6 lg:grid-cols-[1fr_1.3fr] lg:items-center">
-					<div className="relative aspect-[4/3] overflow-hidden rounded-2xl">
+			<section className="home-photo-panel home-photo-panel--journey relative isolate w-full overflow-hidden text-primary-foreground">
+				<div className="home-photo-panel__image absolute inset-0 z-0">
 						<WebsiteImage
 							fallbackSrc={collaboration480}
 							fallbackSrcSet={collaborationSrcSet}
 							fallbackLabel="Students collaborating on a laptop"
 							fallbackAltText="Students collaborating on a laptop"
 							fallbackPictureClassName="block size-full"
-							sizes="(min-width: 1024px) 40vw, 100vw"
-							className="size-full"
+							sizes="100vw"
+							className="home-panel-photo-image"
 						/>
-					</div>
-					<div className="flex flex-col gap-10">
+				</div>
+				<div className="home-photo-panel__scrim home-photo-panel__scrim--journey pointer-events-none absolute inset-0 z-[1]" aria-hidden="true" />
+				<div className="home-photo-panel__content relative z-10 mx-auto max-w-7xl px-4 py-20 md:px-6">
+					<div className="flex max-w-5xl flex-col gap-10">
 						<div className="flex flex-col gap-3">
 							<p className="text-xs font-medium uppercase tracking-[0.14em] text-primary-foreground/60">
 								How a placement moves
@@ -1018,38 +1013,38 @@ export function HomePage() {
 				</ul>
 			</section>
 
-			<section
-				className="mx-auto max-w-7xl px-4 pb-20 md:px-6"
-				aria-labelledby="support-desks-title"
-			>
-				<h2 id="support-desks-title" className="sr-only">
-					InternshipNode support desks
-				</h2>
-				<div className="grid overflow-hidden rounded-2xl border bg-card lg:grid-cols-[1fr_1.4fr]">
-					<div className="relative min-h-64">
-						<WebsiteImage
-							fallbackSrc={workplace480}
-							fallbackSrcSet={workplaceSrcSet}
-							fallbackLabel="Colleagues planning a project"
-							fallbackAltText="Colleagues planning a project"
-							fallbackPictureClassName="block size-full"
-							sizes="(min-width: 1024px) 35vw, 100vw"
-							className="size-full"
-						/>
+				<section
+					className="home-photo-panel home-photo-panel--support relative isolate w-full overflow-hidden"
+					aria-labelledby="support-desks-title"
+				>
+					<h2 id="support-desks-title" className="sr-only">
+						InternshipNode support desks
+					</h2>
+					<div className="home-photo-panel__image absolute inset-0 z-0">
+							<WebsiteImage
+								fallbackSrc={workplace480}
+								fallbackSrcSet={workplaceSrcSet}
+								fallbackLabel="Colleagues planning a project"
+								fallbackAltText="Colleagues planning a project"
+								fallbackPictureClassName="block size-full"
+								sizes="100vw"
+								className="home-panel-photo-image"
+							/>
 					</div>
-					<div className="flex flex-col divide-y">
-						<Link
-							href="/career-support"
-							className="group flex flex-col gap-3 p-8 transition-colors hover:bg-muted/50"
-						>
-							<div className="flex items-center justify-between gap-4">
-								<h3 className="text-2xl font-semibold">Career Support Desk</h3>
-								<ArrowRight
-									className="size-5 shrink-0 transition-transform group-hover:translate-x-1"
-									aria-hidden
-								/>
-							</div>
-							<p className="max-w-xl text-sm leading-relaxed text-muted-foreground">
+					<div className="home-photo-panel__scrim home-photo-panel__scrim--support pointer-events-none absolute inset-0 z-[1]" aria-hidden="true" />
+					<div className="home-photo-panel__content relative z-10 mx-auto grid max-w-7xl gap-4 px-4 py-16 md:grid-cols-2 md:px-6 md:py-20">
+							<Link
+								href="/career-support"
+								className="group flex h-full flex-col gap-4 rounded-xl border border-white/25 bg-black/55 p-7 text-white shadow-lg backdrop-blur-md transition-colors hover:bg-black/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
+							>
+								<div className="flex items-center justify-between gap-4">
+									<h3 className="text-2xl font-semibold text-white">Career Support Desk</h3>
+									<ArrowRight
+										className="size-5 shrink-0 text-white transition-transform group-hover:translate-x-1"
+										aria-hidden
+									/>
+								</div>
+								<p className="max-w-xl text-sm leading-relaxed text-white/85">
 								A careers adviser reviews your CV, helps you prepare for
 								interviews, and supports your placement readiness.
 							</p>
@@ -1068,20 +1063,20 @@ export function HomePage() {
 								))}
 							</ul>
 						</Link>
-						<Link
-							href="/support/coursework"
-							className="group flex flex-col gap-3 p-8 transition-colors hover:bg-muted/50"
-						>
-							<div className="flex items-center justify-between gap-4">
-								<h3 className="text-2xl font-semibold">
+							<Link
+								href="/support/coursework"
+								className="group flex h-full flex-col gap-4 rounded-xl border border-white/25 bg-black/55 p-7 text-white shadow-lg backdrop-blur-md transition-colors hover:bg-black/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
+							>
+								<div className="flex items-center justify-between gap-4">
+									<h3 className="text-2xl font-semibold text-white">
 									Academic Support Desk
 								</h3>
-								<ArrowRight
-									className="size-5 shrink-0 transition-transform group-hover:translate-x-1"
+									<ArrowRight
+										className="size-5 shrink-0 text-white transition-transform group-hover:translate-x-1"
 									aria-hidden
 								/>
 							</div>
-							<p className="max-w-xl text-sm leading-relaxed text-muted-foreground">
+								<p className="max-w-xl text-sm leading-relaxed text-white/85">
 								Review coursework, research proposal, dissertation, and
 								internship report support options. Guidance is academic
 								coaching; you write your own work.
@@ -1100,11 +1095,10 @@ export function HomePage() {
 										{item}
 									</li>
 								))}
-							</ul>
-						</Link>
-					</div>
-				</div>
-			</section>
+								</ul>
+							</Link>
+						</div>
+				</section>
 
 			{showNewsletter && (
 				<section

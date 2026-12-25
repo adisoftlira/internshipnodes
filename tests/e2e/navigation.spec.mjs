@@ -210,6 +210,44 @@ test('anonymous homepage provides a labeled visual fallback when no assignment e
   await expect(page.locator('.home-hero-photo .editorial-gallery__frame--1 picture source[type="image/webp"]')).toHaveAttribute('srcset', /480w.*960w.*1248w/);
 });
 
+test('prominent homepage photos fill their text sections behind the foreground copy', async ({ page, context }) => {
+  await mockBackend(context);
+  await page.goto('/');
+  await expect(page.locator('.editorial-hero--backdrop')).toBeVisible();
+  const geometry = await page.evaluate(() => {
+    const fills = (image, section) => {
+      if (!image || !section) return false;
+      const imageRect = image.getBoundingClientRect();
+      const sectionRect = section.getBoundingClientRect();
+      return Math.abs(imageRect.x - sectionRect.x) < 2
+        && Math.abs(imageRect.y - sectionRect.y) < 2
+        && Math.abs(imageRect.width - sectionRect.width) < 2
+        && Math.abs(imageRect.height - sectionRect.height) < 2;
+    };
+    const above = (foreground, background) => {
+      if (!foreground || !background) return false;
+      return Number(getComputedStyle(foreground).zIndex) > Number(getComputedStyle(background).zIndex);
+    };
+    const hero = document.querySelector('.editorial-hero--backdrop');
+    const journey = document.querySelector('.home-photo-panel--journey');
+    const support = document.querySelector('.home-photo-panel--support');
+    return {
+      heroImageFillsSection: fills(hero?.querySelector('.home-managed-image--hero'), hero),
+      heroCopyOverImage: above(hero?.querySelector('.editorial-hero__content'), hero?.querySelector('.home-hero-photo')),
+      journeyImageFillsSection: fills(journey?.querySelector('.home-panel-photo-image'), journey),
+      journeyCopyOverImage: above(journey?.querySelector('.home-photo-panel__content'), journey?.querySelector('.home-photo-panel__image')),
+      supportImageFillsSection: fills(support?.querySelector('.home-panel-photo-image'), support),
+      supportCopyOverImage: above(support?.querySelector('.home-photo-panel__content'), support?.querySelector('.home-photo-panel__image')),
+    };
+  });
+  expect(geometry.heroImageFillsSection).toBe(true);
+  expect(geometry.heroCopyOverImage).toBe(true);
+  expect(geometry.journeyImageFillsSection).toBe(true);
+  expect(geometry.journeyCopyOverImage).toBe(true);
+  expect(geometry.supportImageFillsSection).toBe(true);
+  expect(geometry.supportCopyOverImage).toBe(true);
+});
+
 test('Dashboard sign-in opens the retained popup and closing it preserves the background route', async ({ page, context }) => {
   await mockBackend(context);
   await page.goto('/dashboard');
@@ -380,6 +418,28 @@ test('reference navigation dropdowns support click, keyboard, outside click, and
   await expect(page.getByRole('menuitem', { name: /Coursework support/ })).toBeVisible();
 });
 
+test('desktop navigation dropdowns open on hover and stay open while moving into menu content', async ({ page, context }) => {
+  await mockBackend(context);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+
+  const menus = [
+    ['Career support', /Career Support Desk/],
+    ['Academic support', /Coursework support/],
+    ['For Organisations', /Request a placement/],
+    ['For Institutions', /Institution directory/],
+    ['Workspaces', /Sign in to Student Account/],
+  ];
+
+  for (const [triggerName, itemName] of menus) {
+    await page.getByRole('button', { name: triggerName }).hover();
+    const item = page.getByRole('menuitem', { name: itemName });
+    await expect(item).toBeVisible();
+    await item.hover();
+    await expect(item).toBeVisible();
+  }
+});
+
 test('mobile menu uses taps and closes on Escape, outside click, and route selection', async ({ page, context }) => {
   await mockBackend(context);
   await page.setViewportSize({ width: 375, height: 812 });
@@ -492,12 +552,18 @@ test('homepage hero and primary navigation stay usable across phone, tablet, des
       const heroImage = document.querySelector('.home-managed-image--hero');
       const heroRect = hero?.getBoundingClientRect();
       const imageRect = heroImage?.getBoundingClientRect();
+      const heroImageCoversSection = Boolean(heroRect && imageRect)
+        && Math.abs((heroRect?.x ?? 0) - (imageRect?.x ?? 0)) < 2
+        && Math.abs((heroRect?.y ?? 0) - (imageRect?.y ?? 0)) < 2
+        && Math.abs((heroRect?.width ?? 0) - (imageRect?.width ?? 0)) < 2
+        && Math.abs((heroRect?.height ?? 0) - (imageRect?.height ?? 0)) < 2;
       return {
         scrollWidth: document.documentElement.scrollWidth,
         viewportWidth: window.innerWidth,
         heroWidth: heroRect?.width ?? 0,
         imageWidth: imageRect?.width ?? 0,
         imageHeight: imageRect?.height ?? 0,
+        heroImageCoversSection,
       };
     });
     expect(geometry.scrollWidth, `horizontal overflow at ${width}px`).toBeLessThanOrEqual(geometry.viewportWidth);
@@ -505,6 +571,7 @@ test('homepage hero and primary navigation stay usable across phone, tablet, des
     expect(geometry.heroWidth).toBeLessThanOrEqual(geometry.viewportWidth);
     expect(geometry.imageWidth).toBeGreaterThan(0);
     expect(geometry.imageHeight).toBeGreaterThan(0);
+    expect(geometry.heroImageCoversSection, `hero image should cover the copy area at ${width}px`).toBe(true);
     const menuButton = page.getByRole('button', { name: 'Open menu' });
     const navigation = page.getByRole('navigation', { name: 'Main navigation' });
     if (width < 1280) {
