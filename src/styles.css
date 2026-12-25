@@ -683,10 +683,10 @@ td { padding:14px 12px; border-bottom:1px solid var(--line); }
 }
 .reference-auth-page { display:grid; grid-template-columns:1fr 1.2fr; max-width:none !important; margin:0 -24px !important; min-height:calc(100vh - 68px); }
 .reference-auth-page::before { content:'Your workspace in\A two minutes.'; white-space:pre; background:var(--g2); color:var(--on); padding:64px 52px; font:500 clamp(2rem,4.5vw,3.4rem)/1.05 'Fraunces',Georgia,serif; }
-.reference-auth-page > * { grid-column:2; margin-left:0; margin-right:0; }
+.reference-auth-page:not(.reference-auth) > * { grid-column:2; margin-left:0; margin-right:0; }
 .reference-auth-page > .page-heading { padding:56px 52px 20px; }
 .reference-auth-page > .card { border:0; border-radius:0; padding:20px 52px 56px; }
-@media (max-width:900px) { .reference-auth-page { grid-template-columns:1fr; margin:0 -16px !important; } .reference-auth-page::before { min-height:0; padding:36px 24px; } .reference-auth-page > * { grid-column:1; } .reference-auth-page > .page-heading { padding:36px 24px 20px; } .reference-auth-page > .card { padding:20px 24px 48px; } }
+@media (max-width:900px) { .reference-auth-page { grid-template-columns:1fr; margin:0 -16px !important; } .reference-auth-page::before { min-height:0; padding:36px 24px; } .reference-auth-page:not(.reference-auth) > * { grid-column:1; } .reference-auth-page > .page-heading { padding:36px 24px 20px; } .reference-auth-page > .card { padding:20px 24px 48px; } }
 
 /* Supplied monogram logo and opening assembly animation. */
 .site-logo-image { width:42px; height:42px; object-fit:contain; display:block; }

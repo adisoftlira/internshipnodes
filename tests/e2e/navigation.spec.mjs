@@ -268,6 +268,10 @@ test('auth dialogs use the reference width on desktop and fit mobile without hor
       dialogWidth: dialog.getBoundingClientRect().width,
       mainWidth: main?.getBoundingClientRect().width ?? 0,
       asideWidth: aside?.getBoundingClientRect().width ?? 0,
+      mainX: main?.getBoundingClientRect().x ?? 0,
+      asideX: aside?.getBoundingClientRect().x ?? 0,
+      mainY: main?.getBoundingClientRect().y ?? 0,
+      asideY: aside?.getBoundingClientRect().y ?? 0,
       layoutWidth: layout?.clientWidth ?? 0,
       layoutScrollWidth: layout?.scrollWidth ?? 0,
     };
@@ -275,6 +279,8 @@ test('auth dialogs use the reference width on desktop and fit mobile without hor
   expect(desktop.dialogWidth).toBeGreaterThan(1000);
   expect(desktop.mainWidth).toBeGreaterThan(450);
   expect(desktop.asideWidth).toBeGreaterThan(350);
+  expect(desktop.asideX).toBeGreaterThan(desktop.mainX);
+  expect(Math.abs(desktop.mainY - desktop.asideY)).toBeLessThan(2);
   expect(desktop.layoutScrollWidth).toBeLessThanOrEqual(desktop.layoutWidth);
 
   await page.setViewportSize({ width: 375, height: 812 });
