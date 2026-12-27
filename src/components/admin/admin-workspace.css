@@ -4,9 +4,202 @@
  * Everything is limited to .admin-workspace and uses the redesigned tokens so
  * the workspace chrome and its records share one visual system.
  */
+body:has(.admin-workspace) {
+  color-scheme: dark;
+  --background: #12151b;
+  --foreground: #e7e9ec;
+  --card: #171b22;
+  --card-foreground: #e7e9ec;
+  --popover: #232933;
+  --popover-foreground: #e7e9ec;
+  --primary: #5cc1b4;
+  --primary-foreground: #0b1513;
+  --secondary: #1d222a;
+  --secondary-foreground: #e7e9ec;
+  --muted: #1d222a;
+  --muted-foreground: #8f97a4;
+  --accent: #232933;
+  --accent-foreground: #e7e9ec;
+  --link: #7fd6ca;
+  --highlight: #e3a83f;
+  --highlight-foreground: #171b22;
+  --verify-org: #5cc1b4;
+  --verify-inst: #5cc1b4;
+  --success: #5cc1b4;
+  --warning: #e3a83f;
+  --destructive: #e5675e;
+  --border: #2a313c;
+  --input: #3a4250;
+  --ring: #5cc1b4;
+  --chart-1: #5cc1b4;
+  --chart-2: #e3a83f;
+  --chart-3: #88a7ff;
+  --chart-4: #78c58b;
+  --chart-5: #8f97a4;
+  --sidebar: #171b22;
+  --sidebar-foreground: #e7e9ec;
+  --sidebar-primary: #5cc1b4;
+  --sidebar-primary-foreground: #0b1513;
+  --sidebar-accent: #1d222a;
+  --sidebar-accent-foreground: #e7e9ec;
+  --sidebar-border: #2a313c;
+  --sidebar-ring: #5cc1b4;
+  background: var(--background);
+  color: var(--foreground);
+}
+
 @layer components {
   .admin-workspace {
-    font-family: var(--font-body), ui-sans-serif, system-ui, sans-serif;
+    width: 100vw;
+    min-height: 100svh;
+    margin: -2.5rem calc(50% - 50vw);
+    overflow: hidden;
+    background: var(--background);
+    color: var(--foreground);
+    font-family: 'IBM Plex Sans', var(--font-body), ui-sans-serif, system-ui, sans-serif;
+  }
+
+  .admin-workspace__layout {
+    display: grid;
+    height: 100svh;
+    grid-template-columns: 15rem minmax(0, 1fr);
+  }
+
+  .admin-workspace__sidebar {
+    min-width: 0;
+    border-right: 1px solid var(--sidebar-border);
+    background: var(--sidebar);
+  }
+
+  .admin-workspace__sidebar-inner {
+    position: sticky;
+    top: 0;
+    display: flex;
+    height: 100svh;
+    flex-direction: column;
+    gap: 1.5rem;
+    overflow-y: auto;
+    padding: 0.9rem 0.75rem;
+  }
+
+  .admin-workspace__main {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    height: 100svh;
+    flex-direction: column;
+  }
+
+  .admin-workspace__topbar {
+    position: sticky;
+    z-index: 30;
+    top: 0;
+    display: flex;
+    height: 3rem;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    border-bottom: 1px solid var(--border);
+    background: color-mix(in srgb, var(--background) 94%, transparent);
+    padding-inline: 1.25rem;
+    backdrop-filter: blur(12px);
+  }
+
+  .admin-workspace__breadcrumb {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--muted-foreground);
+    font-size: 0.82rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .admin-workspace__breadcrumb span {
+    padding-inline: 0.35rem;
+    color: var(--muted-foreground);
+    opacity: 0.6;
+  }
+
+  .admin-workspace__breadcrumb strong {
+    color: var(--foreground);
+    font-weight: 500;
+  }
+
+  .admin-workspace__topbar-actions,
+  .admin-workspace__profile {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+  }
+
+  .admin-workspace__profile {
+    min-width: 0;
+    max-width: 19rem;
+  }
+
+  .admin-workspace__avatar {
+    display: grid;
+    width: 1.65rem;
+    height: 1.65rem;
+    flex: 0 0 auto;
+    place-items: center;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--secondary);
+    color: var(--foreground);
+    font-size: 0.63rem;
+    font-weight: 600;
+  }
+
+  .admin-workspace__profile-copy {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    font-size: 0.75rem;
+    line-height: 1.25;
+  }
+
+  .admin-workspace__profile-copy > span {
+    overflow: hidden;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .admin-workspace__profile-copy small {
+    color: var(--muted-foreground);
+    font-size: 0.65rem;
+  }
+
+  .admin-workspace__content {
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .admin-workspace .workspace-page-header {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 1.5rem 1.5rem 0.35rem !important;
+    border-bottom: 0 !important;
+  }
+
+  .admin-workspace .workspace-page-header h1 {
+    font-family: var(--font-body), 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif !important;
+    font-size: 1.5rem !important;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    line-height: 1.25;
+  }
+
+  .admin-workspace__body {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+    padding: 1rem 1.5rem 2rem;
   }
 
   .admin-workspace .card {
@@ -335,7 +528,34 @@
     margin-top: 14px;
   }
 
+  @media (max-width: 1023px) {
+    .admin-workspace__layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .admin-workspace__sidebar {
+      display: none;
+    }
+  }
+
   @media (max-width: 767px) {
+    .admin-workspace__topbar {
+      padding-inline: 0.75rem;
+    }
+
+    .admin-workspace__profile-copy {
+      display: none;
+    }
+
+    .admin-workspace .workspace-page-header {
+      padding: 1.25rem 1rem 0.25rem !important;
+    }
+
+    .admin-workspace__body {
+      gap: 1.1rem;
+      padding: 0.85rem 1rem 1.5rem;
+    }
+
     .admin-workspace .form-row,
     .admin-workspace .grid--two {
       grid-template-columns: minmax(0, 1fr);

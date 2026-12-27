@@ -817,7 +817,7 @@ export function AdminPage() {
     sections={sections}
     onSelect={(id) => { const nextSection = id as Section; setSection(nextSection); setSearchParams((current) => { const next = new URLSearchParams(current); next.set('section', nextSection); return next; }, { replace: true }); setSearch(''); setActionErrorText(''); }}
     eyebrow={meta.eyebrow}
-    title="Keep the network moving."
+    title={section === 'overview' ? 'Command centre' : sections.find((item) => item.id === section)?.label || 'Operations'}
     description={meta.description}
     email={verifiedAdmin?.email || user?.email || ''}
     refreshing={loading}
