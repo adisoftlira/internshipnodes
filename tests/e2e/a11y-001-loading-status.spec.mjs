@@ -108,7 +108,7 @@ test('A11Y-001 keeps pagination loading feedback scoped to the active operation'
   await seedAdmin(context);
   await mockApi(context, { paginatedReports: true });
   await page.goto('/admin?section=reports');
-  await expect(page.getByRole('heading', { name: 'Keep the network moving.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Reports & search' })).toBeVisible();
   await page.getByRole('button', { name: 'Run report' }).click();
   await expect(page.getByRole('button', { name: 'Next page' })).toBeEnabled();
   const routeStatus = page.getByRole('status', { name: 'Loading next page' });
