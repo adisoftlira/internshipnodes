@@ -66,10 +66,12 @@ const sectionIcons: Record<string, LucideIcon> = {
 };
 
 const navGroups: { heading?: string; ids: string[] }[] = [
-  { ids: ['overview', 'reports', 'health', 'audit'] },
-  { heading: 'People', ids: ['users', 'partners', 'skills'] },
-  { heading: 'Placements', ids: ['placementRequests', 'internships', 'operations', 'logbookOversight', 'universityOversight', 'assessmentOversight', 'hostWorkflows'] },
-  { heading: 'Platform', ids: ['notificationOperations', 'integrationOperations', 'media', 'content', 'legalPolicies', 'email', 'sitePages', 'siteSettings', 'featureManagement', 'enquiries'] },
+  { heading: 'Overview', ids: ['overview'] },
+  { heading: 'Community', ids: ['users', 'partners', 'skills'] },
+  { heading: 'Operations', ids: ['internships', 'placementRequests', 'operations', 'hostWorkflows', 'logbookOversight', 'universityOversight', 'assessmentOversight'] },
+  { heading: 'Platform', ids: ['content', 'media', 'legalPolicies', 'email', 'sitePages', 'siteSettings', 'featureManagement', 'enquiries'] },
+  { heading: 'Intelligence', ids: ['reports', 'health', 'notificationOperations', 'integrationOperations'] },
+  { heading: 'Governance', ids: ['audit'] },
 ];
 
 function initialsFor(value: string) {
@@ -159,37 +161,36 @@ export function AdminWorkspace({
         <Link to="/" className="text-sidebar-foreground/60 hover:text-sidebar-foreground">Back to public site</Link>
         <button type="button" onClick={() => void handleSignOut()} className="text-left text-sidebar-foreground/60 hover:text-sidebar-foreground">Sign out</button>
       </div>
-      <div className="flex items-center gap-3 rounded-lg border border-sidebar-border p-3">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-highlight text-xs font-semibold text-highlight-foreground">{initialsFor(email)}</span>
-        <span className="flex min-w-0 flex-col">
-          <span className="truncate text-sm font-medium text-sidebar-foreground">{email || 'Authorized administrator'}</span>
-          <span className="text-xs text-sidebar-foreground/60">Platform administrator</span>
-        </span>
-      </div>
     </div>
   );
 
   return (
-    <div className="admin-workspace rounded-2xl border bg-background">
-      <div className="grid lg:grid-cols-[18rem_minmax(0,1fr)]">
-        <aside className="hidden rounded-l-2xl border-r border-sidebar-border bg-sidebar lg:block">
-          <div className="sticky top-4 flex h-[calc(100svh-2rem)] flex-col gap-6 overflow-y-auto p-4">
-            <Link to="/" aria-label="InternshipNode home" className="px-2 pt-1"><Logo inverted /></Link>
-            <p className="px-3 text-[11px] font-medium uppercase tracking-[0.14em] text-sidebar-foreground/45">Operations</p>
+    <div className="admin-workspace">
+      <div className="admin-workspace__layout">
+        <aside className="admin-workspace__sidebar hidden lg:block">
+          <div className="admin-workspace__sidebar-inner">
+            <Logo className="px-2 pt-1" />
             {nav}
             {footer}
           </div>
         </aside>
 
-        <div className="flex min-w-0 flex-col">
-          <div className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 rounded-tr-2xl border-b bg-background/95 px-4 backdrop-blur md:px-6">
-            <div className="lg:hidden"><Link to="/" aria-label="InternshipNode home"><Logo /></Link></div>
-            <p className="hidden text-sm text-muted-foreground lg:block">Operations <span aria-hidden className="px-1 text-border">/</span> <span className="text-foreground">{activeLabel}</span></p>
-            <div className="flex items-center gap-2">
+        <div className="admin-workspace__main">
+          <div className="admin-workspace__topbar">
+            <div className="admin-workspace__mobile-brand lg:hidden"><Logo /></div>
+            <p className="admin-workspace__breadcrumb hidden lg:block">Control <span aria-hidden>/</span> <strong>{activeLabel}</strong></p>
+            <div className="admin-workspace__topbar-actions">
               <Button variant="outline" size="sm" onClick={onRefresh} disabled={refreshing} aria-label={refreshing ? 'Refreshing data' : 'Refresh data'}>
                 <RefreshCw className={cn('size-3.5', refreshing && 'animate-spin')} aria-hidden />
                 <span className="hidden sm:inline">{refreshing ? 'Refreshing…' : 'Refresh data'}</span>
               </Button>
+              <div className="admin-workspace__profile">
+                <span className="admin-workspace__avatar" aria-hidden>{initialsFor(email)}</span>
+                <span className="admin-workspace__profile-copy">
+                  <span>{email || 'Authorized administrator'}</span>
+                  <small>Platform administrator</small>
+                </span>
+              </div>
               <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
                 <SheetTrigger className={cn(buttonVariants({ variant: 'outline', size: 'icon' }))}>
                   <Menu aria-hidden />
@@ -197,7 +198,7 @@ export function AdminWorkspace({
                 </SheetTrigger>
                 <SheetContent side="left" className="w-80 overflow-y-auto bg-sidebar text-sidebar-foreground">
                   <SheetHeader>
-                    <SheetTitle className="text-sidebar-foreground">Operations</SheetTitle>
+                    <SheetTitle className="text-sidebar-foreground">Administration</SheetTitle>
                   </SheetHeader>
                   <div className="flex flex-1 flex-col gap-6 px-4 pb-6">
                     {nav}
@@ -207,9 +208,11 @@ export function AdminWorkspace({
               </Sheet>
             </div>
           </div>
-          {signOutError && <p role="alert" className="px-4 pt-3 text-sm text-destructive md:px-6">{signOutError}</p>}
-          <WorkspaceHeader eyebrow={eyebrow} title={title} description={description} />
-          <div className="flex flex-col gap-6 px-4 py-6 md:px-6">{children}</div>
+          <div className="admin-workspace__content">
+            {signOutError && <p role="alert" className="px-4 pt-3 text-sm text-destructive md:px-6">{signOutError}</p>}
+            <WorkspaceHeader eyebrow={eyebrow} title={title} description={description} />
+            <div className="admin-workspace__body">{children}</div>
+          </div>
         </div>
       </div>
     </div>
