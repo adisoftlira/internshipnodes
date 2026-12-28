@@ -364,8 +364,8 @@ th { color: var(--muted); font-size: .74rem; font-weight: 700; text-transform: u
 @media (max-width: 700px) { .placement-card--list { grid-template-columns: 1fr; gap: 0; } .placement-results-heading { align-items: start; } }
 
 /* Shared motion layer: sections reveal as the user explores, while respecting reduced-motion preferences. */
-.site-main section.reveal-ready { opacity: 0; transform: translateY(22px); transition: opacity .62s ease, transform .62s cubic-bezier(.2,.75,.25,1); }
-.site-main section.reveal-ready.reveal-visible { opacity: 1; transform: translateY(0); }
+html.has-scroll-reveal .site-main section.reveal-ready { opacity: 0; transform: translateY(22px); transition: opacity .62s ease, transform .62s cubic-bezier(.2,.75,.25,1); }
+html.has-scroll-reveal .site-main section.reveal-ready.reveal-visible { opacity: 1; transform: translateY(0); }
 .site-main section.reveal-ready.reveal-visible > .grid > .card,
 .site-main section.reveal-ready.reveal-visible > .home-journey > .card { animation: reveal-card .55s both; }
 .site-main section.reveal-ready.reveal-visible > .grid > .card:nth-child(2),
@@ -715,9 +715,9 @@ td { padding:14px 12px; border-bottom:1px solid var(--line); }
   .brand-intro p { animation:none; }
 }
 
-/* Scroll reveal for major content blocks; IntersectionObserver adds these classes only when motion is allowed. */
-main section.scroll-reveal, main article.scroll-reveal { opacity:0; transform:translate3d(0,28px,0); transition:opacity .62s cubic-bezier(.2,.75,.25,1),transform .62s cubic-bezier(.2,.75,.25,1); }
-main section.scroll-reveal.is-visible, main article.scroll-reveal.is-visible { opacity:1; transform:translate3d(0,0,0); }
+/* Scroll reveal is progressive enhancement: content stays visible until the observer is ready. */
+html.has-scroll-reveal main section.scroll-reveal, html.has-scroll-reveal main article.scroll-reveal { opacity:0; transform:translate3d(0,28px,0); transition:opacity .62s cubic-bezier(.2,.75,.25,1),transform .62s cubic-bezier(.2,.75,.25,1); }
+html.has-scroll-reveal main section.scroll-reveal.is-visible, html.has-scroll-reveal main article.scroll-reveal.is-visible { opacity:1; transform:translate3d(0,0,0); }
 @media (prefers-reduced-motion:reduce) { main section.scroll-reveal, main article.scroll-reveal { opacity:1 !important; transform:none !important; transition:none !important; } }
 
 /* Route-specific compositions from the supplied prototype. */

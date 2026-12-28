@@ -2,7 +2,10 @@ import { useEffect } from 'react';
 
 export function ScrollRevealObserver() {
   useEffect(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !('IntersectionObserver' in window)) return;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion || !('IntersectionObserver' in window)) return;
+
+    document.documentElement.classList.add('has-scroll-reveal');
 
     const revealObserver = new IntersectionObserver((entries) => {
       for (const entry of entries) {
@@ -34,6 +37,7 @@ export function ScrollRevealObserver() {
       contentObserver.disconnect();
       revealObserver.disconnect();
       if (scanFrame) cancelAnimationFrame(scanFrame);
+      document.documentElement.classList.remove('has-scroll-reveal');
     };
   }, []);
 
