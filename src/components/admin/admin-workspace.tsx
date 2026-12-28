@@ -20,6 +20,7 @@ import {
   Newspaper,
   Plug,
   RefreshCw,
+  Search,
   Scale,
   Send,
   Settings,
@@ -33,6 +34,7 @@ import { useAuth } from '../../lib/AuthContext';
 import { cn } from '../../lib/utils';
 import { Logo } from '../shared/marks';
 import { WorkspaceHeader } from '../WorkspaceLayout';
+import { ThemeToggle } from '../ThemeToggle';
 import { Button, buttonVariants } from '../ui/button';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '../ui/sheet';
 
@@ -118,7 +120,7 @@ export function AdminWorkspace({
         <div className="admin-workspace__sidebar-inner">
           <Link to="/admin" className="admin-reference-brand" aria-label="InternshipNode control centre">
             <span className="admin-reference-brand__mark">M</span>
-            {!collapsed && <span className="admin-reference-brand__copy"><strong>Meridian Control</strong><small>InternshipNode admin</small></span>}
+            {!collapsed && <span className="admin-reference-brand__copy"><strong>Meridian Control</strong><small>Platform admin</small></span>}
           </Link>
           {nav}
           {footer}
@@ -129,6 +131,13 @@ export function AdminWorkspace({
           <div className="admin-workspace__mobile-brand lg:hidden"><Logo /></div>
           <p className="admin-workspace__breadcrumb hidden lg:block">Control <span aria-hidden>/</span> <strong>{activeLabel}</strong></p>
           <div className="admin-workspace__topbar-actions">
+            <button type="button" className="admin-workspace__search" onClick={() => select('reports')} aria-label="Search records or run a command">
+              <Search className="size-3.5" aria-hidden /><span>Search records or run a command</span><kbd>⌘ K</kbd>
+            </button>
+            <button type="button" className="admin-workspace__icon-button" onClick={() => select('notificationOperations')} aria-label="Open notifications">
+              <Bell className="size-4" aria-hidden />
+            </button>
+            <ThemeToggle className="admin-workspace__theme-toggle" />
             <Button variant="outline" size="sm" onClick={onRefresh} disabled={refreshing} aria-label={refreshing ? 'Refreshing data' : 'Refresh data'}>
               <RefreshCw className={cn('size-3.5', refreshing && 'animate-spin')} aria-hidden /><span className="hidden sm:inline">{refreshing ? 'Refreshing…' : 'Refresh data'}</span>
             </Button>

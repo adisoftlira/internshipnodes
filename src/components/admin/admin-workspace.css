@@ -133,6 +133,63 @@ body:has(.admin-workspace) {
     gap: 0.65rem;
   }
 
+  .admin-workspace__search {
+    display: flex;
+    height: 2rem;
+    min-width: 0;
+    width: min(18rem, 28vw);
+    align-items: center;
+    gap: 0.5rem;
+    margin-left: auto;
+    border: 1px solid var(--border);
+    border-radius: 0.4rem;
+    background: var(--sidebar);
+    padding: 0 0.65rem;
+    color: var(--muted-foreground);
+    font-size: 0.78rem;
+    text-align: left;
+    transition: border-color 0.15s ease, color 0.15s ease;
+  }
+
+  .admin-workspace__search:hover {
+    border-color: var(--input);
+    color: var(--foreground);
+  }
+
+  .admin-workspace__search span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .admin-workspace__search kbd {
+    margin-left: auto;
+    border: 1px solid var(--border);
+    border-radius: 0.25rem;
+    padding: 0.1rem 0.3rem;
+    color: var(--muted-foreground);
+    font: 500 0.62rem/1 ui-monospace, monospace;
+    white-space: nowrap;
+  }
+
+  .admin-workspace__icon-button {
+    display: grid;
+    width: 2rem;
+    height: 2rem;
+    place-items: center;
+    border: 0;
+    border-radius: 0.4rem;
+    background: transparent;
+    color: var(--muted-foreground);
+    cursor: pointer;
+  }
+
+  .admin-workspace__icon-button:hover {
+    background: var(--secondary);
+    color: var(--foreground);
+  }
+
   .admin-workspace__profile {
     min-width: 0;
     max-width: 19rem;
@@ -170,6 +227,12 @@ body:has(.admin-workspace) {
   .admin-workspace__profile-copy small {
     color: var(--muted-foreground);
     font-size: 0.65rem;
+  }
+
+  .admin-workspace__topbar .button {
+    min-height: 2rem;
+    border-radius: 0.4rem;
+    font-size: 0.75rem;
   }
 
   .admin-workspace__content {
@@ -544,6 +607,17 @@ body:has(.admin-workspace) {
     }
 
     .admin-workspace__profile-copy {
+      display: none;
+    }
+
+    .admin-workspace__search {
+      width: 2rem;
+      justify-content: center;
+      padding: 0;
+    }
+
+    .admin-workspace__search span,
+    .admin-workspace__search kbd {
       display: none;
     }
 
