@@ -118,6 +118,21 @@ function actionError(error: unknown) {
   const message = error instanceof Error ? error.message : 'The action could not be completed.';
   return message;
 }
+function escapeHtml(value: string) {
+  return value.replace(/[&<>'"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[character] ?? character);
+}
+function writeVerificationPreview(popup: Window, result: { url: string; fileName?: string; contentType?: string; size?: number }) {
+  const url = escapeHtml(result.url);
+  const fileName = escapeHtml(result.fileName || 'Verification document');
+  const contentType = escapeHtml(result.contentType || 'Private document');
+  const size = typeof result.size === 'number' ? `${Math.max(1, Math.round(result.size / 1024))} KB` : 'Size unavailable';
+  const preview = result.contentType === 'application/pdf' || result.contentType?.startsWith('image/')
+    ? `<iframe title="${fileName}" src="${url}"></iframe>`
+    : '<p>This file type cannot be previewed in the browser. Use the original-file link below.</p>';
+  popup.document.open();
+  popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${fileName}</title><style>body{font:16px system-ui,sans-serif;margin:0;color:#17202a;background:#f5f7fa}header{padding:20px 24px;background:#fff;border-bottom:1px solid #d9e0e7}main{padding:20px 24px}iframe{display:block;width:100%;height:calc(100vh - 150px);min-height:520px;border:1px solid #d9e0e7;background:#fff}a{color:#075985;font-weight:600}</style></head><body><header><h1>${fileName}</h1><p>${contentType} · ${size}</p><a href="${url}" target="_blank" rel="noreferrer">Open the original file</a></header><main>${preview}</main></body></html>`);
+  popup.document.close();
+}
 function currentUserLabel(row: Row) { return asString(row.displayName) || asString(row.email) || row.id; }
 function isProtectedAdminIdentity(value: { protectedAdmin?: unknown }) { return value.protectedAdmin === true; }
 function isProtectedAdminRow(row: Row, accounts: readonly AdminAccount[]) {
@@ -181,6 +196,7 @@ export function AdminPage() {
   const [editingNetworkStatus, setEditingNetworkStatus] = useState('');
   const [networkFormOpen, setNetworkFormOpen] = useState(false);
   const [siteSettingsDraft, setSiteSettingsDraft] = useState('');
+  const [openingVerificationDocumentId, setOpeningVerificationDocumentId] = useState('');
 
   const reload = useCallback(async () => {
     if (!verified) return;
@@ -215,6 +231,24 @@ export function AdminPage() {
     } catch (cause) {
       setActionErrorText(actionError(cause));
       return false;
+    }
+  }
+
+  async function openVerificationDocument(uid: string) {
+    if (!verified) { setActionErrorText('Sign in with an authorized administrator account before opening a private document.'); return; }
+    const popup = window.open('about:blank', '_blank');
+    if (!popup) { setActionErrorText('Allow pop-ups for this site to open the private verification document.'); return; }
+    popup.opener = null;
+    setOpeningVerificationDocumentId(uid);
+    setActionErrorText('');
+    try {
+      const result = await callAdminApi<{ url: string; fileName?: string; contentType?: string; size?: number }>('createProfileDownload', { uid, kind: 'verificationDocument' });
+      writeVerificationPreview(popup, result);
+    } catch (cause) {
+      popup.close();
+      setActionErrorText(actionError(cause));
+    } finally {
+      setOpeningVerificationDocumentId('');
     }
   }
 
@@ -447,7 +481,7 @@ export function AdminPage() {
         }}><option value="">Choose verified affiliation</option>{allowedKinds.includes('organization') && <optgroup label="Host organisations">{organizations.map((item) => <option key={`organization:${item.id}`} value={`organization:${item.id}`}>{asString(item.name)} · {asString(item.town)}</option>)}</optgroup>}{allowedKinds.includes('institution') && <optgroup label="Institutions">{institutions.map((item) => <option key={`institution:${item.id}`} value={`institution:${item.id}`}>{asString(item.name)} · {asString(item.town)}</option>)}</optgroup>}</select></label>;
       })()}</td>
       <td><Tag tone={row.status === 'active' ? 'success' : 'warning'}>{displayStatus(row.status)}</Tag></td>
-      <td>{isProtectedAdminRow(row, adminAccounts)
+      <td>{['hostSupervisor', 'universityCoordinator'].includes(asString(row.role)) && row.status === 'pending' && <Button size="small" variant="secondary" disabled={Boolean(openingVerificationDocumentId)} onClick={() => void openVerificationDocument(row.id)}>{openingVerificationDocumentId === row.id ? 'Opening…' : 'Review document'}</Button>}{isProtectedAdminRow(row, adminAccounts)
         ? row.status === 'active'
           ? <Tag tone="accent">Protected</Tag>
           : <Button size="small" variant="secondary" onClick={() => {
