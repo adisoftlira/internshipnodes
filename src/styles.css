@@ -1829,3 +1829,39 @@ tbody tr:hover { background: color-mix(in srgb, var(--surface-alt) 62%, transpar
   .workspace-topbar__title, .workspace-topbar__link, .workspace-topbar__notification) {
   color: var(--ink);
 }
+
+/* Namespaced production admin reference workspace. */
+.admin-reference { display: grid; gap: 18px; }
+.admin-reference__toolbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; }
+.admin-reference__toolbar h2 { margin: 2px 0 5px; }
+.admin-reference__toolbar p { max-width: 760px; }
+.admin-reference__metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--line); }
+.admin-reference__metrics > a { color: inherit; text-decoration: none; background: var(--card); }
+.admin-reference__metric { display: grid; gap: 6px; padding: 17px; }
+.admin-reference__metric span { color: var(--muted); font-size: .78rem; }
+.admin-reference__metric strong { font-size: 1.65rem; line-height: 1; }
+.admin-reference__metric small { color: var(--muted); font-size: .72rem; }
+.admin-reference__grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(280px, .7fr); gap: 18px; }
+.admin-reference__page-list, .admin-reference__records { display: grid; gap: 7px; margin-top: 14px; }
+.admin-reference__page-list a, .admin-reference__records a { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 10px; color: inherit; text-decoration: none; }
+.admin-reference__page-list a:hover, .admin-reference__records a:hover { background: var(--surface-alt); }
+.admin-reference__page-list span, .admin-reference__records span { display: grid; min-width: 0; gap: 3px; flex: 1; }
+.admin-reference__page-list small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.admin-reference__records a { justify-content: space-between; }
+.admin-reference__unavailable { border-style: dashed; }
+.admin-reference__notice { display: flex; align-items: flex-start; gap: 9px; padding: 13px 15px; border: 1px solid color-mix(in srgb, var(--green) 35%, var(--line)); border-radius: 12px; background: color-mix(in srgb, var(--green) 8%, var(--card)); color: var(--muted); font-size: .8rem; }
+.admin-reference__notice svg { flex: 0 0 auto; color: var(--green); }
+.admin-reference__palette-backdrop { position: fixed; inset: 0; z-index: 60; display: grid; place-items: start center; padding-top: 13vh; background: rgb(20 17 10 / 45%); }
+.admin-reference__palette { width: min(620px, calc(100% - 28px)); overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--card); box-shadow: 0 24px 70px rgb(0 0 0 / 24%); }
+.admin-reference__palette-search { display: flex; align-items: center; gap: 9px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.admin-reference__palette-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); }
+.admin-reference__palette-search button { display: grid; place-items: center; padding: 4px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+.admin-reference__palette-list { display: grid; max-height: 48vh; overflow: auto; padding: 8px; }
+.admin-reference__palette-list a { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 9px; color: inherit; text-decoration: none; }
+.admin-reference__palette-list a:hover { background: var(--surface-alt); }
+.admin-reference__palette-list a span { display: grid; gap: 3px; }
+.admin-reference__palette-list small, .admin-reference__palette-foot { color: var(--muted); font-size: .75rem; }
+.admin-reference__palette-list > p { padding: 22px; color: var(--muted); text-align: center; }
+.admin-reference__palette-foot { display: flex; align-items: center; gap: 6px; padding: 10px 14px; border-top: 1px solid var(--line); }
+@media (max-width: 800px) { .admin-reference__toolbar { flex-direction: column; } .admin-reference__metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .admin-reference__grid { grid-template-columns: 1fr; } }
+@media (max-width: 450px) { .admin-reference__metrics { grid-template-columns: 1fr 1fr; } .admin-reference__metric { padding: 12px; } }
