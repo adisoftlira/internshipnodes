@@ -1,11 +1,9 @@
 import { AuthLink } from '../components/AuthLink';
-import { StudentServiceAdminQueue } from './StudentServiceRequestsPage';
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Lock, ShieldCheck } from 'lucide-react';
 import { Button, Card, EmptyState, Tag, useToast } from '../components/ui';
 import { AdminWorkspace } from '../components/admin/admin-workspace';
-import { Panel, SectionLabel, StatTile } from '../components/shared/panels';
 import { InlineError } from '../components/shared/states';
 import { Spinner } from '../components/ui/spinner';
 import { useAuth, type AccountRole } from '../lib/AuthContext';
@@ -51,13 +49,13 @@ const ADMIN_DASHBOARD_TIMEOUT_MS = 45_000;
 const MAX_BULK_ACCOUNT_UPDATES = 20;
 const roleLabels: Record<AccountRole, string> = { student: 'Student', hostSupervisor: 'Host supervisor', universityCoordinator: 'University coordinator', institutionAdmin: 'Institution admin', platformAdmin: 'Platform admin' };
 const sections: { id: Section; label: string }[] = [
-  { id: 'overview', label: 'Overview' }, { id: 'referenceWorkspace', label: 'Reference workspace' }, { id: 'reports', label: 'Reports & search' }, { id: 'health', label: 'Operations health' }, { id: 'logbookOversight', label: 'Logbook oversight' }, { id: 'universityOversight', label: 'University supervision' }, { id: 'assessmentOversight', label: 'Assessments & competencies' }, { id: 'notificationOperations', label: 'Notification operations' }, { id: 'integrationOperations', label: 'Integrations & exchange' }, { id: 'hostWorkflows', label: 'Reports, support & changes' }, { id: 'placementRequests', label: 'Host requests' }, { id: 'internships', label: 'Internships' },
+  { id: 'overview', label: 'Command centre' }, { id: 'referenceWorkspace', label: 'Dashboard modules' }, { id: 'reports', label: 'Reports & search' }, { id: 'health', label: 'Operations health' }, { id: 'logbookOversight', label: 'Logbook oversight' }, { id: 'universityOversight', label: 'University supervision' }, { id: 'assessmentOversight', label: 'Assessments & competencies' }, { id: 'notificationOperations', label: 'Notification operations' }, { id: 'integrationOperations', label: 'Integrations & exchange' }, { id: 'hostWorkflows', label: 'Reports, support & changes' }, { id: 'placementRequests', label: 'Host requests' }, { id: 'internships', label: 'Internships' },
   { id: 'operations', label: 'Applications & progress' }, { id: 'users', label: 'Users' }, { id: 'partners', label: 'Partners & affiliations' }, { id: 'skills', label: 'Skills & endorsements' }, { id: 'media', label: 'Media library' },
   { id: 'content', label: 'Public content' }, { id: 'legalPolicies', label: 'Legal & Policies' }, { id: 'email', label: 'Email management' }, { id: 'sitePages', label: 'Site pages' }, { id: 'siteSettings', label: 'Website content & appearance' }, { id: 'featureManagement', label: 'Feature management' }, { id: 'enquiries', label: 'Enquiries' }, { id: 'audit', label: 'Audit log' },
 ];
 const sectionMeta: Record<Section, { eyebrow: string; description: string }> = {
-  overview: { eyebrow: 'Operations', description: 'Review records, publish approved opportunities, and maintain the platform from one protected workspace.' },
-  referenceWorkspace: { eyebrow: 'Reference UI', description: 'Explore the transplanted dashboard patterns backed by production records and honest unavailable states.' },
+  overview: { eyebrow: 'Command centre', description: 'Live platform overview built from the supplied dashboard shell and protected production records.' },
+  referenceWorkspace: { eyebrow: 'Dashboard modules', description: 'Explore the supplied dashboard modules backed by production records and honest unavailable states.' },
   reports: { eyebrow: 'Operations', description: 'Search and filter records on the server, then export every matching page with exact totals.' },
   health: { eyebrow: 'Operations', description: 'Watch delivery, integration, and background job signals across the running platform.' },
   logbookOversight: { eyebrow: 'Placements', description: 'Monitor authoritative daily records, attendance, and weekly reports across active placements.' },
@@ -115,33 +113,10 @@ function dateLabel(value: unknown) {
     : new Date(String(value));
   return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat('en-UG', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 }
-function dateTimestamp(value: unknown) {
-  if (!value) return 0;
-  if (typeof value === 'object' && value && 'toDate' in value && typeof (value as { toDate?: unknown }).toDate === 'function') {
-    return (value as { toDate: () => Date }).toDate().getTime();
-  }
-  const timestamp = new Date(String(value)).getTime();
-  return Number.isNaN(timestamp) ? 0 : timestamp;
-}
 function displayStatus(status: unknown) { return asString(status, 'unknown').replace(/([A-Z])/g, ' $1').replace(/^./, (letter) => letter.toUpperCase()); }
 function actionError(error: unknown) {
   const message = error instanceof Error ? error.message : 'The action could not be completed.';
   return message;
-}
-function escapeHtml(value: string) {
-  return value.replace(/[&<>'"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[character] ?? character);
-}
-function writeVerificationPreview(popup: Window, result: { url: string; fileName?: string; contentType?: string; size?: number }) {
-  const url = escapeHtml(result.url);
-  const fileName = escapeHtml(result.fileName || 'Verification document');
-  const contentType = escapeHtml(result.contentType || 'Private document');
-  const size = typeof result.size === 'number' ? `${Math.max(1, Math.round(result.size / 1024))} KB` : 'Size unavailable';
-  const preview = result.contentType === 'application/pdf' || result.contentType?.startsWith('image/')
-    ? `<iframe title="${fileName}" src="${url}"></iframe>`
-    : '<p>This file type cannot be previewed in the browser. Use the original-file link below.</p>';
-  popup.document.open();
-  popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${fileName}</title><style>body{font:16px system-ui,sans-serif;margin:0;color:#17202a;background:#f5f7fa}header{padding:20px 24px;background:#fff;border-bottom:1px solid #d9e0e7}main{padding:20px 24px}iframe{display:block;width:100%;height:calc(100vh - 150px);min-height:520px;border:1px solid #d9e0e7;background:#fff}a{color:#075985;font-weight:600}</style></head><body><header><h1>${fileName}</h1><p>${contentType} · ${size}</p><a href="${url}" target="_blank" rel="noreferrer">Open the original file</a></header><main>${preview}</main></body></html>`);
-  popup.document.close();
 }
 function currentUserLabel(row: Row) { return asString(row.displayName) || asString(row.email) || row.id; }
 function isProtectedAdminIdentity(value: { protectedAdmin?: unknown }) { return value.protectedAdmin === true; }
@@ -206,7 +181,6 @@ export function AdminPage() {
   const [editingNetworkStatus, setEditingNetworkStatus] = useState('');
   const [networkFormOpen, setNetworkFormOpen] = useState(false);
   const [siteSettingsDraft, setSiteSettingsDraft] = useState('');
-  const [openingVerificationDocumentId, setOpeningVerificationDocumentId] = useState('');
 
   const reload = useCallback(async () => {
     if (!verified) return;
@@ -241,24 +215,6 @@ export function AdminPage() {
     } catch (cause) {
       setActionErrorText(actionError(cause));
       return false;
-    }
-  }
-
-  async function openVerificationDocument(uid: string) {
-    if (!verified) { setActionErrorText('Sign in with an authorized administrator account before opening a private document.'); return; }
-    const popup = window.open('about:blank', '_blank');
-    if (!popup) { setActionErrorText('Allow pop-ups for this site to open the private verification document.'); return; }
-    popup.opener = null;
-    setOpeningVerificationDocumentId(uid);
-    setActionErrorText('');
-    try {
-      const result = await callAdminApi<{ url: string; fileName?: string; contentType?: string; size?: number }>('createProfileDownload', { uid, kind: 'verificationDocument' });
-      writeVerificationPreview(popup, result);
-    } catch (cause) {
-      popup.close();
-      setActionErrorText(actionError(cause));
-    } finally {
-      setOpeningVerificationDocumentId('');
     }
   }
 
@@ -505,92 +461,6 @@ export function AdminPage() {
     </tr>
   );
 
-  function renderOverview() {
-    const appStatuses = data.metrics.applications?.byStatus ?? {};
-    const pendingApps = ['applied', 'underReview', 'shortlisted'].reduce((total, status) => total + (appStatuses[status] ?? 0), 0);
-    const pendingLogs = data.metrics.logbookEntries?.byStatus?.pending ?? 0;
-    const newEnquiries = data.metrics.enquiries?.byStatus?.new ?? 0;
-    const draftListings = data.metrics.internships?.byStatus?.draft ?? 0;
-    const requestQueue = data.metrics.placementRequests?.byStatus?.pending ?? 0;
-    const studentMetric = data.metrics.users;
-    const applicationStatusSummary = Object.entries(appStatuses).map(([status, count]) => `${displayStatus(status)} ${count}`).join(' · ') || 'No applications';
-    const pendingOrganizations = data.metrics.organizations?.byStatus?.pending ?? 0;
-    const pendingInstitutions = data.metrics.institutions?.byStatus?.pending ?? 0;
-    const completedPlacements = data.metrics.placements?.byStatus?.completed ?? 0;
-    const activePlacements = data.metrics.placements?.byStatus?.active ?? 0;
-    const pendingRegistrations = data.users.filter((item) => item.status === 'pending' && ['hostSupervisor', 'universityCoordinator'].includes(asString(item.role))).sort((a, b) => dateTimestamp(b.createdAt) - dateTimestamp(a.createdAt));
-    const attentionRows = [
-      { label: 'Applications', value: pendingApps },
-      { label: 'Host placement requests', value: requestQueue },
-      { label: 'Logbook entries', value: pendingLogs },
-      { label: 'New enquiries', value: newEnquiries },
-      { label: 'Draft internship listings', value: draftListings },
-    ];
-    return <>
-      <p className="text-sm leading-relaxed text-muted-foreground">Overview totals and status breakdowns come from the administrator database aggregate. Operational lists are intentionally bounded recent summaries; use Reports &amp; search for complete cursor-paginated collections.</p>
-      <section className="flex flex-col gap-3" aria-label="People and partner metrics">
-        <SectionLabel>People and partners</SectionLabel>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          <StatTile label="Students" value={studentMetric?.students ?? studentMetric?.byRole?.student ?? 0} hint="All profiles whose current role is student" />
-          <StatTile label="Students placed / seeking" value={`${studentMetric?.placedStudents ?? 0} / ${studentMetric?.seekingStudents ?? 0}`} hint="Learners with active or completed placements vs remaining student profiles" />
-          <StatTile label="Registered accounts" value={data.metrics.users?.total ?? 0} hint="Exact database total" />
-          <StatTile label="Host organisations pending review" value={pendingOrganizations} hint={`${data.metrics.organizations?.byStatus?.verified ?? 0} verified`} />
-          <StatTile label="Institutions pending review" value={pendingInstitutions} hint={`${data.metrics.institutions?.byStatus?.verified ?? 0} verified`} />
-        </div>
-      </section>
-      <section className="flex flex-col gap-3" aria-label="Placement metrics">
-        <SectionLabel>Placements</SectionLabel>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          <StatTile label="Published listings / open slots" value={`${data.metrics.internships?.byStatus?.published ?? 0} / ${data.metrics.internships?.availableSlots ?? 0}`} hint={`${draftListings} drafts; slots reflect current published listings`} />
-          <StatTile label="Active / completed placements" value={`${activePlacements} / ${completedPlacements}`} hint="Database-wide placement status totals" />
-          <StatTile label="Applications by status" value={data.metrics.applications?.total ?? 0} hint={applicationStatusSummary} />
-          <StatTile label="Applications to review" value={pendingApps} hint="Applied, under review, or shortlisted" />
-          <StatTile label="Host placement requests" value={requestQueue} hint="Awaiting administrator review" />
-        </div>
-      </section>
-      <section className="flex flex-col gap-3" aria-label="Review and verification metrics">
-        <SectionLabel>Review and verification</SectionLabel>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          <StatTile label="Logbook review activity" value={data.metrics.logbookEntries?.total ?? 0} hint={`${pendingLogs} pending · ${data.metrics.logbookEntries?.byStatus?.returned ?? 0} returned · ${data.metrics.logbookEntries?.byStatus?.signed ?? 0} signed`} />
-          <StatTile label="Registration reviews" value={pendingRegistrations.length} hint="Host and university accounts pending" />
-          <StatTile label="Verified hosts" value={data.metrics.organizations?.byStatus?.verified ?? 0} hint="Verified organisation records" />
-          <StatTile label="Verified institutions" value={data.metrics.institutions?.byStatus?.verified ?? 0} hint="Verified institution records" />
-          <StatTile label="Open enquiries" value={newEnquiries} hint="Submitted contact and partnership requests" />
-        </div>
-      </section>
-      <Panel title="Registration review queue" description="Review submitted details and private verification documents before activating privileged account access." action={<Tag tone={pendingRegistrations.length ? 'warning' : 'success'}>{pendingRegistrations.length} pending</Tag>}>
-        {pendingRegistrations.length ? <div className="table-wrap"><table>
-          <thead><tr><th>Applicant</th><th>Requested access</th><th>Affiliation</th><th>Submitted</th><th>Verification document</th><th>Decision</th></tr></thead>
-          <tbody>{pendingRegistrations.map((item) => {
-            const role = asString(item.role);
-            const affiliation = role === 'hostSupervisor' ? asString(item.organizationName, asString(item.organizationId, '—')) : asString(item.institutionName, asString(item.institutionId, '—'));
-            const noteKey = `registration-${item.id}`;
-            return <tr key={item.id}>
-              <td><strong>{currentUserLabel(item)}</strong><br /><span className="muted small">{asString(item.email)} · {asString(item.phone)}</span></td>
-              <td>{roleLabels[role as AccountRole] ?? role}</td>
-              <td>{affiliation}<br /><span className="muted small">{asString(item.town)} · {asString(item.region)} · {asString(item.contactEmail)}</span></td>
-              <td>{dateLabel(item.createdAt)}</td>
-              <td>{['hostSupervisor', 'universityCoordinator'].includes(role) ? <Button size="small" variant="secondary" disabled={Boolean(openingVerificationDocumentId)} onClick={() => void openVerificationDocument(item.id)}>{openingVerificationDocumentId === item.id ? 'Opening…' : 'Review document'}</Button> : <span className="muted">Not required</span>}</td>
-              <td><label className="sr-only" htmlFor={noteKey}>Review reason for {currentUserLabel(item)}</label><textarea id={noteKey} rows={2} maxLength={1500} placeholder="Optional approval note; required for rejection" value={reviewNotes[noteKey] ?? ''} onChange={(event) => setReviewNotes({ ...reviewNotes, [noteKey]: event.target.value })} /><div className="cluster"><Button size="small" variant="primary" onClick={() => { if (window.confirm(`Approve ${currentUserLabel(item)}? This verifies the linked affiliation and activates the account.`)) void runCallable('reviewRegistration', { uid: item.id, decision: 'approved', note: reviewNotes[noteKey] ?? '' }, 'Registration approved.'); }}>Approve</Button><Button size="small" variant="danger" onClick={() => { if (!(reviewNotes[noteKey] ?? '').trim()) { setActionErrorText('Enter a rejection reason before rejecting a registration.'); return; } if (window.confirm(`Reject ${currentUserLabel(item)}? The account and linked affiliation will remain inaccessible.`)) void runCallable('reviewRegistration', { uid: item.id, decision: 'rejected', note: reviewNotes[noteKey] ?? '' }, 'Registration rejected.'); }}>Reject</Button></div></td>
-            </tr>;
-          })}</tbody>
-        </table></div> : <EmptyState title="No pending registrations">New host and university registrations will appear here after email confirmation.</EmptyState>}
-        <p className="text-xs leading-relaxed text-muted-foreground">Private verification files open through short-lived signed URLs. Student profiles activate after email confirmation; staff and coordinator registrations remain pending until an administrator approves them.</p>
-      </Panel>
-      <section className="grid gap-6 lg:grid-cols-2" aria-label="Review queues and recent activity">
-        <Panel title="Awaiting attention" action={<Tag tone="warning">Review queue</Tag>}>
-          <ul className="flex flex-col">
-            {attentionRows.map((row) => <li key={row.label} className="flex items-center justify-between gap-3 border-b py-2.5 text-sm last:border-0"><span>{row.label}</span><strong className="tabular-nums">{row.value}</strong></li>)}
-          </ul>
-          <p className="text-xs leading-relaxed text-muted-foreground">Use Reports &amp; search for complete cursor-paginated collections and CSV exports.</p>
-        </Panel>
-        <Panel title="Recent admin activity" action={<Button size="small" variant="quiet" onClick={() => setSection('audit')}>Open audit log</Button>}>
-          {data.auditLogs.length ? <div className="flex flex-col">{data.auditLogs.slice().sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? ''))).slice(0, 8).map((item) => <div className="flex flex-col gap-0.5 border-b py-2.5 last:border-0" key={item.id}><strong className="text-sm">{displayStatus(item.action)}</strong><span className="text-xs text-muted-foreground">{asString(item.targetType)} · {asString(item.targetId)}</span><time className="text-xs text-muted-foreground">{dateLabel(item.createdAt)}</time></div>)}</div> : <EmptyState title="No admin actions recorded yet">Important actions will appear here after the first audited changes.</EmptyState>}
-        </Panel>
-      </section>
-    </>;
-  }
-
   function renderPlacementRequests() {
     const term = search.trim().toLocaleLowerCase();
     const records = data.placementRequests.filter((item) => !term || `${asString(item.organizationName)} ${asString(item.titleOrField)} ${asString(item.town)} ${asString(item.region)} ${asString(item.status)}`.toLocaleLowerCase().includes(term));
@@ -811,7 +681,7 @@ export function AdminPage() {
     return <AdminAuditCenter />;
   }
 
-  const sectionContent: Record<Section, () => React.ReactNode> = { overview: () => <>{renderOverview()}<StudentServiceAdminQueue /></>, referenceWorkspace: () => <AdminReferenceWorkspace data={data} />, reports: renderReports, health: () => <AdminOperationalHealth />, logbookOversight: () => <AdminLogbookOversight verified={verified} />, universityOversight: () => <AdminOperationalCenter category="supervision" />, assessmentOversight: () => <AdminOperationalCenter category="assessments" />, notificationOperations: () => <AdminOperationalCenter category="notifications" />, integrationOperations: () => <AdminOperationalCenter category="integrations" />, hostWorkflows: () => <AdminWorkflowQueues />, placementRequests: renderPlacementRequests, internships: renderInternships, operations: renderOperations, users: renderUsers, partners: renderPartners, skills: renderSkills, content: renderContent, legalPolicies: () => <AdminLegalPoliciesPage />, media: () => <AdminMediaLibrary />, email: () => <AdminEmailManagement />, sitePages: () => <AdminSitePagesPanel />, siteSettings: renderSiteSettings, featureManagement: renderFeatureManagement, enquiries: renderEnquiries, audit: renderAudit };
+  const sectionContent: Record<Section, () => React.ReactNode> = { overview: () => <AdminReferenceWorkspace data={data} />, referenceWorkspace: () => <AdminReferenceWorkspace data={data} />, reports: renderReports, health: () => <AdminOperationalHealth />, logbookOversight: () => <AdminLogbookOversight verified={verified} />, universityOversight: () => <AdminOperationalCenter category="supervision" />, assessmentOversight: () => <AdminOperationalCenter category="assessments" />, notificationOperations: () => <AdminOperationalCenter category="notifications" />, integrationOperations: () => <AdminOperationalCenter category="integrations" />, hostWorkflows: () => <AdminWorkflowQueues />, placementRequests: renderPlacementRequests, internships: renderInternships, operations: renderOperations, users: renderUsers, partners: renderPartners, skills: renderSkills, content: renderContent, legalPolicies: () => <AdminLegalPoliciesPage />, media: () => <AdminMediaLibrary />, email: () => <AdminEmailManagement />, sitePages: () => <AdminSitePagesPanel />, siteSettings: renderSiteSettings, featureManagement: renderFeatureManagement, enquiries: renderEnquiries, audit: renderAudit };
   const meta = sectionMeta[section];
   const reviewCount = data.users.filter((item) => item.status === 'pending' && ['hostSupervisor', 'universityCoordinator'].includes(asString(item.role))).length;
   return <AdminWorkspace
