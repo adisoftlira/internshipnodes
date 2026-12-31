@@ -101,6 +101,10 @@ jobs:
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: scripts/verify-production-schema.sh
+      - name: Verify security-hardening migrations are applied
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: bash scripts/verify-security-migrations.sh
       - name: Build frontend
         run: pnpm build
         env:
