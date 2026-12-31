@@ -1,0 +1,84 @@
+/*
+ * Dashboard styling consistency layer.
+ *
+ * The coordinator dashboard renders a bespoke `.reference-dashboard-heading`
+ * while every other workspace uses the shared `WorkspaceHeader`
+ * (`.workspace-page-header`). The two produced different type scales, spacing
+ * and alignment. These rules make the bespoke heading match the shared header
+ * exactly, so all dashboards read as one system.
+ *
+ * The student dashboard also renders a few raw Tailwind buttons inside the
+ * shared header instead of the `.button` classes. These rules normalise those
+ * links to the same button treatment used everywhere else.
+ */
+
+.workspace-content .reference-dashboard-heading {
+  display: flex;
+  width: min(100%, 96rem);
+  margin-inline: auto;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.75rem clamp(1rem, 2.5vw, 2rem);
+  border-bottom: 1px solid var(--border);
+}
+
+.workspace-content .reference-dashboard-heading h1 {
+  margin: 0;
+  font-size: clamp(1.9rem, 2.7vw, 2.65rem);
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+}
+
+.workspace-content .reference-dashboard-heading h1 em {
+  color: inherit;
+  font-style: normal;
+}
+
+.workspace-content .reference-dashboard-heading > div:first-child p {
+  max-width: 42rem;
+  color: var(--muted-foreground);
+  line-height: 1.55;
+}
+
+.workspace-content .reference-dashboard-heading .k {
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
+/* Normalise raw Tailwind buttons inside the shared workspace header. */
+.workspace-content .workspace-page-header a.inline-flex {
+  display: inline-flex;
+  min-height: 2.4rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0.55rem 0.9rem;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 0.85rem;
+  font-weight: 550;
+  line-height: 1.2;
+  text-decoration: none;
+  box-shadow: none;
+}
+
+.workspace-content .workspace-page-header a.inline-flex:hover {
+  border-color: var(--border);
+  background: var(--muted);
+}
+
+.workspace-content .workspace-page-header a.inline-flex.bg-primary {
+  border-color: transparent;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.workspace-content .workspace-page-header a.inline-flex.bg-primary:hover {
+  background: color-mix(in oklab, var(--primary) 88%, black);
+}
