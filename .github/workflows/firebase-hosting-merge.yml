@@ -59,7 +59,7 @@ jobs:
       - name: Install Chromium for Playwright
         run: pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
       - name: Run production readiness checks
-        run: pnpm test:all && pnpm test:phase4 && pnpm test:e2e
+        run: pnpm test:all && pnpm test:e2e
       - name: Verify deployment configuration
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}

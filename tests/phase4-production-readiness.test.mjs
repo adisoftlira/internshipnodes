@@ -8,6 +8,7 @@ const api = await readFile(new URL('supabase/functions/app-api/index.ts', root),
 const page = await readFile(new URL('src/pages/NotificationsPage.tsx', root), 'utf8');
 const workflow = await readFile(new URL('.github/workflows/firebase-hosting-merge.yml', root), 'utf8');
 const migrationWorkflow = await readFile(new URL('.github/workflows/apply-supabase-migrations.yml', root), 'utf8');
+const packageJson = await readFile(new URL('package.json', root), 'utf8');
 const contains = (source, pattern, message) => assert.match(source, pattern, message);
 
 test('Phase 4 adds scoped notification preferences and delivery state', () => {
@@ -52,7 +53,8 @@ test('notification UI exposes both channels and explains provider dependency', (
 });
 
 test('production workflow verifies Phase 4 before deployment', () => {
-  contains(workflow, /pnpm test:phase4/, 'Phase 4 tests must run before deployment');
+  contains(workflow, /pnpm test:all/, 'the full test suite must run before deployment');
+  contains(packageJson, /"test:all":\s*"[^"]*pnpm test:phase4/, 'test:all must include the Phase 4 suite');
   contains(workflow, /SUPABASE_DB_URL/, 'deployment must require a database URL for live schema verification');
   contains(workflow, /scripts\/verify-production-schema\.sh/, 'deployment must run the live schema verifier');
   assert.doesNotMatch(workflow, /SUPABASE_PHASE[234]_MIGRATION_APPLIED/, 'manual migration variables must not be the deployment proof');

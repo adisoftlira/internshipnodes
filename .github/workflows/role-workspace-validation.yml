@@ -39,10 +39,8 @@ jobs:
             echo "::endgroup::"
             if [ "$result" -ne 0 ]; then echo "FAILED: ${label}"; failed=1; else echo "PASSED: ${label}"; fi
           }
-          run_check "TypeScript typecheck" pnpm typecheck
-          run_check "Lint" pnpm lint
-          run_check "Production build" pnpm build
+          # test:all already runs typecheck, lint, build and the Phase 4 suite,
+          # so they are not repeated here.
           run_check "Complete test suite" pnpm test:all
-          run_check "Production readiness tests" pnpm test:phase4
           run_check "Playwright end-to-end tests" pnpm test:e2e
           exit "$failed"
