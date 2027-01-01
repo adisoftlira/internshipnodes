@@ -116,6 +116,11 @@ jobs:
         env:
           SUPABASE_PROJECT_REF: stgxmbocnxpchndpdutr
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      - name: Deploy cms-api to Supabase
+        run: supabase functions deploy cms-api --project-ref "$SUPABASE_PROJECT_REF" --yes
+        env:
+          SUPABASE_PROJECT_REF: stgxmbocnxpchndpdutr
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       - uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
