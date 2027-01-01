@@ -13,6 +13,16 @@ export const C = {
   text: '#8f97a4',
 }
 
+
+/** Maps a chart series colour to a CSP-safe utility class (no inline styles). */
+export function colorClass(color: string) {
+  if (color === C.primary) return 'bg-primary'
+  if (color === C.accent) return 'bg-accent'
+  if (color === C.danger) return 'bg-danger'
+  if (color === C.muted) return 'bg-muted'
+  return 'bg-primary'
+}
+
 export const axisProps = {
   stroke: C.muted,
   tick: { fill: C.text, fontSize: 11, fontFamily: 'IBM Plex Mono' },
@@ -27,7 +37,7 @@ export function ChartTooltip({ active, payload, label, format }: { active?: bool
       {label && <p className="mb-1 font-mono text-subtle">{format ? format(label) : label}</p>}
       {payload.map((p) => (
         <p key={p.name} className="flex items-center gap-2">
-          <span className="size-2 rounded-sm" style={{ background: p.color }} aria-hidden />
+          <span className={cn('size-2 rounded-sm', colorClass(p.color))} aria-hidden />
           <span className="text-muted">{p.name}</span>
           <span className="ml-auto font-mono text-foreground">{fmtNum(p.value)}</span>
         </p>
@@ -81,7 +91,7 @@ export function BarList({ items, total, href }: { items: { label: string; value:
               <span className="font-mono text-xs text-muted tabular-nums">{fmtNum(i.value)}</span>
             </div>
             <div className="h-1.5 overflow-hidden rounded-full bg-raised">
-              <div className={cn('h-full rounded-full', i.tone === 'accent' ? 'bg-accent' : i.tone === 'danger' ? 'bg-danger' : 'bg-primary')} style={{ width: `${(i.value / max) * 100}%` }} />
+              <div className={cn('h-full rounded-full', `w-pct-${Math.round((i.value / max) * 100)}`, i.tone === 'accent' ? 'bg-accent' : i.tone === 'danger' ? 'bg-danger' : 'bg-primary')} />
             </div>
           </>
         )
