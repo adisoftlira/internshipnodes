@@ -107,11 +107,11 @@ export function DataTable<T extends { id: string }>({
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={searchPlaceholder} aria-label="Search table" className="pl-8" maxLength={120} />
         </div>
         {filters.map((f) => (
-          <Select key={f.key} aria-label={f.label} value={state.get(f.key) ?? 'all'} onChange={(e) => state.set({ [f.key]: e.target.value })} className={cn('w-auto min-w-32', state.get(f.key) && 'border-primary/60 text-primary')}>
-            <option value="all">{f.label}: All</option>
+          <Select key={f.key} aria-label={f.label} title={f.label} value={state.get(f.key) ?? 'all'} onChange={(e) => state.set({ [f.key]: e.target.value })} className={cn('w-auto min-w-32', state.get(f.key) && 'border-primary/60 text-primary')}>
+            <option value="all">All {f.label.toLowerCase()}</option>
             {f.options.map((o) => (
               <option key={o.value} value={o.value}>
-                {f.label}: {o.label}
+                {o.label}
               </option>
             ))}
           </Select>
@@ -232,22 +232,17 @@ export function DataTable<T extends { id: string }>({
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted">
-        <span aria-live="polite">{total ? `${fmtNum(from)}–${fmtNum(to)} of ${fmtNum(total)}` : isLoading ? 'Loading…' : '0 results'}</span>
-        <div className="flex items-center gap-2">
-          <Select aria-label="Rows per page" value={state.pageSize} onChange={(e) => state.set({ size: e.target.value })} className="h-7 w-auto text-xs">
-            {[25, 50, 100].map((n) => (
-              <option key={n} value={n}>
-                {n} / page
-              </option>
-            ))}
-          </Select>
-          <Button size="icon" variant="ghost" className="size-7" aria-label="Previous page" disabled={state.page <= 1} onClick={() => state.set({ page: state.page - 1 }, false)}>
+        <span>
+          {total === 0 ? 'No records' : `${fmtNum(from)}–${fmtNum(to)} of ${fmtNum(total)}`}
+        </span>
+        <div className="flex items-center gap-1">
+          <Button size="icon" variant="ghost" disabled={state.page <= 1} onClick={() => state.set({ page: state.page - 1 }, false)} aria-label="Previous page">
             <ChevronLeft className="size-4" />
           </Button>
-          <span className="font-mono tabular-nums">
+          <span className="px-2 font-mono text-[11px]">
             {state.page} / {pages}
           </span>
-          <Button size="icon" variant="ghost" className="size-7" aria-label="Next page" disabled={state.page >= pages} onClick={() => state.set({ page: state.page + 1 }, false)}>
+          <Button size="icon" variant="ghost" disabled={state.page >= pages} onClick={() => state.set({ page: state.page + 1 }, false)} aria-label="Next page">
             <ChevronRight className="size-4" />
           </Button>
         </div>

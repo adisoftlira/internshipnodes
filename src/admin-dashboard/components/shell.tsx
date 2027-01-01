@@ -199,7 +199,7 @@ export function Shell() {
   useEffect(() => setMobile(false), [pathname])
 
   return (
-    <div className="admin-dashboard-root flex h-dvh overflow-hidden bg-background">
+    <div className="admin-dashboard-root flex h-dvh w-full overflow-hidden bg-background">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground">
         Skip to content
       </a>
@@ -243,6 +243,9 @@ export function Shell() {
               <Kbd>K</Kbd>
             </span>
           </button>
+          <Link to={'/'} className="hidden h-8 items-center rounded-md border border-border px-2.5 text-xs text-muted transition-colors hover:border-border-strong hover:text-foreground sm:flex">
+            View site
+          </Link>
           <Notifications />
           <ProfileMenu />
         </header>
@@ -251,8 +254,8 @@ export function Shell() {
             This administrator account is suspended. All API requests will be rejected.
           </div>
         )}
-        <main id="main" className="flex-1 overflow-y-auto">
-          <div key={`${pathname}-${admin.id}`} className="mx-auto w-full max-w-[1480px] px-3 py-5 animate-fade md:px-6 md:py-6">
+        <main id="main" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+          <div key={`${pathname}-${admin.id}`} className="w-full px-3 py-4 animate-fade sm:px-4 md:px-5 md:py-5">
             <Outlet />
           </div>
         </main>
