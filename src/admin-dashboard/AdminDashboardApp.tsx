@@ -1,8 +1,9 @@
 import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
-import { Toaster } from 'sonner'
 import './index.css'
 import { SessionProvider } from './state/session'
+import { setToastHandler } from './lib/toast'
+import { useToast } from '../components/ui'
 import { Shell } from './components/shell'
 import { Skeleton } from './components/ui'
 
@@ -44,6 +45,8 @@ function Loading() {
  * the rest of the InternshipNode application stay untouched.
  */
 export default function AdminDashboardApp() {
+  const showToast = useToast()
+  setToastHandler(showToast)
   return (
     <SessionProvider>
       <Routes>
@@ -74,7 +77,6 @@ export default function AdminDashboardApp() {
         </Route>
         <Route path="*" element={<Navigate to="/admin" replace />} />
       </Routes>
-      <Toaster theme="dark" position="bottom-right" />
     </SessionProvider>
   )
 }
