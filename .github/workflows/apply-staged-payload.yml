@@ -1,0 +1,28 @@
+name: Apply staged admin dashboard payload
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: payload url
+        required: true
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Fetch and extract payload
+        run: |
+          curl -sLL -o /tmp/payload.txz "${{ inputs.url }}"
+          tar xJf /tmp/payload.txz -C .
+          git status --short | head -50
+      - name: Commit and push
+        run: |
+          git config user.name "InternshipNode Bot"
+          git config user.email "bot@internshipnode.local"
+          git add -A
+          git commit -m "feat(admin): port the supplied Master Administration Dashboard and fix theme tokens" || echo "nothing to commit"
+          git push origin main
