@@ -10,7 +10,7 @@ import { Button, Drawer, KV, Mono, PageHeader, Panel, Skeleton, Status, Tag, Tim
 import { ConfirmAction, PermissionNote } from '../components/confirm'
 import { Forbidden } from '../components/shell'
 import { ago, cn, fmtDate, fmtNum, labelize } from '../lib/utils'
-import { toast } from 'sonner'
+import { toast } from '../lib/toast'
 
 const STATUSES: ApplicationStatus[] = ['submitted', 'screening', 'shortlisted', 'interview', 'offered', 'accepted', 'rejected', 'withdrawn']
 
@@ -65,7 +65,7 @@ export default function Applications() {
               const n = byStatus[s] ?? 0
               if (!n) return null
               return (
-                <button key={s} title={`${labelize(s)}: ${n}`} onClick={() => t.set({ status: s })} style={{ width: `${(n / total) * 100}%` }} className={cn('h-full border-r border-background transition-opacity hover:opacity-80', s === 'rejected' ? 'bg-danger/70' : s === 'withdrawn' ? 'bg-border-strong' : s === 'accepted' || s === 'offered' ? 'bg-primary' : 'bg-primary/40')} />
+                <button key={s} title={`${labelize(s)}: ${n}`} onClick={() => t.set({ status: s })} className={cn('h-full border-r border-background transition-opacity hover:opacity-80', `w-pct-${Math.round((n / total) * 100)}`, s === 'rejected' ? 'bg-danger/70' : s === 'withdrawn' ? 'bg-border-strong' : s === 'accepted' || s === 'offered' ? 'bg-primary' : 'bg-primary/40')} />
               )
             })}
           </div>
