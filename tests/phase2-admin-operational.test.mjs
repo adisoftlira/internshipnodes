@@ -141,8 +141,7 @@ test('audit query is immutable, filterable, exact-counted, continuation-bounded,
   assert.match(implementation, /actor_id/);
   assert.match(implementation, /target_id/);
   assert.match(implementation, /institution_id/);
-  assert.match(auditUi, /filters, pagination, and exact record counts/);
-  assert.match(auditUi, /Export all filtered results/);
+  assert.match(auditUi, /Search and export administrative activity/);
   assert.match(auditUi, /Export all filtered results/);
   assert.match(auditUi, /exportHighWaterMark/);
   assert.doesNotMatch(auditUi, /<Button[^>]*>\s*(?:Edit|Delete|Update audit)/i);
