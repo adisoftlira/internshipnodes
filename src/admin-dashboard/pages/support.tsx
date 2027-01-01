@@ -117,7 +117,7 @@ function CaseDrawer({ id, onClose }: { id?: string; onClose: () => void }) {
             <KV
               className="grid-cols-[90px_1fr]"
               items={[
-                ['Requester', <Link key="r" to={`/users/${c.requesterId}`} className="text-primary hover:underline">{c.requesterName}</Link>],
+                ['Requester', <Link key="r" to={`/admin/users/${c.requesterId}`} className="text-primary hover:underline">{c.requesterName}</Link>],
                 ['Account', data?.requester ? <Status key="s" value={data.requester.status} /> : null],
                 ['Category', labelize(c.category)],
                 ['Opened', fmtDateTime(c.createdAt)],

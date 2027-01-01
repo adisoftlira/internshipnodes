@@ -12,12 +12,12 @@ import { CommandPalette } from './command-palette'
 
 function Brand({ collapsed }: { collapsed: boolean }) {
   return (
-    <Link to="/" className="flex h-12 items-center gap-2.5 px-3" aria-label="Meridian Control home">
+    <Link to="/admin" className="flex h-12 items-center gap-2.5 px-3" aria-label="InternshipNode administration home">
       <span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-primary/40 bg-primary-soft font-mono text-[11px] font-semibold text-primary">M</span>
       {!collapsed && (
         <span className="flex flex-col leading-tight">
-          <span className="text-[13px] font-semibold">Meridian Control</span>
-          <span className="font-mono text-[10px] tracking-wider text-subtle uppercase">Platform admin</span>
+          <span className="text-[13px] font-semibold">InternshipNode</span>
+          <span className="font-mono text-[10px] tracking-wider text-subtle uppercase">Administration</span>
         </span>
       )}
     </Link>
@@ -38,7 +38,7 @@ function SidebarNav({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?
               <NavLink
                 key={i.href}
                 to={i.href}
-                end={i.href === '/'}
+                end={i.href === '/admin'}
                 onClick={onNavigate}
                 title={collapsed ? i.label : undefined}
                 className={({ isActive }) =>
@@ -131,10 +131,10 @@ function ProfileMenu() {
               <p className="text-xs text-muted">{admin.email}</p>
             </div>
             <div className="flex flex-col gap-1 border-b border-border p-2">
-              <Link to="/workspace" onClick={() => setOpen(false)} className="rounded-md px-2 py-1.5 text-[13px] hover:bg-overlay">
+              <Link to="/admin/workspace" onClick={() => setOpen(false)} className="rounded-md px-2 py-1.5 text-[13px] hover:bg-overlay">
                 Workspace & preferences
               </Link>
-              <Link to="/access?tab=sessions" onClick={() => setOpen(false)} className="rounded-md px-2 py-1.5 text-[13px] hover:bg-overlay">
+              <Link to="/admin/access?tab=sessions" onClick={() => setOpen(false)} className="rounded-md px-2 py-1.5 text-[13px] hover:bg-overlay">
                 My sessions
               </Link>
             </div>
@@ -151,10 +151,10 @@ function Breadcrumbs() {
   const parts = pathname.split('/').filter(Boolean)
   return (
     <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-[13px]">
-      <Link to="/" className="text-muted hover:text-foreground">
+      <Link to="/admin" className="text-muted hover:text-foreground">
         Control
       </Link>
-      {nav && nav.href !== '/' && (
+      {nav && nav.href !== '/admin' && (
         <>
           <ChevronRight className="size-3 text-subtle" aria-hidden />
           <Link to={nav.href} className={cn('truncate', parts.length > 1 ? 'text-muted hover:text-foreground' : 'text-foreground')} aria-current={parts.length === 1 ? 'page' : undefined}>
@@ -274,7 +274,7 @@ export function Forbidden({ children }: { children?: ReactNode }) {
     <div className="flex flex-col items-center gap-2 py-24 text-center">
       <p className="text-[15px] font-semibold">You do not have access to this module</p>
       <p className="max-w-md text-[13px] text-muted">{children ?? 'Your role does not include the permission required for this area. Ask a super administrator if you need access.'}</p>
-      <Link to="/workspace" className="mt-2 text-[13px] text-primary hover:underline">
+      <Link to="/admin/workspace" className="mt-2 text-[13px] text-primary hover:underline">
         Go to my workspace
       </Link>
     </div>

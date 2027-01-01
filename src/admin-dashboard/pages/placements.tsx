@@ -62,7 +62,7 @@ export default function Placements() {
 
   return (
     <>
-      <PageHeader title="Placements" description="Published opportunities and listings under moderation. Host submissions arrive via the placement request queue, not here." actions={<Link to="/placement-requests" className="text-[13px] text-primary hover:underline">Open request queue</Link>} />
+      <PageHeader title="Placements" description="Published opportunities and listings under moderation. Host submissions arrive via the placement request queue, not here." actions={<Link to="/admin/placement-requests" className="text-[13px] text-primary hover:underline">Open request queue</Link>} />
       <DataTable
         id="placements"
         columns={columns}
@@ -111,7 +111,7 @@ function PlacementDrawer({ id, onClose }: { id?: string; onClose: () => void }) 
         p && (
           <>
             <Status value={p.status} />
-            <Link className="hover:text-foreground" to={`/organisations/${p.organisationId}`}>
+            <Link className="hover:text-foreground" to={`/admin/organisations/${p.organisationId}`}>
               {p.organisationName}
             </Link>
             <Mono>{p.id}</Mono>
@@ -201,7 +201,7 @@ function PlacementDrawer({ id, onClose }: { id?: string; onClose: () => void }) 
                 ['Published', p.publishedAt ? fmtDate(p.publishedAt) : null],
                 ['Views', fmtNum(p.views)],
                 ['Conversion', p.views ? fmtPct(p.applications / p.views) : null],
-                ['Source', data.request ? <Link key="r" to={`/placement-requests?open=${data.request.id}`} className="text-primary hover:underline">Request {data.request.id}</Link> : 'Direct'],
+                ['Source', data.request ? <Link key="r" to={`/admin/placement-requests?open=${data.request.id}`} className="text-primary hover:underline">Request {data.request.id}</Link> : 'Direct'],
               ]}
             />
             <div>

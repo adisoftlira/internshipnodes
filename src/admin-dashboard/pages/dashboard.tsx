@@ -31,16 +31,16 @@ export default function Dashboard() {
   const p = data?.pending
   const decisions = p
     ? [
-        { label: 'Host & institution verifications', n: p.verifications, href: '/organisations?status=pending', tone: 'warning' },
-        { label: 'Placement requests awaiting review', n: p.placementRequests, href: '/placement-requests?status=submitted,under_review', tone: 'warning' },
-        { label: 'Academic integrity holds', n: p.integrityHolds, href: '/services?integrity=1', tone: 'negative' },
-        { label: 'Support cases past SLA', n: p.slaBreaches, href: '/support?sla=breached', tone: 'negative' },
-        { label: 'Urgent open cases', n: p.urgentCases, href: '/support?priority=urgent', tone: 'negative' },
-        { label: 'Approvals needing a second approver', n: p.approvals, href: '/access?tab=approvals', tone: 'warning' },
-        { label: 'Flagged applications', n: p.flaggedApplications, href: '/applications?flagged=1', tone: 'warning' },
-        { label: 'Placements expiring within 7 days', n: p.expiringSoon, href: '/placements?status=published&sort=expiresAt&dir=asc', tone: 'neutral' },
-        { label: 'Failed notifications', n: p.failedMessages, href: '/communications?status=failed', tone: 'warning' },
-        { label: 'New academic service requests', n: p.servicesNew, href: '/services?status=new', tone: 'neutral' },
+        { label: 'Host & institution verifications', n: p.verifications, href: '/admin/organisations?status=pending', tone: 'warning' },
+        { label: 'Placement requests awaiting review', n: p.placementRequests, href: '/admin/placement-requests?status=submitted,under_review', tone: 'warning' },
+        { label: 'Academic integrity holds', n: p.integrityHolds, href: '/admin/services?integrity=1', tone: 'negative' },
+        { label: 'Support cases past SLA', n: p.slaBreaches, href: '/admin/support?sla=breached', tone: 'negative' },
+        { label: 'Urgent open cases', n: p.urgentCases, href: '/admin/support?priority=urgent', tone: 'negative' },
+        { label: 'Approvals needing a second approver', n: p.approvals, href: '/admin/access?tab=approvals', tone: 'warning' },
+        { label: 'Flagged applications', n: p.flaggedApplications, href: '/admin/applications?flagged=1', tone: 'warning' },
+        { label: 'Placements expiring within 7 days', n: p.expiringSoon, href: '/admin/placements?status=published&sort=expiresAt&dir=asc', tone: 'neutral' },
+        { label: 'Failed notifications', n: p.failedMessages, href: '/admin/communications?status=failed', tone: 'warning' },
+        { label: 'New academic service requests', n: p.servicesNew, href: '/admin/services?status=new', tone: 'neutral' },
       ].sort((a, b) => b.n - a.n)
     : []
 
@@ -86,12 +86,12 @@ export default function Dashboard() {
       ) : (
         <div className="flex flex-col gap-4">
           <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-3 xl:grid-cols-6">
-            <Metric label="Registered users" value={data?.totals.users} href="/users" loading={isLoading} sub={data && <span>{fmtNum(data.totals.students)} students</span>} />
-            <Metric label={`Active users · ${range}d`} value={data?.activeUsers.current} current={data?.activeUsers.current} previous={data?.activeUsers.previous} href={`/users?active=${range}`} loading={isLoading} />
-            <Metric label={`New registrations · ${range}d`} value={data?.registrations.current} current={data?.registrations.current} previous={data?.registrations.previous} href={`/users?since=${range}&sort=createdAt`} loading={isLoading} />
-            <Metric label="Host organisations" value={data?.totals.hosts} href="/organisations" loading={isLoading} sub={data && <span>{fmtNum(data.totals.institutions)} institutions</span>} />
-            <Metric label="Active placements" value={data?.totals.activePlacements} href="/placements?status=published" loading={isLoading} />
-            <Metric label={`Applications · ${range}d`} value={data?.applications.current} current={data?.applications.current} previous={data?.applications.previous} href={`/applications?since=${range}`} loading={isLoading} />
+            <Metric label="Registered users" value={data?.totals.users} href="/admin/users" loading={isLoading} sub={data && <span>{fmtNum(data.totals.students)} students</span>} />
+            <Metric label={`Active users · ${range}d`} value={data?.activeUsers.current} current={data?.activeUsers.current} previous={data?.activeUsers.previous} href={`/admin/users?active=${range}`} loading={isLoading} />
+            <Metric label={`New registrations · ${range}d`} value={data?.registrations.current} current={data?.registrations.current} previous={data?.registrations.previous} href={`/admin/users?since=${range}&sort=createdAt`} loading={isLoading} />
+            <Metric label="Host organisations" value={data?.totals.hosts} href="/admin/organisations" loading={isLoading} sub={data && <span>{fmtNum(data.totals.institutions)} institutions</span>} />
+            <Metric label="Active placements" value={data?.totals.activePlacements} href="/admin/placements?status=published" loading={isLoading} />
+            <Metric label={`Applications · ${range}d`} value={data?.applications.current} current={data?.applications.current} previous={data?.applications.previous} href={`/admin/applications?since=${range}`} loading={isLoading} />
           </div>
 
           <div className="grid gap-4 xl:grid-cols-[1fr_380px]">
@@ -100,7 +100,7 @@ export default function Dashboard() {
                 title="Registrations and applications"
                 description={`Per ${days <= 30 ? 'day' : 'week'}. Dashed line is the previous ${range}-day period.`}
                 action={
-                  <Link to="/analytics" className="flex items-center gap-1 text-xs text-muted hover:text-foreground">
+                  <Link to="/admin/analytics" className="flex items-center gap-1 text-xs text-muted hover:text-foreground">
                     Analytics <ArrowRight className="size-3" />
                   </Link>
                 }
@@ -163,7 +163,7 @@ export default function Dashboard() {
               <Panel
                 title="System health"
                 action={
-                  <Link to="/health" className="flex items-center gap-1 text-xs text-muted hover:text-foreground">
+                  <Link to="/admin/health" className="flex items-center gap-1 text-xs text-muted hover:text-foreground">
                     Details <ArrowRight className="size-3" />
                   </Link>
                 }
@@ -171,7 +171,7 @@ export default function Dashboard() {
                 <ul className="flex flex-col py-1">
                   {(data?.health ?? []).map((h) => (
                     <li key={h.id}>
-                      <Link to={`/health?open=${h.id}`} className="flex h-9 items-center justify-between gap-3 px-4 hover:bg-raised">
+                      <Link to={`/admin/health?open=${h.id}`} className="flex h-9 items-center justify-between gap-3 px-4 hover:bg-raised">
                         <span className="truncate text-[13px]">{h.name}</span>
                         <Status value={h.status} />
                       </Link>
@@ -185,7 +185,7 @@ export default function Dashboard() {
               <Panel
                 title="Recent critical and warning events"
                 action={
-                  <Link to="/audit?severity=critical,warning" className="flex items-center gap-1 text-xs text-muted hover:text-foreground">
+                  <Link to="/admin/audit?severity=critical,warning" className="flex items-center gap-1 text-xs text-muted hover:text-foreground">
                     Audit log <ArrowRight className="size-3" />
                   </Link>
                 }
@@ -196,7 +196,7 @@ export default function Dashboard() {
                   <ul className="flex flex-col divide-y divide-border/60">
                     {(data?.critical ?? []).map((e) => (
                       <li key={e.id}>
-                        <Link to={`/audit?open=${e.id}`} className="flex items-center gap-3 px-4 py-2.5 hover:bg-raised">
+                        <Link to={`/admin/audit?open=${e.id}`} className="flex items-center gap-3 px-4 py-2.5 hover:bg-raised">
                           <Status value={e.severity} />
                           <span className="min-w-0 flex-1 truncate text-[13px]">{e.summary}</span>
                           <span className="hidden truncate text-xs text-muted md:inline">{e.actorName}</span>

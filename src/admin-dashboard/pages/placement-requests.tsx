@@ -102,7 +102,7 @@ function RequestDrawer({ id, onClose }: { id?: string; onClose: () => void }) {
             )}
             {r.status === 'approved' && (can('placements.manage') ? <Button variant="primary" onClick={() => setConvert(true)}>Convert to placement</Button> : <PermissionNote>Conversion requires placements.manage.</PermissionNote>)}
             {r.status === 'converted' && r.placementId && (
-              <Link to={`/placements?open=${r.placementId}`} className="flex items-center gap-1 text-[13px] text-primary hover:underline">
+              <Link to={`/admin/placements?open=${r.placementId}`} className="flex items-center gap-1 text-[13px] text-primary hover:underline">
                 View placement <ArrowRight className="size-3" />
               </Link>
             )}
@@ -119,7 +119,7 @@ function RequestDrawer({ id, onClose }: { id?: string; onClose: () => void }) {
           <p className="text-[13px] leading-relaxed text-pretty">{r.description}</p>
           <KV
             items={[
-              ['Organisation', <Link key="o" to={`/organisations/${r.organisationId}`} className="text-primary hover:underline">{r.organisationName}</Link>],
+              ['Organisation', <Link key="o" to={`/admin/organisations/${r.organisationId}`} className="text-primary hover:underline">{r.organisationName}</Link>],
               ['Organisation status', data.organisation ? <Status key="s" value={data.organisation.status} /> : null],
               ['Category', r.category],
               ['Region', r.region],

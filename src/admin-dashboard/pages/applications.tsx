@@ -86,7 +86,7 @@ export default function Applications() {
             <ul className="flex flex-col divide-y divide-border/60">
               {summary.anomalies.map((a) => (
                 <li key={a.studentId} className="flex items-center gap-3 px-4 py-2">
-                  <Link to={`/users/${a.studentId}`} className="min-w-0 flex-1 truncate text-[13px] hover:underline">
+                  <Link to={`/admin/users/${a.studentId}`} className="min-w-0 flex-1 truncate text-[13px] hover:underline">
                     {a.studentName}
                   </Link>
                   <Tag tone="warning">{a.n} in 24h</Tag>
@@ -176,8 +176,8 @@ function ApplicationDrawer({ id, onClose }: { id?: string; onClose: () => void }
           )}
           <KV
             items={[
-              ['Student', <Link key="s" to={`/users/${a.studentId}`} className="text-primary hover:underline">{a.studentName}</Link>],
-              ['Placement', <Link key="p" to={`/placements?open=${a.placementId}`} className="text-primary hover:underline">{a.placementTitle}</Link>],
+              ['Student', <Link key="s" to={`/admin/users/${a.studentId}`} className="text-primary hover:underline">{a.studentName}</Link>],
+              ['Placement', <Link key="p" to={`/admin/placements?open=${a.placementId}`} className="text-primary hover:underline">{a.placementTitle}</Link>],
               ['Organisation', a.organisationName],
               ['Match score', `${a.matchScore} / 100`],
               ['Submitted', fmtDate(a.submittedAt)],

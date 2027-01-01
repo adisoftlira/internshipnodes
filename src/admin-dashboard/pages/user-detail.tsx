@@ -22,7 +22,7 @@ export default function UserDetail() {
   const [note, setNote] = useState('')
   const u = data?.user
   useEffect(() => {
-    if (u) visit({ href: `/users/${u.id}`, label: u.name, kind: 'User' })
+    if (u) visit({ href: `/admin/users/${u.id}`, label: u.name, kind: 'User' })
   }, [u?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const statusAction = useAction((s: User['status'], reason: string) => setUserStatus([{ id, version: u!.version }], s, reason), { success: 'Account status updated', onSuccess: () => setStatus(null) })
@@ -62,7 +62,7 @@ export default function UserDetail() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" onClick={() => togglePin({ href: `/users/${u.id}`, label: u.name, kind: 'User' })} aria-pressed={pinned}>
+          <Button variant="outline" onClick={() => togglePin({ href: `/admin/users/${u.id}`, label: u.name, kind: 'User' })} aria-pressed={pinned}>
             <Star className={cn('size-3.5', pinned && 'fill-accent text-accent')} /> {pinned ? 'Pinned' : 'Pin'}
           </Button>
           {can('users.manage') && u.status !== 'deactivated' && (
@@ -112,7 +112,7 @@ export default function UserDetail() {
               items={[
                 ['Status', <Status key="s" value={u.status} />],
                 ['Account type', labelize(u.type)],
-                ['Affiliation', u.affiliationId ? <Link key="a" className="text-primary hover:underline" to={`/${u.type === 'host' ? 'organisations' : 'institutions'}/${u.affiliationId}`}>{u.affiliationName}</Link> : null],
+                ['Affiliation', u.affiliationId ? <Link key="a" className="text-primary hover:underline" to={`/admin/${u.type === 'host' ? 'organisations' : 'institutions'}/${u.affiliationId}`}>{u.affiliationName}</Link> : null],
                 ['Location', `${u.region}, ${u.country}`],
                 ['Registered', fmtDateTime(u.createdAt)],
                 ['Last active', `${ago(u.lastActiveAt)} (${fmtDate(u.lastActiveAt)})`],
@@ -146,7 +146,7 @@ export default function UserDetail() {
               <ul className="flex flex-col divide-y divide-border/60">
                 {data.applications.slice(0, 12).map((a) => (
                   <li key={a.id}>
-                    <Link to={`/applications?open=${a.id}`} className="flex items-center justify-between gap-2 px-4 py-2 hover:bg-raised">
+                    <Link to={`/admin/applications?open=${a.id}`} className="flex items-center justify-between gap-2 px-4 py-2 hover:bg-raised">
                       <span className="min-w-0 truncate text-[13px]">{a.placementTitle}</span>
                       <Status value={a.status} />
                     </Link>
@@ -162,7 +162,7 @@ export default function UserDetail() {
               <ul className="flex flex-col divide-y divide-border/60">
                 {data.services.map((s) => (
                   <li key={s.id}>
-                    <Link to={`/services?open=${s.id}`} className="flex items-center justify-between gap-2 px-4 py-2 hover:bg-raised">
+                    <Link to={`/admin/services?open=${s.id}`} className="flex items-center justify-between gap-2 px-4 py-2 hover:bg-raised">
                       <span className="min-w-0 truncate text-[13px]">{s.topic}</span>
                       <Status value={s.status} />
                     </Link>
@@ -178,7 +178,7 @@ export default function UserDetail() {
               <ul className="flex flex-col divide-y divide-border/60">
                 {data.cases.map((c) => (
                   <li key={c.id}>
-                    <Link to={`/support?open=${c.id}`} className="flex items-center justify-between gap-2 px-4 py-2 hover:bg-raised">
+                    <Link to={`/admin/support?open=${c.id}`} className="flex items-center justify-between gap-2 px-4 py-2 hover:bg-raised">
                       <span className="min-w-0 truncate text-[13px]">{c.subject}</span>
                       <Status value={c.status} />
                     </Link>
@@ -237,7 +237,7 @@ export default function UserDetail() {
             <ul className="flex flex-col divide-y divide-border/60">
               {data.audit.map((e) => (
                 <li key={e.id}>
-                  <Link to={`/audit?open=${e.id}`} className="flex items-center gap-3 px-4 py-2.5 hover:bg-raised">
+                  <Link to={`/admin/audit?open=${e.id}`} className="flex items-center gap-3 px-4 py-2.5 hover:bg-raised">
                     <Status value={e.severity} />
                     <span className="min-w-0 flex-1 truncate text-[13px]">{e.summary}</span>
                     <span className="text-xs text-muted">{e.actorName}</span>

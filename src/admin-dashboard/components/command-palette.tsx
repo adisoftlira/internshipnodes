@@ -10,19 +10,19 @@ import { Kbd } from './ui'
 const HIT_ICON: Record<SearchHit['type'], typeof User> = { user: User, organisation: Building2, institution: School, placement: Briefcase, application: FileText, service: GraduationCap, case: LifeBuoy, audit: ShieldCheck }
 
 const COMMANDS: { label: string; href: string; perm: Permission; keywords: string }[] = [
-  { label: 'Review pending host verifications', href: '/organisations?status=pending', perm: 'entities.verify', keywords: 'approve verify queue' },
-  { label: 'Review pending institution verifications', href: '/institutions?status=pending', perm: 'entities.verify', keywords: 'approve verify university' },
-  { label: 'Open placement request queue', href: '/placement-requests?status=submitted', perm: 'placements.review', keywords: 'review approve convert' },
-  { label: 'Show flagged applications', href: '/applications?flagged=1', perm: 'applications.read', keywords: 'unusual suspicious anomaly' },
-  { label: 'Show academic integrity holds', href: '/services?integrity=1', perm: 'services.read', keywords: 'integrity hold' },
-  { label: 'Show urgent support cases', href: '/support?priority=urgent', perm: 'support.read', keywords: 'escalate sla' },
-  { label: 'Retry failed notifications', href: '/communications?status=failed', perm: 'comms.send', keywords: 'resend email delivery' },
-  { label: 'Create a campaign', href: '/communications?tab=campaigns&new=1', perm: 'comms.send', keywords: 'announce email broadcast' },
-  { label: 'Import users from CSV', href: '/data?tab=imports', perm: 'data.manage', keywords: 'upload bulk' },
-  { label: 'Resolve duplicate records', href: '/data?tab=duplicates', perm: 'data.manage', keywords: 'merge dedupe' },
-  { label: 'Build a report', href: '/reports', perm: 'reports.export', keywords: 'export csv' },
-  { label: 'Review approvals awaiting second approver', href: '/access?tab=approvals', perm: 'access.read', keywords: 'four eyes role' },
-  { label: 'Verify audit log integrity', href: '/audit?verify=1', perm: 'audit.read', keywords: 'hash chain tamper' },
+  { label: 'Review pending host verifications', href: '/admin/organisations?status=pending', perm: 'entities.verify', keywords: 'approve verify queue' },
+  { label: 'Review pending institution verifications', href: '/admin/institutions?status=pending', perm: 'entities.verify', keywords: 'approve verify university' },
+  { label: 'Open placement request queue', href: '/admin/placement-requests?status=submitted', perm: 'placements.review', keywords: 'review approve convert' },
+  { label: 'Show flagged applications', href: '/admin/applications?flagged=1', perm: 'applications.read', keywords: 'unusual suspicious anomaly' },
+  { label: 'Show academic integrity holds', href: '/admin/services?integrity=1', perm: 'services.read', keywords: 'integrity hold' },
+  { label: 'Show urgent support cases', href: '/admin/support?priority=urgent', perm: 'support.read', keywords: 'escalate sla' },
+  { label: 'Retry failed notifications', href: '/admin/communications?status=failed', perm: 'comms.send', keywords: 'resend email delivery' },
+  { label: 'Create a campaign', href: '/admin/communications?tab=campaigns&new=1', perm: 'comms.send', keywords: 'announce email broadcast' },
+  { label: 'Import users from CSV', href: '/admin/data?tab=imports', perm: 'data.manage', keywords: 'upload bulk' },
+  { label: 'Resolve duplicate records', href: '/admin/data?tab=duplicates', perm: 'data.manage', keywords: 'merge dedupe' },
+  { label: 'Build a report', href: '/admin/reports', perm: 'reports.export', keywords: 'export csv' },
+  { label: 'Review approvals awaiting second approver', href: '/admin/access?tab=approvals', perm: 'access.read', keywords: 'four eyes role' },
+  { label: 'Verify audit log integrity', href: '/admin/audit?verify=1', perm: 'audit.read', keywords: 'hash chain tamper' },
 ]
 
 type Item = { id: string; label: string; sub?: string; href: string; icon: typeof User; section: string }

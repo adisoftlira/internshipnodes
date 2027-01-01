@@ -861,7 +861,7 @@ export async function globalSearch(q: string): Promise<SearchHit[]> {
   }
   for (const p of snap.data.internships) {
     if (str(p.title).toLowerCase().includes(needle)) {
-      hits.push({ id: str(p.id), type: 'Placement', title: str(p.title), subtitle: str(p.status), href: `/admin/placements/${str(p.id)}` })
+      hits.push({ id: str(p.id), type: 'Placement', title: str(p.title), subtitle: str(p.status), href: `/admin/placements?open=${str(p.id)}` })
     }
   }
   return hits.slice(0, 20)

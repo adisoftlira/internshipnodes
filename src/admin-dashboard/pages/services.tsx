@@ -61,7 +61,7 @@ export default function Services() {
       <div className="mb-4 flex gap-3 rounded-lg border border-border bg-surface px-4 py-3 text-xs text-muted">
         <ShieldAlert className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
         <p className="text-pretty">
-          <span className="font-medium text-foreground">Academic integrity safeguard.</span> Staff provide feedback, skills coaching and structure only. Requests that ask for assessed work to be written, data to be fabricated or authorship to be misrepresented are placed on hold and cannot move to in-progress until reviewed. <Link to="/content" className="text-primary hover:underline">Read the policy</Link>.
+          <span className="font-medium text-foreground">Academic integrity safeguard.</span> Staff provide feedback, skills coaching and structure only. Requests that ask for assessed work to be written, data to be fabricated or authorship to be misrepresented are placed on hold and cannot move to in-progress until reviewed. <Link to="/admin/content" className="text-primary hover:underline">Read the policy</Link>.
         </p>
       </div>
       <div className="mb-4 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border md:grid-cols-4 xl:grid-cols-7">
@@ -150,7 +150,7 @@ function ServiceDrawer({ id, onClose }: { id?: string; onClose: () => void }) {
             <KV
               className="grid-cols-[90px_1fr]"
               items={[
-                ['Student', <Link key="s" to={`/users/${s.studentId}`} className="text-primary hover:underline">{s.studentName}</Link>],
+                ['Student', <Link key="s" to={`/admin/users/${s.studentId}`} className="text-primary hover:underline">{s.studentName}</Link>],
                 ['Deadline', fmtDate(s.deadline)],
                 ['Created', fmtDate(s.createdAt)],
                 ['Integrity', s.integrityAcknowledged ? 'Acknowledged' : 'On hold'],

@@ -149,7 +149,7 @@ export default function EntityDetail() {
             <ul className="flex flex-col divide-y divide-border/60">
               {data.users.map((u) => (
                 <li key={u.id}>
-                  <Link to={`/users/${u.id}`} className="flex items-center gap-3 px-4 py-2.5 hover:bg-raised">
+                  <Link to={`/admin/users/${u.id}`} className="flex items-center gap-3 px-4 py-2.5 hover:bg-raised">
                     <span className="min-w-0 flex-1 truncate text-[13px]">{u.name}</span>
                     <span className="hidden text-xs text-muted sm:inline">{u.email}</span>
                     <Status value={u.status} />
@@ -169,7 +169,7 @@ export default function EntityDetail() {
             <ul className="flex flex-col divide-y divide-border/60">
               {data.placements.map((p) => (
                 <li key={p.id}>
-                  <Link to={`/placements?open=${p.id}`} className="flex items-center gap-3 px-4 py-2.5 hover:bg-raised">
+                  <Link to={`/admin/placements?open=${p.id}`} className="flex items-center gap-3 px-4 py-2.5 hover:bg-raised">
                     <span className="min-w-0 flex-1 truncate text-[13px]">{p.title}</span>
                     <span className="font-mono text-xs text-muted">{fmtNum(p.applications)} apps</span>
                     <Status value={p.status} />
