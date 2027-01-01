@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { Button, Card, EmptyState, PageHeading, Tag, useToast } from '../components/ui';
 import { useAuth } from '../lib/AuthContext';
 import { callApi } from '../lib/api';
-import { canOpenCoordinatorDashboard, coordinatorReportCoverage } from '../lib/coordinatorLogic';
+import { canOpenCoordinatorDashboard, coordinatorCoverageSummary, coordinatorReportCoverage } from '../lib/coordinatorLogic';
 
 type CoordinatorFilters = { status: string; course: string; overdue: 'any' | 'yes' | 'no' | 'unknown'; from: string; to: string };
 type Endorsement = { id?: string; supervisorUid: string; note: string; createdAt: string | null };
@@ -185,7 +185,8 @@ export function CoordinatorDashboardPage() {
   const visiblePlacementIds = new Set(placements.map((item) => item.id));
   const visibleVisits = (visitPage?.visits ?? []).filter((visit) => visiblePlacementIds.has(visit.placementId));
   const hasMore = workspace?.hasMore ?? false;
-  const coverage = workspace ? coordinatorReportCoverage({ institutionName: workspace.institution.name, filters, loaded: placements.length, scanned: workspace.scanned, hasMore, logbookLimit: workspace.limits.logbookSummaryEntries, skillLimit: workspace.limits.skillsSummary, endorsementLimit: workspace.limits.endorsementsPerSkill, visitLoaded: visibleVisits.length, visitHasMore: visitPage?.hasMore ?? false }) : 'Loading institution-scoped report coverage…';
+  const coverage = workspace ? coordinatorCoverageSummary({ loaded: placements.length, hasMore, visitLoaded: visibleVisits.length, visitHasMore: visitPage?.hasMore ?? false }) : 'Loading placements…';
+  const coverageDetail = workspace ? coordinatorReportCoverage({ institutionName: workspace.institution.name, filters, loaded: placements.length, scanned: workspace.scanned, hasMore, logbookLimit: workspace.limits.logbookSummaryEntries, skillLimit: workspace.limits.skillsSummary, endorsementLimit: workspace.limits.endorsementsPerSkill, visitLoaded: visibleVisits.length, visitHasMore: visitPage?.hasMore ?? false }) : 'Loading institution-scoped report coverage…';
 
   function exportCsv() {
     if (!workspace || placements.length === 0) return;
@@ -196,7 +197,7 @@ export function CoordinatorDashboardPage() {
       return [item.studentName, item.studentUid, item.course, item.studyYear, item.internshipTitle, item.organizationName, item.status, item.startDate ?? '', item.endDate ?? '', item.logbookEntries, item.logbookSummaryComplete ? 'Yes' : 'No; summary capped', item.logbookStatusCounts.draft ?? 0, item.logbookStatusCounts.pending ?? 0, item.logbookStatusCounts.returned ?? 0, item.logbookStatusCounts.signed ?? 0, item.logbookStatusCounts.other ?? 0, item.uniqueWeeksByStatus.draft ?? 0, item.uniqueWeeksByStatus.pending ?? 0, item.uniqueWeeksByStatus.returned ?? 0, item.uniqueWeeksByStatus.signed ?? 0, item.totalHours, item.latestEntry?.topic ?? '', item.latestEntry?.status ?? '', item.latestEntry?.submittedAt ?? '', item.overdueState, item.overdueDays ?? '', item.skills.map((skill) => `${skill.name} (${skill.practicePercent}%)`).join('; '), endorsements.join('; '), visits.length, visits.map((visit) => `${dayLabel(visit.visitAt)} · ${statusLabel(visit.status)} · ${visit.purpose}`).join('; ')];
     });
     const coverageLines = [
-      ['Institution report coverage', coverage],
+      ['Institution report coverage', coverageDetail],
       ['Selected filters', filterDescription(filters)],
       ['Export scope', `${placements.length} currently loaded placement rows matching the selected filters; CSV is limited to loaded rows, not an all-institution total when more pages remain.`],
       ['Visit coverage', `${visibleVisits.length} loaded visit records associated with the displayed placement rows; visit pagination ${visitPage?.hasMore ? 'has more records' : 'has no further records in the loaded query'}.`],

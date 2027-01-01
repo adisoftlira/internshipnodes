@@ -221,7 +221,7 @@ export function DashboardPage() {
       : { title: 'Find a published placement that matches your programme.', detail: 'Published listings and application status stay connected to your account.', href: '/internships', label: 'Find placements' };
 
   return <div>
-    <WorkspaceHeader eyebrow={isStudent ? 'Student workspace' : `${roleLabel} workspace`} title={`${greeting()}, ${profile.displayName?.split(' ')[0] || 'there'}`} description="Your private records, actions, and placement progress in one place.">
+    <WorkspaceHeader eyebrow={isStudent ? 'Student workspace' : `${roleLabel} workspace`} title={`${greeting()}, ${profile.displayName?.split(' ')[0] || 'there'}`} description="Your records, pending actions and placement progress.">
       <Link to="/internships" className="inline-flex h-9 items-center justify-center rounded-lg border bg-background px-4 text-sm font-medium transition-colors hover:bg-muted">Find placements</Link>
       {isStudent ? <Link to="/cv" className="inline-flex h-9 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/80">Open CV Builder</Link> : <Link to={profile.role === 'hostSupervisor' ? '/organization' : '/coordinator'} className="inline-flex h-9 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/80">Open full workspace</Link>}
     </WorkspaceHeader>

@@ -3,7 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { Bell, ChevronRight, ChevronsLeft, ChevronsRight, Menu, Search, Star, X } from 'lucide-react'
 import { NAV, titleFor } from '../nav'
 import { useSession } from '../state/session'
-import { notifications, ADAPTER } from '../api/client'
+import { notifications } from '../api/client'
 import { ROLE_META } from '../api/permissions'
 import { useApi } from '../lib/hooks'
 import { cn, initials } from '../lib/utils'
@@ -207,13 +207,6 @@ export function Shell() {
         <Brand collapsed={collapsed} />
         <SidebarNav collapsed={collapsed} />
         <div className="flex flex-col gap-2 border-t border-border p-2">
-          {!collapsed && (
-            <p className="px-2 font-mono text-[10px] leading-relaxed text-subtle">
-              API: {ADAPTER.name}
-              <br />
-              {ADAPTER.connected ? 'Connected' : 'Not connected'}
-            </p>
-          )}
           <Button variant="ghost" size={collapsed ? 'icon' : 'sm'} className={cn(!collapsed && 'justify-start')} onClick={() => update((w) => ({ ...w, prefs: { ...w.prefs, sidebarCollapsed: !collapsed } }))} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
             {collapsed ? <ChevronsRight className="size-4" /> : <ChevronsLeft className="size-4" />}
             {!collapsed && 'Collapse'}

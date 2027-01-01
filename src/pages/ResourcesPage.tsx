@@ -161,10 +161,10 @@ export function ResourcesPage() {
       </div>
 
       <section className="mx-auto w-full max-w-7xl scroll-mt-24 px-4 pb-12 md:px-6 md:pb-16" id="career-support" aria-labelledby="career-support-title">
-        <SectionHeading eyebrow="Career Support Desk" title="Prepare for your next step." titleId="career-support-title" description="Explore self-service career resources and ask the programme team about current support options." />
+        <SectionHeading eyebrow="Career Support Desk" title="Career resources" titleId="career-support-title" description="Self-service guides, templates and the CV Builder, plus contact details for the programme team." />
         <ul className="mt-8 grid gap-4 md:grid-cols-2">
           <SupportCard number="01" title="CV & application preparation">
-            <p className="leading-relaxed text-muted-foreground">Use the CV Builder, placement listings, and published templates to prepare your next application.</p>
+            <p className="leading-relaxed text-muted-foreground">Use the CV Builder, published placement listings and templates when preparing an application.</p>
             {activeStudent ? <ResourceLink href="/cv">Open CV Builder</ResourceLink> : !user ? <ResourceLink href="/signup?role=student" auth>Create a student account</ResourceLink> : <ResourceLink href="/internships">Browse placements</ResourceLink>}
           </SupportCard>
           <SupportCard number="02" title="Placement readiness">

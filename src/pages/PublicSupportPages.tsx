@@ -21,7 +21,7 @@ const services: Record<SupportServiceKey, SupportService> = {
   career: {
     key: 'career',
     eyebrow: 'Career Support Desk',
-    title: 'Prepare for your next opportunity.',
+    title: 'Career support',
     description: 'Use practical self-service tools and ask the programme team about current career guidance availability.',
     scope: ['CV and application preparation', 'Placement-readiness guidance', 'Practical career-resource navigation'],
     deliverables: ['A clearer next step', 'Guidance on the platform tools available to you', 'A response confirming current scope and availability'],

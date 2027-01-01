@@ -537,8 +537,7 @@ export function HomePage() {
 					<div className="flex flex-col gap-4 border-b px-4 py-10 last:border-b-0 md:border-b-0 md:px-8 md:first:pl-6">
 						<h3 className="text-xl font-semibold">Students</h3>
 						<p className="text-sm leading-relaxed text-muted-foreground">
-							Find your next placement. Search current opportunities, prepare a
-							CV, and keep your learning progress together.
+							Search published placements, build a CV and track applications and logbook progress from one account.
 						</p>
 						<ul className="mt-auto flex flex-col gap-1.5">
 							<li>
@@ -570,8 +569,7 @@ export function HomePage() {
 					<div className="flex flex-col gap-4 border-b px-4 py-10 last:border-b-0 md:border-b-0 md:px-8">
 						<h3 className="text-xl font-semibold">Host organisations</h3>
 						<p className="text-sm leading-relaxed text-muted-foreground">
-							Offer meaningful experience. Explore the public host directory or
-							learn how a verified organisation can support learners.
+							Submit placement requests for review, supervise interns and sign off logbook entries.
 						</p>
 						<ul className="mt-auto flex flex-col gap-1.5">
 							<li>
@@ -603,8 +601,7 @@ export function HomePage() {
 					<div className="flex flex-col gap-4 border-b px-4 py-10 last:border-b-0 md:border-b-0 md:px-8">
 						<h3 className="text-xl font-semibold">Institutions</h3>
 						<p className="text-sm leading-relaxed text-muted-foreground">
-							Coordinate with confidence. Browse public institution profiles and
-							explore placement coordination workflows.
+							Monitor institution-scoped placements, logbook submissions and student progress.
 						</p>
 						<ul className="mt-auto flex flex-col gap-1.5">
 							<li>

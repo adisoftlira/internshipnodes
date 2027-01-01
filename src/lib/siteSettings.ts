@@ -148,7 +148,7 @@ export const defaultSiteSettings: SiteSettings = {
     toolsTitle: 'Tools for your attachment journey',
     toolsDescription: 'Quick access to planning, progress, and career resources.',
     quickLinks: [
-      { label: 'Digital logbook', href: '/logbook', description: 'Keep weekly learning and tasks in one place.' },
+      { label: 'Digital logbook', href: '/logbook', description: 'Record weekly learning, tasks and supervisor sign-off.' },
       { label: 'Dashboard', href: '/dashboard', description: 'A snapshot of placement progress and tools.' },
       { label: 'Skills', href: '/skills', description: 'Reflect on the skills you are building.' },
       { label: 'CV Builder', href: '/cv', description: 'Create and organise private CV drafts.' },

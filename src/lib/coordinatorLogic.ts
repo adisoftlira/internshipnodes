@@ -89,6 +89,18 @@ export function coordinatorReportCoverage(input: {
   return `Institution: ${input.institutionName}. Filters: ${filters}. ${input.loaded} matching placements loaded after scanning ${input.scanned} institution placements${input.hasMore ? '; more matching results may be available—load additional pages' : '; no further matching placements remain'}. Summary logbook data is limited to ${input.logbookLimit} entries per placement and skills to ${input.skillLimit} per student and ${input.endorsementLimit} endorsements per skill; additional logbook, skill, and endorsement pages can be loaded. Visits: ${input.visitLoaded} loaded${input.visitHasMore ? '; more visit records may be available' : '; no further visit records remain'}.`;
 }
 
+export function coordinatorCoverageSummary(input: {
+  loaded: number;
+  hasMore: boolean;
+  visitLoaded: number;
+  visitHasMore: boolean;
+}): string {
+  if (input.loaded === 0) return 'No placements found for the current filters.';
+  const placements = `${input.loaded} placement${input.loaded === 1 ? '' : 's'} shown${input.hasMore ? ' (more available)' : ''}`;
+  const visits = input.visitLoaded === 0 ? 'no visit records' : `${input.visitLoaded} visit record${input.visitLoaded === 1 ? '' : 's'}${input.visitHasMore ? ' (more available)' : ''}`;
+  return `${placements} · ${visits}.`;
+}
+
 export function selectCoordinatorPage<T extends { id: string }>(rows: T[], pageSize: number): { rows: T[]; nextCursor: string | null } {
   const size = normalizeCoordinatorPageSize(pageSize);
   const selected = rows.slice(0, size);

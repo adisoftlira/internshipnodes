@@ -7,7 +7,7 @@ import { Logo } from '../shared/marks';
 import { ThemeToggle } from '../ThemeToggle';
 
 const steps = [
-  ['Students', 'Build one profile and CV, apply to verified placements and track every application in one place.'],
+  ['Students', 'Keep one profile and CV, apply to verified placements and track each application.'],
   ['Host organisations', 'Submit placement requests. Operations checks each one before it is published to students.'],
   ['Institutions', 'Approve offers, follow logbooks and plan supervision visits for your students.'],
 ];
