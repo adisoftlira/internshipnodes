@@ -1,75 +1,52 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Lock, Paperclip } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '../lib/toast'
 import { ADMIN_LIST, getCase, listCases, openAttachment, postCaseMessage, updateCase } from '../api/client'
 import type { CasePriority, CaseStatus, SupportCase } from '../api/types'
 import { can as roleCan } from '../api/permissions'
 import { useAction, useApi, useTableState } from '../lib/hooks'
 import { useSession } from '../state/session'
 import { DataTable, type Column } from '../components/data-table'
-import { Button, Drawer, KV, Mono, PageHeader, Select, Skeleton, Status } from '../components/ui'
+import { Button, Drawer, KV, Mono, PageHeader, Panel, Skeleton, Status, Tag, Timeline } from '../components/ui'
 import { ConfirmAction, PermissionNote } from '../components/confirm'
-import { Thread } from '../components/thread'
 import { Forbidden } from '../components/shell'
-import { ago, cn, fmtDateTime, fmtNum, labelize } from '../lib/utils'
+import { ago, cn, fmtDate, labelize } from '../lib/utils'
 
-const STATUSES: CaseStatus[] = ['open', 'in_progress', 'pending_user', 'escalated', 'resolved', 'closed']
-const PRIORITIES: CasePriority[] = ['urgent', 'high', 'normal', 'low']
-const CATS = ['account', 'placement', 'verification', 'complaint', 'technical', 'report']
-
-function sla(c: SupportCase) {
-  if (['resolved', 'closed'].includes(c.status)) return { label: 'Met or closed', cls: 'text-subtle' }
-  const ms = new Date(c.slaDueAt).getTime() - Date.now()
-  if (ms < 0) return { label: `Breached ${ago(c.slaDueAt)}`, cls: 'text-danger' }
-  const h = Math.round(ms / 3_600_000)
-  return { label: `${h}h left`, cls: h < 4 ? 'text-accent' : 'text-muted' }
-}
+const STATUSES: CaseStatus[] = ['open', 'pending', 'escalated', 'resolved', 'closed']
+const PRIORITIES: CasePriority[] = ['low', 'normal', 'high', 'urgent']
 
 export default function Support() {
-  const { can, admin } = useSession()
-  const t = useTableState({ sort: 'slaDueAt', dir: 'asc' })
-  const filters = { status: t.get('status'), priority: t.get('priority'), category: t.get('category'), assigneeId: t.get('mine') === '1' ? admin.id : undefined }
+  const { can } = useSession()
+  const t = useTableState({ sort: 'updatedAt' })
+  const filters = { status: t.get('status'), priority: t.get('priority'), assignee: t.get('assignee') }
   const { data, isLoading, error, mutate } = useApi(['cases', t.page, t.pageSize, t.sort, t.search, filters], () => listCases({ page: t.page, pageSize: t.pageSize, sort: t.sort, search: t.search, filters }))
   if (!can('support.read')) return <Forbidden />
+
   const columns: Column<SupportCase>[] = [
-    {
-      key: 'subject',
-      label: 'Case',
-      sortable: true,
-      required: true,
-      render: (c) => (
-        <div className="flex min-w-0 max-w-96 flex-col">
-          <span className="truncate font-medium">{c.subject}</span>
-          <span className="truncate text-xs text-muted">
-            {c.requesterName} · {labelize(c.category)}
-          </span>
-        </div>
-      ),
-    },
-    { key: 'priority', label: 'Priority', sortable: true, render: (c) => <Status value={c.priority} /> },
+    { key: 'subject', label: 'Subject', sortable: true, required: true, render: (c) => <span className="font-medium">{c.subject}</span> },
+    { key: 'requesterName', label: 'Requester', sortable: true, render: (c) => <span className="truncate">{c.requesterName}</span> },
+    { key: 'priority', label: 'Priority', sortable: true, render: (c) => <Tag tone={c.priority === 'urgent' ? 'danger' : c.priority === 'high' ? 'warning' : 'neutral'}>{labelize(c.priority)}</Tag> },
     { key: 'status', label: 'Status', sortable: true, render: (c) => <Status value={c.status} /> },
-    { key: 'assigneeName', label: 'Assignee', sortable: true, render: (c) => <span className={c.assigneeName ? '' : 'text-subtle'}>{c.assigneeName ?? 'Unassigned'}</span> },
-    { key: 'slaDueAt', label: 'SLA', sortable: true, render: (c) => <Mono className={sla(c).cls}>{sla(c).label}</Mono> },
-    { key: 'createdAt', label: 'Opened', sortable: true, render: (c) => <Mono>{ago(c.createdAt)}</Mono>, defaultHidden: true },
+    { key: 'assigneeName', label: 'Assignee', sortable: true, render: (c) => c.assigneeName ?? <span className="text-subtle">Unassigned</span> },
+    { key: 'updatedAt', label: 'Updated', sortable: true, render: (c) => <Mono>{ago(c.updatedAt)}</Mono> },
   ]
+
   return (
     <>
-      <PageHeader title="Support cases" description="User reports, complaints, account issues and technical incidents. Internal notes are always visually separated from replies the user can see." />
+      <PageHeader title="Support cases" description="Student, host and institution support threads. Replies and status changes are recorded against your administrator account." />
       <DataTable
-        id="cases"
+        id="support"
         columns={columns}
         data={data}
         isLoading={isLoading}
         error={error}
         onRetry={() => mutate()}
         state={t}
-        searchPlaceholder="Subject, requester or ID"
+        searchPlaceholder="Subject, requester or case ID"
         filters={[
           { key: 'status', label: 'Status', options: STATUSES.map((s) => ({ value: s, label: labelize(s) })) },
-          { key: 'priority', label: 'Priority', options: PRIORITIES.map((s) => ({ value: s, label: labelize(s) })) },
-          { key: 'category', label: 'Category', options: CATS.map((s) => ({ value: s, label: labelize(s) })) },
-          { key: 'mine', label: 'Assigned', options: [{ value: '1', label: 'To me' }] },
+          { key: 'priority', label: 'Priority', options: PRIORITIES.map((p) => ({ value: p, label: labelize(p) })) },
         ]}
         onRowClick={(c) => t.set({ open: c.id }, false)}
       />
@@ -80,110 +57,74 @@ export default function Support() {
 
 function CaseDrawer({ id, onClose }: { id?: string; onClose: () => void }) {
   const { can } = useSession()
-  const { data, isLoading } = useApi(id ? ['case', id] : null, () => getCase(id!))
-  const c = data?.case
-  const [reasonFor, setReasonFor] = useState<CaseStatus | null>(null)
-  const upd = useAction((change: Parameters<typeof updateCase>[2], reason?: string) => updateCase(c!.id, c!.version, change, reason), { success: 'Case updated', onSuccess: () => setReasonFor(null) })
-  const post = useAction((k: 'public' | 'internal', b: string) => postCaseMessage(c!.id, k, b), { success: 'Message added' })
-  const att = useAction((attId: string) => openAttachment(c!.id, attId), { onSuccess: (r) => toast.success('Access logged', { description: `${r.name} · signed link valid ${r.expiresInSeconds}s (requires storage integration)` }) })
-  const manage = can('support.manage')
-  const assignable = ADMIN_LIST.filter((a) => a.status === 'active' && roleCan(a.role, 'support.manage'))
-  const setStatus = (s: CaseStatus) => (s === 'escalated' || s === 'closed' ? setReasonFor(s) : upd.run({ status: s }))
+  const { data: c, isLoading, mutate } = useApi(id ? ['case', id] : null, () => getCase(id!))
+  const [reply, setReply] = useState('')
+  const [status, setStatus] = useState<CaseStatus | ''>('')
+  const [confirmClose, setConfirmClose] = useState(false)
+  const send = useAction((body: string) => postCaseMessage(c!.id, body), { success: 'Reply sent', onSuccess: () => { setReply(''); mutate() } })
+  const change = useAction((next: CaseStatus) => updateCase(c!.id, { status: next }), { success: 'Case updated', onSuccess: () => { setStatus(''); mutate() } })
+  const attach = useAction((reason: string) => openAttachment(c!.id, reason), { onSuccess: (r) => toast.success('Attachment access granted', { description: `${r.name} · link valid for ${r.expiresInSeconds}s` }) })
 
   return (
     <Drawer
       open={!!id}
       onClose={onClose}
-      width="lg"
-      title={c?.subject ?? 'Loading…'}
-      subtitle={
+      title={c ? c.subject : 'Loading…'}
+      subtitle={c && (<><Status value={c.status} /><Mono>{c.id}</Mono></>)}
+      actions={
         c && (
           <>
-            <Status value={c.status} />
-            <Status value={c.priority} />
-            <Mono>{c.id}</Mono>
+            {can('support.attachments') ? (
+              <Button variant="secondary" onClick={() => attach.run('Support case attachment review')}>
+                <Paperclip className="size-3.5" /> Attachment
+              </Button>
+            ) : (
+              <PermissionNote>Attachments require support.attachments.</PermissionNote>
+            )}
+            {can('support.manage') && c.status !== 'closed' && (
+              <Button variant="outline" onClick={() => setConfirmClose(true)}>
+                <Lock className="size-3.5" /> Close case
+              </Button>
+            )}
           </>
         )
       }
     >
       {isLoading || !c ? (
-        <Skeleton className="m-5 h-80" />
+        <Skeleton className="m-5 h-72" />
       ) : (
-        <div className="grid flex-1 lg:grid-cols-[1fr_280px]">
-          <div className="flex min-h-0 flex-col border-border lg:border-r">
-            <Thread thread={c.thread} canPost={manage} pending={post.pending} onPost={(k, b) => post.run(k, b)} />
+        <div className="flex flex-col gap-6 p-5">
+          <KV
+            items={[
+              ['Requester', c.requesterName],
+              ['Priority', labelize(c.priority)],
+              ['Assignee', c.assigneeName ?? 'Unassigned'],
+              ['Opened', fmtDate(c.createdAt)],
+              ['Last update', ago(c.updatedAt)],
+            ]}
+          />
+          <div>
+            <h3 className="mb-3 text-xs font-medium text-muted">Thread</h3>
+            <Timeline events={c.messages.map((m) => ({ at: m.createdAt, title: m.authorName, detail: m.body }))} />
           </div>
-          <div className="flex flex-col gap-5 p-5">
-            <KV
-              className="grid-cols-[90px_1fr]"
-              items={[
-                ['Requester', <Link key="r" to={`/users/${c.requesterId}`} className="text-primary hover:underline">{c.requesterName}</Link>],
-                ['Account', data?.requester ? <Status key="s" value={data.requester.status} /> : null],
-                ['Category', labelize(c.category)],
-                ['Opened', fmtDateTime(c.createdAt)],
-                ['SLA', <span key="sla" className={sla(c).cls}>{sla(c).label}</span>],
-              ]}
-            />
-            {c.attachments.length > 0 && (
-              <div className="flex flex-col gap-1.5">
-                <span className="text-xs font-medium text-muted">Attachments</span>
-                {c.attachments.map((a) => (
-                  <button key={a.id} onClick={() => att.run(a.id)} disabled={att.pending} className="flex items-center gap-2 rounded-md border border-border px-2.5 py-1.5 text-left text-xs hover:bg-raised">
-                    {a.restricted ? <Lock className="size-3.5 text-accent" aria-label="Restricted" /> : <Paperclip className="size-3.5 text-muted" />}
-                    <span className="flex-1 truncate">{a.name}</span>
-                    <span className="font-mono text-subtle">{fmtNum(a.sizeKb)} KB</span>
-                  </button>
-                ))}
-                <p className="text-[11px] text-subtle">Restricted attachments require applications.documents. All access is logged.</p>
+          {can('support.reply') && c.status !== 'closed' && (
+            <div className="flex flex-col gap-2">
+              <label htmlFor="case-reply" className="text-xs font-medium text-muted">Reply</label>
+              <textarea id="case-reply" value={reply} onChange={(e) => setReply(e.target.value)} rows={3} className="w-full rounded-md border border-border bg-raised px-3 py-2 text-sm text-foreground placeholder:text-subtle" placeholder="Write a reply to the requester…" />
+              <div className="flex items-center gap-2">
+                <Button disabled={!reply.trim() || send.pending} onClick={() => send.run(reply.trim())}>{send.pending ? 'Sending…' : 'Send reply'}</Button>
+                {can('support.manage') && (
+                  <select aria-label="Change status" value={status} onChange={(e) => { const v = e.target.value as CaseStatus; setStatus(v); if (v) change.run(v) }} className="rounded-md border border-border bg-raised px-2 py-1.5 text-sm text-foreground">
+                    <option value="">Change status…</option>
+                    {STATUSES.map((s) => <option key={s} value={s}>{labelize(s)}</option>)}
+                  </select>
+                )}
               </div>
-            )}
-            {manage ? (
-              <>
-                <div className="flex flex-col gap-1.5">
-                  <label htmlFor="case-assign" className="text-xs font-medium text-muted">
-                    Assignee
-                  </label>
-                  <Select id="case-assign" value={c.assigneeId ?? ''} disabled={upd.pending} onChange={(e) => e.target.value && upd.run({ assigneeId: e.target.value })}>
-                    <option value="" disabled>
-                      Unassigned
-                    </option>
-                    {assignable.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <label htmlFor="case-pri" className="text-xs font-medium text-muted">
-                    Priority
-                  </label>
-                  <Select id="case-pri" value={c.priority} disabled={upd.pending} onChange={(e) => upd.run({ priority: e.target.value as CasePriority })}>
-                    {PRIORITIES.map((p) => (
-                      <option key={p} value={p}>
-                        {labelize(p)}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <span className="text-xs font-medium text-muted">Status</span>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {STATUSES.filter((s) => s !== c.status).map((s) => (
-                      <Button key={s} size="sm" variant={s === 'resolved' ? 'primary' : 'outline'} className={cn(s === 'escalated' && 'text-danger')} onClick={() => setStatus(s)}>
-                        {labelize(s)}
-                      </Button>
-                    ))}
-                  </div>
-                </div>
-              </>
-            ) : (
-              <PermissionNote>Managing cases requires support.manage.</PermissionNote>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       )}
-      {reasonFor && <ConfirmAction open onClose={() => setReasonFor(null)} title={reasonFor === 'escalated' ? 'Escalate case' : 'Close case'} description={reasonFor === 'escalated' ? 'The duty lead is notified.' : 'Closed cases can be reopened by changing status.'} confirmLabel={labelize(reasonFor)} pending={upd.pending} onConfirm={(r) => upd.run({ status: reasonFor }, r)} />}
+      <ConfirmAction open={confirmClose} onClose={() => setConfirmClose(false)} title="Close this support case" description="The requester will no longer be able to reply. This is recorded in the audit log." confirmLabel="Close case" pending={change.pending} onConfirm={() => { change.run('closed'); setConfirmClose(false) }} />
     </Drawer>
   )
 }
