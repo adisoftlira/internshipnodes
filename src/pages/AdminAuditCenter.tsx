@@ -72,7 +72,7 @@ export function AdminAuditCenter() {
   }
 
   return <section className="stack" aria-label="Administrative audit log">
-    <div><h2>Administrative audit log</h2><p className="muted small">Search and export administrative activity using filters, pagination, and exact record counts. The underlying records are append-only in this interface; no edit or delete operations are available. Severity is not stored by the audit schema and is therefore not fabricated.</p></div>
+    <div><h2>Administrative audit log</h2><p className="muted small">Search and export administrative activity. Audit records are append-only and cannot be edited or deleted.</p></div>
     <Card className="stack">
       <div className="form-row"><label>Search action or entity<input value={filters.q} maxLength={120} onChange={(event) => setFilters({ ...filters, q: event.target.value })} /></label><label>Exact action<input value={filters.action} maxLength={120} onChange={(event) => setFilters({ ...filters, action: event.target.value })} /></label><label>Entity type<input value={filters.entityType} maxLength={120} onChange={(event) => setFilters({ ...filters, entityType: event.target.value })} /></label></div>
       <div className="form-row"><label>Actor ID<input value={filters.actorId} maxLength={36} onChange={(event) => setFilters({ ...filters, actorId: event.target.value })} /></label><label>Entity ID<input value={filters.entityId} maxLength={36} onChange={(event) => setFilters({ ...filters, entityId: event.target.value })} /></label><label>Institution ID<input value={filters.institutionId} maxLength={36} onChange={(event) => setFilters({ ...filters, institutionId: event.target.value })} /></label></div>

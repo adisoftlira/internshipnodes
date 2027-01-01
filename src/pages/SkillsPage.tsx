@@ -103,7 +103,7 @@ export function SkillsPage() {
         <Card><p className="eyebrow">Supervisor feedback</p><strong>{endorsements} endorsement{endorsements === 1 ? '' : 's'}</strong><p className="muted small">{pendingReview} awaiting assessment</p></Card>
       </section>
       <section className="section" aria-labelledby="skill-editor-title"><Card className="stack">
-        <div className="cluster cluster--between"><div><h2 id="skill-editor-title">{draft.id ? 'Edit a skill' : 'Add a skill'}</h2><p className="muted small">Categories are open-ended so you can add a discipline or capability that fits your work.</p></div>{draft.id && <Button size="small" variant="quiet" onClick={() => setDraft(emptyDraft)}>Cancel edit</Button>}</div>
+        <div className="cluster cluster--between"><div><h2 id="skill-editor-title">{draft.id ? 'Edit a skill' : 'Add a skill'}</h2><p className="muted small">Add any discipline or capability that fits your work.</p></div>{draft.id && <Button size="small" variant="quiet" onClick={() => setDraft(emptyDraft)}>Cancel edit</Button>}</div>
         <form className="form-stack" onSubmit={saveSkill}>
           <div className="form-row"><label>Skill name<input required maxLength={160} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="e.g. Data analysis" /></label>
             <label>Category<input required list="skill-categories" maxLength={80} value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value })} /><datalist id="skill-categories">{suggestedCategories.map((category) => <option key={category} value={category} />)}</datalist></label></div>

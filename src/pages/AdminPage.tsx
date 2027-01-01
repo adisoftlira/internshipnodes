@@ -738,6 +738,6 @@ export function AdminPage() {
     {loadError && <InlineError title="Could not load admin records." description={loadError} action={<Button size="small" onClick={() => void reload()}>Try again</Button>} />}
     {actionErrorText && <InlineError title="Action not completed" description={actionErrorText} action={<Button size="small" variant="quiet" onClick={() => setActionErrorText('')}>Dismiss</Button>} />}
     {sectionContent[section]()}
-    <p className="text-xs leading-relaxed text-muted-foreground">Headline statistics are loaded from authorized server responses. Complete collection search, sorting, pagination, and exact totals are available under Reports &amp; search.</p>
+    <p className="text-xs leading-relaxed text-muted-foreground">Headline figures come from live platform data. Full search, sorting and totals are available under Reports &amp; search.</p>
   </AdminWorkspace>;
 }

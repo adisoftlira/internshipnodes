@@ -86,7 +86,7 @@ export function coordinatorReportCoverage(input: {
     input.filters.overdue === 'any' ? 'overdue=all' : `overdue=${input.filters.overdue}`,
     input.filters.from || input.filters.to ? `placement date overlap ${input.filters.from || 'any'} to ${input.filters.to || 'any'}` : 'placement date=all',
   ].join('; ');
-  return `Institution: ${input.institutionName}. Filters: ${filters}. ${input.loaded} matching placements loaded after scanning ${input.scanned} institution placements${input.hasMore ? '; more matching results may be available—load additional pages' : '; no further matching placements remain'}. Summary logbook data is limited to ${input.logbookLimit} entries per placement and skills to ${input.skillLimit} per student and ${input.endorsementLimit} endorsements per skill; additional logbook, skill, and endorsement pages can be loaded. Visits: ${input.visitLoaded} loaded${input.visitHasMore ? '; more visit records may be available' : '; no further visit records remain'}.`;
+  return `Institution: ${input.institutionName}. Filters: ${filters}. ${input.loaded} placement${input.loaded === 1 ? '' : 's'} shown${input.hasMore ? ' (more available)' : ''}. Logbook entries are summarised up to ${input.logbookLimit} per placement, skills up to ${input.skillLimit} per student and endorsements up to ${input.endorsementLimit} per skill. Visits: ${input.visitLoaded}${input.visitHasMore ? ' (more available)' : ''}.`;
 }
 
 export function coordinatorCoverageSummary(input: {
