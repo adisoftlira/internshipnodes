@@ -1,0 +1,21 @@
+name: admin-copy-apply
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply copy and shell changes
+        run: python3 scripts/apply_admin_copy.py
+      - name: Commit
+        run: |
+          git config user.name "InternshipNode Agent"
+          git config user.email "agent@internshipnode.local"
+          git add -A
+          git commit -m "fix(admin): clean up shell, tighten copy and add routing regression test" || echo "nothing to commit"
+          git push
