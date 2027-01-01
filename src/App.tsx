@@ -29,7 +29,7 @@ const CvPage = lazy(() => import('./pages/CvPage').then((module) => ({ default: 
 const ReportPage = lazy(() => import('./pages/ReportPage').then((module) => ({ default: module.ReportPage })));
 const EventsPage = lazy(() => import('./pages/EventsPage').then((module) => ({ default: module.EventsPage })));
 const ResourcesPage = lazy(() => import('./pages/ResourcesPage').then((module) => ({ default: module.ResourcesPage })));
-const AdminPage = lazy(() => import('./pages/AdminPage').then((module) => ({ default: module.AdminPage })));
+const AdminDashboardApp = lazy(() => import('./admin-dashboard/AdminDashboardApp'));
 const UnauthorizedPage = lazy(() => import('./pages/UnauthorizedPage').then((module) => ({ default: module.UnauthorizedPage })));
 const PrivacyPage = lazy(() => import('./pages/PolicyPages').then((module) => ({ default: module.PrivacyPage })));
 const TermsPage = lazy(() => import('./pages/PolicyPages').then((module) => ({ default: module.TermsPage })));
@@ -171,7 +171,8 @@ function AppRoutes() {
               <Route path="/support/internship-report" element={<SupportServicePage serviceKey="internship-report" />} />
               <Route path="/help" element={<HelpCentrePage />} />
               <Route path="/unauthorized" element={<UnauthorizedPage />} />
-              <Route path="/admin/*" element={<ProtectedAdminRoute><AdminPage /></ProtectedAdminRoute>} />
+              <Route path="/admin/*" element={<ProtectedAdminRoute><AdminDashboardApp /></ProtectedAdminRoute>} />
+              {import.meta.env.DEV && <Route path="/admin-preview/*" element={<AdminDashboardApp />} />}
               <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         </Suspense>

@@ -47,7 +47,7 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
-  --color-muted: var(--muted);
+  --color-muted: var(--surface-muted);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
@@ -83,7 +83,7 @@
   --primary-foreground: oklch(0.985 0.003 100);
   --secondary: oklch(0.945 0.006 100);
   --secondary-foreground: oklch(0.24 0.02 260);
-  --muted: oklch(0.945 0.006 100);
+  --surface-muted: oklch(0.945 0.006 100);
   --muted-foreground: oklch(0.47 0.012 260);
   --accent: oklch(0.94 0.008 100);
   --accent-foreground: oklch(0.24 0.02 260);
@@ -125,7 +125,7 @@
   --primary-foreground: oklch(0.98 0.004 100);
   --secondary: oklch(0.27 0.014 260);
   --secondary-foreground: oklch(0.94 0.006 100);
-  --muted: oklch(0.26 0.014 260);
+  --surface-muted: oklch(0.26 0.014 260);
   --muted-foreground: oklch(0.72 0.012 260);
   --accent: oklch(0.3 0.016 260);
   --accent-foreground: oklch(0.95 0.006 100);
@@ -202,7 +202,7 @@
 .home-hero-photo {
   border: 0;
   border-radius: 1rem;
-  background: var(--muted);
+  background: var(--surface-muted);
   box-shadow: none;
 }
 
@@ -349,7 +349,7 @@
 
 .auth-modal__close:hover,
 .auth-modal__close:focus-visible {
-  background: var(--muted);
+  background: var(--surface-muted);
   color: var(--foreground);
 }
 
@@ -430,7 +430,7 @@
   padding: 0.9rem 1rem;
   border-left: 3px solid var(--primary);
   border-radius: 0 var(--radius-md) var(--radius-md) 0;
-  background: var(--muted);
+  background: var(--surface-muted);
   color: var(--foreground);
   font-size: 0.9rem;
   line-height: 1.65;
@@ -861,7 +861,7 @@
     padding: 0.75rem 0.9rem;
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
-    background: var(--muted);
+    background: var(--surface-muted);
     color: var(--foreground);
     line-height: 1.55;
   }
@@ -889,7 +889,7 @@
 
   .workspace-content .button:hover {
     border-color: var(--border);
-    background: var(--muted);
+    background: var(--surface-muted);
     box-shadow: none;
     transform: none;
   }
@@ -926,7 +926,7 @@
     padding: 0.2rem 0.55rem;
     border: 1px solid var(--border);
     border-radius: 999px;
-    background: var(--muted);
+    background: var(--surface-muted);
     color: var(--foreground);
     font-size: 0.7rem;
     font-weight: 600;
@@ -970,7 +970,7 @@
   .workspace-content .overflow-x-auto > table th {
     padding: 0.7rem 0.8rem;
     border-bottom: 1px solid var(--border);
-    background: var(--muted);
+    background: var(--surface-muted);
     color: var(--muted-foreground);
     font-size: 0.68rem;
     font-weight: 600;
@@ -993,7 +993,7 @@
 
   .workspace-content .table-wrap tbody tr:hover,
   .workspace-content .overflow-x-auto > table tbody tr:hover {
-    background: color-mix(in oklab, var(--muted) 45%, transparent);
+    background: color-mix(in oklab, var(--surface-muted) 45%, transparent);
   }
 
   .workspace-content #student-progress .table-wrap table {
@@ -1199,5 +1199,82 @@
     .workspace-content .ticker b {
       font-size: 1.45rem;
     }
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Theme-correct form text: placeholders, helper text and muted copy.
+ * The legacy layer used --muted as a text colour, but the redesign defines
+ * --muted as a surface token. Legacy text now uses --ink-muted; these rules
+ * make placeholders and helper copy readable in both themes.
+ * ------------------------------------------------------------------------- */
+input::placeholder,
+textarea::placeholder {
+  color: var(--muted-foreground);
+  opacity: 1;
+}
+
+select:invalid,
+select option[value=''] {
+  color: var(--muted-foreground);
+}
+
+.form-hint,
+.hint,
+.muted,
+.small,
+.field-description,
+[data-slot='field-description'] {
+  color: var(--muted-foreground);
+}
+
+label .muted,
+label .form-hint {
+  color: var(--muted-foreground);
+  font-weight: 400;
+}
+
+input:disabled,
+select:disabled,
+textarea:disabled {
+  color: var(--muted-foreground);
+  background: var(--surface-muted);
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+input[type='file'] {
+  padding: 0.4rem 0.5rem;
+  font-size: 0.8rem;
+  color: var(--muted-foreground);
+}
+
+input[type='file']::file-selector-button {
+  margin-right: 0.6rem;
+  padding: 0.4rem 0.7rem;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-sm);
+  background: var(--secondary);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Keep long forms from collapsing into one another on narrow screens. */
+@media (max-width: 640px) {
+  .form-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .stack > * + * {
+    margin-top: 0.9rem;
+  }
+  .site-main {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  body {
+    overflow-x: hidden;
   }
 }

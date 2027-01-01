@@ -360,6 +360,11 @@ export function AppShell({ children }: { children: ReactNode }) {
     return <WorkspaceLayout>{children}</WorkspaceLayout>;
   }
 
+  // The administration dashboard is a full-screen application shell of its own.
+  if (pathname === '/admin' || pathname.startsWith('/admin/') || pathname.startsWith('/admin-preview')) {
+    return <>{children}</>;
+  }
+
   return (
     <div className="flex min-h-svh flex-col">
       <a
