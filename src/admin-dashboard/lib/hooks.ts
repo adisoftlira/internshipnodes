@@ -39,7 +39,7 @@ export function useAction<A extends unknown[], R>(fn: (...args: A) => Promise<R>
         return r
       } catch (e) {
         const err = e as ApiError
-        const title = err.status === 403 ? 'Not permitted' : err.status === 409 ? 'Conflict' : err.status === 429 ? 'Slow down' : err.status === 422 ? 'Check your input' : 'Something went wrong'
+        const title = err.status === 403 ? 'Not permitted' : err.status === 409 ? 'Conflict' : err.status === 429 ? 'Slow down' : err.status === 422 ? 'Check your input' : 'The request could not be completed'
         toast.error(title, { description: err.message })
         if (err.status === 409) await mutate(() => true)
         return undefined

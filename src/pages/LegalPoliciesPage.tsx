@@ -6,7 +6,7 @@ import { LEGAL_BLOCK_TYPES, LEGAL_DOCUMENT_CATALOG, newLegalBlock, renderLegalBl
 import { PolicyAcceptanceAdmin } from '../components/PolicyAcceptanceAdmin';
 import { useAuth } from '../lib/AuthContext';
 
-function DocumentView({ document }: { document: LegalDocument }) { return <article className="legal-document stack">{document.blocks.map((block) => <div key={block.id}>{renderLegalBlock(block)}</div>)}<p className="muted small">Version {document.version} · Published {new Date(document.publishedAt || document.updatedAt).toLocaleDateString()}</p></article>; }
+function DocumentView({ document }: { document: LegalDocument }) { const headings = document.blocks.filter((block) => block.type === 'SECTION_HEADING'); return <article className="legal-document stack">{headings.length > 1 && <nav aria-label="Table of contents" className="legal-toc"><p className="small"><strong>Contents</strong></p><ol>{headings.map((heading) => <li key={heading.id}>{heading.content}</li>)}</ol></nav>}{document.blocks.map((block) => <div key={block.id}>{renderLegalBlock(block)}</div>)}<p className="muted small">Version {document.version} · Published {new Date(document.publishedAt || document.updatedAt).toLocaleDateString()}</p></article>; }
 export function PublicLegalPoliciesPage() {
   const [documents, setDocuments] = useState<LegalDocument[]>([]);
   const [loading, setLoading] = useState(true);

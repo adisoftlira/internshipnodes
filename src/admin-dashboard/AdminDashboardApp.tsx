@@ -19,6 +19,7 @@ const Services = lazy(() => import('./pages/services'))
 const Support = lazy(() => import('./pages/support'))
 const Content = lazy(() => import('./pages/content'))
 const WebsiteCms = lazy(() => import('./pages/website-cms'))
+const LegalPolicies = lazy(() => import('./pages/legal-policies'))
 const Communications = lazy(() => import('./pages/communications'))
 const Automations = lazy(() => import('./pages/automations'))
 const Analytics = lazy(() => import('./pages/analytics'))
@@ -66,6 +67,7 @@ export default function AdminDashboardApp() {
           <Route path="support" element={<Suspense fallback={<Loading />}><Support /></Suspense>} />
           <Route path="content" element={<Suspense fallback={<Loading />}><Content /></Suspense>} />
           <Route path="website" element={<Suspense fallback={<Loading />}><WebsiteCms /></Suspense>} />
+          <Route path="legal" element={<Suspense fallback={<Loading />}><LegalPolicies /></Suspense>} />
           <Route path="communications" element={<Suspense fallback={<Loading />}><Communications /></Suspense>} />
           <Route path="automations" element={<Suspense fallback={<Loading />}><Automations /></Suspense>} />
           <Route path="analytics" element={<Suspense fallback={<Loading />}><Analytics /></Suspense>} />
