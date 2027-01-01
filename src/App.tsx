@@ -42,6 +42,8 @@ const InstitutionDashboardPage = lazy(() => import('./pages/InstitutionDashboard
 const UniversitySupervisionPage = lazy(() => import('./pages/UniversitySupervisionPage').then((module) => ({ default: module.UniversitySupervisionPage })));
 const InstitutionConfigurationPage = lazy(() => import('./pages/InstitutionConfigurationPage').then((module) => ({ default: module.InstitutionConfigurationPage })));
 const AboutPage = lazy(() => import('./pages/AboutContactPages').then((module) => ({ default: module.AboutPage })));
+const FeaturesPage = lazy(() => import('./pages/FeaturesPage').then((module) => ({ default: module.FeaturesPage })));
+const CmsSections = lazy(() => import('./components/CmsSections').then((module) => ({ default: module.CmsSections })));
 const ContactPage = lazy(() => import('./pages/AboutContactPages').then((module) => ({ default: module.ContactPage })));
 const AssessmentsPage = lazy(() => import('./pages/PlacementExtensions').then((module) => ({ default: module.AssessmentsPage })));
 const DeadlineCalendarPage = lazy(() => import('./pages/PlacementExtensions').then((module) => ({ default: module.DeadlineCalendarPage })));
@@ -116,8 +118,9 @@ function AppRoutes() {
       <AppShell>
         <Suspense fallback={<div className="route-chunk-loading" role="status">Loading page…</div>}>
         <Routes location={routeLocation} key={`${routeLocation.pathname}${routeLocation.search}`}>
-              <Route path="/" element={<HomePage />} />
+              <Route path="/" element={<><HomePage /><CmsSections pageKey="home" /></>} />
               <Route path="/about" element={<AboutPage />} />
+              <Route path="/features" element={<FeaturesPage />} />
               <Route path="/contact" element={<ContactPage />} />
               <Route path="/internships" element={<InternshipsPage />} />
               <Route path="/internships/:id" element={<PlacementDetailPage />} />
