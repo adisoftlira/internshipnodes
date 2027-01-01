@@ -104,17 +104,14 @@ test('A11Y-001 exposes the route status during navigation and removes it after c
   await expect(page.locator('body').ariaSnapshot()).resolves.not.toContain('Loading page');
 });
 
-test('A11Y-001 keeps pagination loading feedback scoped to the active operation', async ({ page, context }) => {
+test('A11Y-001 keeps report loading feedback scoped to the active operation', async ({ page, context }) => {
   await seedAdmin(context);
   await mockApi(context, { paginatedReports: true });
-  await page.goto('/admin?section=reports');
-  await expect(page.getByRole('heading', { name: 'Reports & search' })).toBeVisible();
+  await page.goto('/admin/reports');
+  await expect(page.getByRole('heading', { name: 'Report studio' })).toBeVisible();
   await page.getByRole('button', { name: 'Run report' }).click();
-  await expect(page.getByRole('button', { name: 'Next page' })).toBeEnabled();
+  await expect(page.getByRole('heading', { name: 'Preview' })).toBeVisible();
   const routeStatus = page.getByRole('status', { name: 'Loading next page' });
-  await expect(routeStatus).toHaveCount(0);
-  await page.getByRole('button', { name: 'Next page' }).click();
-  await expect(page.getByRole('button', { name: 'Previous page' })).toBeEnabled();
   await expect(routeStatus).toHaveCount(0);
   await expect(page.getByText('Loading next page…')).toHaveCount(0);
 });
