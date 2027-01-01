@@ -80,13 +80,13 @@ export function coordinatorReportCoverage(input: {
   visitLoaded: number;
   visitHasMore: boolean;
 }): string {
-  const filters = [
-    input.filters.status ? `placement status=${input.filters.status}` : 'placement status=all',
-    input.filters.course ? `course contains “${input.filters.course}”` : 'course=all',
-    input.filters.overdue === 'any' ? 'overdue=all' : `overdue=${input.filters.overdue}`,
-    input.filters.from || input.filters.to ? `placement date overlap ${input.filters.from || 'any'} to ${input.filters.to || 'any'}` : 'placement date=all',
-  ].join('; ');
-  return `Institution: ${input.institutionName}. Filters: ${filters}. ${input.loaded} placement${input.loaded === 1 ? '' : 's'} shown${input.hasMore ? ' (more available)' : ''}. Logbook entries are summarised up to ${input.logbookLimit} per placement, skills up to ${input.skillLimit} per student and endorsements up to ${input.endorsementLimit} per skill. Visits: ${input.visitLoaded}${input.visitHasMore ? ' (more available)' : ''}.`;
+  const filters: string[] = [];
+  if (input.filters.status) filters.push(`status ${input.filters.status}`);
+  if (input.filters.course) filters.push(`course matching “${input.filters.course}”`);
+  if (input.filters.overdue !== 'any') filters.push(`overdue ${input.filters.overdue}`);
+  if (input.filters.from || input.filters.to) filters.push(`placement dates ${input.filters.from || 'any'} to ${input.filters.to || 'any'}`);
+  const filterText = filters.length ? filters.join(', ') : 'none';
+  return `${input.institutionName}. Filters: ${filterText}. ${input.loaded} placement${input.loaded === 1 ? '' : 's'} shown${input.hasMore ? ' (more available)' : ''}. Logbook entries are summarised up to ${input.logbookLimit} per placement, skills up to ${input.skillLimit} per student and endorsements up to ${input.endorsementLimit} per skill. Visits: ${input.visitLoaded}${input.visitHasMore ? ' (more available)' : ''}.`;
 }
 
 export function coordinatorCoverageSummary(input: {

@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '../components/ui';
 import { SitePageBody } from '../components/SitePageBody';
+import { CmsSections } from '../components/CmsSections';
 import { useSitePage } from '../lib/siteContent';
 import { callApi } from '../lib/api';
 import { supabaseConfigured } from '../lib/supabase';
@@ -83,6 +84,7 @@ export function AboutPage() {
             </nav>
           </Panel>
         </div>
+        <CmsSections pageKey="about" />
       </div>
     </div>
   );
