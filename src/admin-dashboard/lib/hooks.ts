@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import useSWR, { useSWRConfig, type SWRConfiguration } from 'swr'
-import { toast } from 'sonner'
+import { toast } from './toast'
 import { useSearchParams } from 'react-router-dom'
 import { ApiError } from '../api/client'
 import { useSession } from '../state/session'
