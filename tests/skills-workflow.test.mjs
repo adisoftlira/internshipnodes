@@ -39,7 +39,7 @@ test('students can read, add, edit, submit, and remove only their own eligible s
   assert.match(migration, /status = 'selfReported'/);
   assert.match(skillsPage, /window\.confirm\(/);
   assert.match(skillsPage, /Your skill estimate is not a professional certification/);
-  assert.match(skillsPage, /Categories are open-ended/);
+  assert.match(skillsPage, /Add any discipline or capability that fits your work/);
 });
 
 test('host skill access and reviews require the verified assigned supervisor and exact placement', () => {
