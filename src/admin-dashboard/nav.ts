@@ -64,6 +64,7 @@ export const NAV: NavGroup[] = [
   {
     label: 'Platform',
     items: [
+      { href: '/admin/website', label: 'Website content', icon: ScrollText, perm: 'content.read', keywords: 'cms pages sections features announcements navigation footer media' },
       { href: '/admin/content', label: 'Content & config', icon: ScrollText, perm: 'content.read', keywords: 'pages faq policies settings templates' },
       { href: '/admin/communications', label: 'Communications', icon: Send, perm: 'comms.read', keywords: 'notifications email campaigns' },
       { href: '/admin/automations', label: 'Automations', icon: Bot, perm: 'health.read', keywords: 'rules workflows' },
