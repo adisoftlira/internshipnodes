@@ -1,5 +1,6 @@
 name: tmp push fix
-on: workflow_dispatch
+on:
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
@@ -11,20 +12,10 @@ jobs:
           ref: main
       - name: apply
         run: |
-          python3 - <<'PY'
-p='src/components/ui/sheet.tsx'
-s=open(p).read()
-old='ease-in-out data-ending-style:opacity-0'
-new='ease-in-out [scroll-behavior:auto] data-ending-style:opacity-0'
-assert s.count(old)==1
-open(p,'w').write(s.replace(old,new))
-t='tests/e2e/navigation.spec.mjs'
-s=open(t).read()
-old="    await scope.getByRole(itemRole, { name: destinationLink }).click();"
-new="    const destinationItem = scope.getByRole(itemRole, { name: destinationLink });\n    await destinationItem.scrollIntoViewIfNeeded();\n    await destinationItem.click();"
-assert s.count(old)==1
-open(t,'w').write(s.replace(old,new))
-PY
+          sed -i 's/ease-in-out data-ending-style:opacity-0/ease-in-out [scroll-behavior:auto] data-ending-style:opacity-0/' src/components/ui/sheet.tsx
+          sed -i 's|    await scope.getByRole(itemRole, { name: destinationLink }).click();|    const destinationItem = scope.getByRole(itemRole, { name: destinationLink });\n    await destinationItem.scrollIntoViewIfNeeded();\n    await destinationItem.click();|' tests/e2e/navigation.spec.mjs
+          grep -c 'scroll-behavior:auto' src/components/ui/sheet.tsx
+          grep -c 'scrollIntoViewIfNeeded' tests/e2e/navigation.spec.mjs
           git config user.name "Adisoft Investment"
           git config user.email "adisoft.lirauganda@gmail.com"
           git add src/components/ui/sheet.tsx tests/e2e/navigation.spec.mjs
