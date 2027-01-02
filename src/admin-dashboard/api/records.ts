@@ -237,7 +237,7 @@ export async function setAdminAccess(uid: string, admin: boolean, reason: string
 }
 
 // ── Communications ───────────────────────────────────────────────────────────
-export async function listMessages(p: { page: number; pageSize: number; filters?: Record<string, string | undefined> }) {
+export async function listMessages(p: { page: number; pageSize: number; sort?: unknown; search?: string; filters?: Record<string, string | undefined> }) {
   authorize('comms.read')
   const res = await api<{ records?: Row[]; total?: number }>('listEmailActivity', { page: p.page, pageSize: p.pageSize, status: p.filters?.status || undefined })
   const rows = (res.records ?? []).map((r) => ({
