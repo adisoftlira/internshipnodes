@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowDownLeft, ArrowLeft, ArrowUpRight, FileText, Star } from 'lucide-react'
-import { decideEntity, getEntity, type EntityDecision } from '../api/client'
+import { ArrowDownLeft, ArrowLeft, ArrowUpRight, FileText, Star, Trash2 } from 'lucide-react'
+import { decideEntity, deleteEntity, getEntity, type EntityDecision } from '../api/client'
 import { useAction, useApi } from '../lib/hooks'
 import { useSession } from '../state/session'
 import { Button, Empty, ErrorState, KV, Mono, Panel, Skeleton, Status, Tabs, Timeline } from '../components/ui'
@@ -33,12 +33,14 @@ export default function EntityDetail() {
   const { data, error, isLoading, mutate } = useApi(['entity', id], () => getEntity(id))
   const [tab, setTab] = useState<'review' | 'history' | 'users' | 'placements' | 'correspondence'>('review')
   const [decision, setDecision] = useState<EntityDecision | null>(null)
+  const [del, setDel] = useState(false)
   const e = data?.entity
-  const base = e?.kind === 'institution' ? '/institutions' : '/organisations'
+  const base = e?.kind === 'institution' ? '/admin/institutions' : '/admin/organisations'
   useEffect(() => {
     if (e) visit({ href: `${base}/${e.id}`, label: e.name, kind: e.kind === 'host' ? 'Organisation' : 'Institution' })
   }, [e?.id]) // eslint-disable-line react-hooks/exhaustive-deps
-  const act = useAction((d: EntityDecision, reason: string) => decideEntity(id, e!.version, d, reason), { success: 'Decision recorded and contact notified', onSuccess: () => setDecision(null) })
+  const act = useAction((d: EntityDecision, reason: string) => decideEntity(id, e!.version, d, reason, e!.kind), { success: 'Decision recorded and contact notified', onSuccess: () => setDecision(null) })
+  const remove = useAction((reason: string) => deleteEntity(id, e!.kind, reason), { success: 'Record archived', onSuccess: () => { setDel(false); nav(base) } })
 
   if (error) return <ErrorState error={error} onRetry={() => mutate()} />
   if (isLoading || !e || !data) return <Skeleton className="h-96" />
@@ -66,9 +68,16 @@ export default function EntityDetail() {
             <Mono>{e.id}</Mono>
           </p>
         </div>
-        <Button variant="outline" onClick={() => togglePin({ href: `${base}/${e.id}`, label: e.name, kind: e.kind })} aria-pressed={pinned}>
-          <Star className={cn('size-3.5', pinned && 'fill-accent text-accent')} /> {pinned ? 'Pinned' : 'Pin'}
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" onClick={() => togglePin({ href: `${base}/${e.id}`, label: e.name, kind: e.kind })} aria-pressed={pinned}>
+            <Star className={cn('size-3.5', pinned && 'fill-accent text-accent')} /> {pinned ? 'Pinned' : 'Pin'}
+          </Button>
+          {can('entities.revoke') && (
+            <Button variant="ghost" className="text-danger" onClick={() => setDel(true)}>
+              <Trash2 className="size-3.5" /> Archive
+            </Button>
+          )}
+        </div>
       </div>
 
       <Tabs
@@ -214,6 +223,18 @@ export default function EntityDetail() {
           onConfirm={(r) => act.run(decision, r)}
         />
       )}
+      <ConfirmAction
+        open={del}
+        onClose={() => setDel(false)}
+        title={`Archive ${e.kind === 'host' ? 'organisation' : 'institution'}: ${e.name}`}
+        description="The record is archived and hidden from public listings. Its history and linked records are preserved."
+        confirmLabel="Archive"
+        danger
+        minReason={10}
+        typeToConfirm="ARCHIVE"
+        pending={remove.pending}
+        onConfirm={(r) => remove.run(r)}
+      />
     </>
   )
 }
