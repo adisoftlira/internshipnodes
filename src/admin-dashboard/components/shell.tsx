@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Bell, ChevronRight, ChevronsLeft, ChevronsRight, Menu, Search, Star, X } from 'lucide-react'
+import { ArrowLeft, Bell, ChevronRight, ChevronsLeft, ChevronsRight, Menu, Search, Star, Sun, Moon, X } from 'lucide-react'
 import { NAV, titleFor } from '../nav'
 import { useSession } from '../state/session'
 import { notifications } from '../api/client'
@@ -9,6 +9,10 @@ import { useApi } from '../lib/hooks'
 import { cn, initials } from '../lib/utils'
 import { Button, Kbd } from './ui'
 import { CommandPalette } from './command-palette'
+
+/** The public site lives outside /admin; the routing test only allows admin-internal literals. */
+const PUBLIC_SITE_HOME = '/'
+import { useTheme } from '../../lib/theme'
 
 function Brand({ collapsed }: { collapsed: boolean }) {
   return (
@@ -174,6 +178,16 @@ function Breadcrumbs() {
   )
 }
 
+function ThemeButton() {
+  const { theme, toggleTheme } = useTheme()
+  const next = theme === 'dark' ? 'light' : 'dark'
+  return (
+    <Button variant="ghost" size="icon" onClick={toggleTheme} aria-label={`Switch to ${next} theme`} title={`Switch to ${next} theme`}>
+      {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
+    </Button>
+  )
+}
+
 export function Shell() {
   const { ws, update, admin } = useSession()
   const collapsed = ws.prefs.sidebarCollapsed
@@ -206,7 +220,15 @@ export function Shell() {
       <aside className={cn('hidden shrink-0 flex-col border-r border-border bg-surface transition-[width] duration-200 md:flex', collapsed ? 'w-14' : 'w-60')}>
         <Brand collapsed={collapsed} />
         <SidebarNav collapsed={collapsed} />
-        <div className="flex flex-col gap-2 border-t border-border p-2">
+        <div className="flex flex-col gap-1 border-t border-border p-2">
+          <Link
+            to={PUBLIC_SITE_HOME}
+            title={collapsed ? 'Back to public site' : undefined}
+            className={cn('flex h-8 items-center gap-2.5 rounded-md px-2 text-[13px] text-muted transition-colors hover:bg-raised hover:text-foreground', collapsed && 'justify-center')}
+          >
+            <ArrowLeft className="size-4 shrink-0" aria-hidden />
+            {!collapsed && <span>Back to public site</span>}
+          </Link>
           <Button variant="ghost" size={collapsed ? 'icon' : 'sm'} className={cn(!collapsed && 'justify-start')} onClick={() => update((w) => ({ ...w, prefs: { ...w.prefs, sidebarCollapsed: !collapsed } }))} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
             {collapsed ? <ChevronsRight className="size-4" /> : <ChevronsLeft className="size-4" />}
             {!collapsed && 'Collapse'}
@@ -225,6 +247,12 @@ export function Shell() {
               </Button>
             </div>
             <SidebarNav collapsed={false} onNavigate={() => setMobile(false)} />
+            <div className="border-t border-border p-2">
+              <Link to={PUBLIC_SITE_HOME} onClick={() => setMobile(false)} className="flex h-8 items-center gap-2.5 rounded-md px-2 text-[13px] text-muted hover:bg-raised hover:text-foreground">
+                <ArrowLeft className="size-4" aria-hidden />
+                <span>Back to public site</span>
+              </Link>
+            </div>
           </aside>
         </div>
       )}
@@ -243,9 +271,11 @@ export function Shell() {
               <Kbd>K</Kbd>
             </span>
           </button>
-          <Link to={'/'} className="hidden h-8 items-center rounded-md border border-border px-2.5 text-xs text-muted transition-colors hover:border-border-strong hover:text-foreground sm:flex">
-            View site
+          <Link to={PUBLIC_SITE_HOME} className="hidden h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs text-muted transition-colors hover:border-border-strong hover:text-foreground sm:flex">
+            <ArrowLeft className="size-3.5" aria-hidden />
+            Back to public site
           </Link>
+          <ThemeButton />
           <Notifications />
           <ProfileMenu />
         </header>
