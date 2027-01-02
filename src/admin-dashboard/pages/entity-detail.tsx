@@ -39,7 +39,7 @@ export default function EntityDetail() {
   useEffect(() => {
     if (e) visit({ href: `${base}/${e.id}`, label: e.name, kind: e.kind === 'host' ? 'Organisation' : 'Institution' })
   }, [e?.id]) // eslint-disable-line react-hooks/exhaustive-deps
-  const act = useAction((d: EntityDecision, reason: string) => decideEntity(id, e!.version, d, reason, e!.kind), { success: 'Decision recorded and contact notified', onSuccess: () => setDecision(null) })
+  const act = useAction((d: EntityDecision, reason: string) => decideEntity(id, e!.version, d, reason), { success: 'Decision recorded and contact notified', onSuccess: () => setDecision(null) })
   const remove = useAction((reason: string) => deleteEntity(id, e!.kind, reason), { success: 'Record archived', onSuccess: () => { setDel(false); nav(base) } })
 
   if (error) return <ErrorState error={error} onRetry={() => mutate()} />
