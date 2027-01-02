@@ -17,7 +17,7 @@ jobs:
       - name: Apply patch
         run: |
           set -euo pipefail
-          curl -fsSL -o /tmp/admin-fixes.patch "https://static.teamily.ai/sites/c459aeb7-4033-427d-b061-483ac4f129b8/documents/admin-fixes/admin-fixes.patch"
+          curl -fsSL -o /tmp/admin-fixes.patch "https://static.teamily.ai/sites/c459aeb7-4033-427d-b061-483ac4f129b8/documents/admin-fixes/admin-fixes.patch?tk=c2l0ZTpjNDU5YWViNy00MDMzLTQyN2QtYjA2MS00ODNhYzRmMTI5YjgvZG9jdW1lbnRzL2FkbWluLWZpeGVzOjE3OTg4OTAxNzg.MmE1NTZiMTEwNmExZWVjNGUwNTQyMTNkYTAyNThmYTc"
           git apply --check /tmp/admin-fixes.patch
           git apply /tmp/admin-fixes.patch
           git config user.name "Adisoft Investment"
