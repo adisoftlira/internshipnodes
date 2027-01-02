@@ -6,7 +6,7 @@ import { useAction, useApi } from '../lib/hooks'
 import { useSession } from '../state/session'
 import { Button, Empty, ErrorState, Field, PageHeader, Panel, Select, Skeleton, Status, Tabs, Textarea } from '../components/ui'
 import { Forbidden } from '../components/shell'
-import { fmtDate } from '../lib/utils'
+import { cn, fmtDate } from '../lib/utils'
 
 type Tab = 'documents' | 'editor' | 'acceptance'
 
@@ -51,78 +51,6 @@ function DocumentPreview({ document, showToc }: { document: LegalDocument; showT
         Version {document.version || 'draft'} · Published {document.publishedAt ? fmtDate(document.publishedAt) : 'not yet'}
       </p>
     </article>
-  )
-}
-
-function SectionEditor({ blocks, onChange }: { blocks: LegalBlock[]; onChange: (blocks: LegalBlock[]) => void }) {
-  const update = (index: number, patch: Partial<LegalBlock>) => onChange(blocks.map((block, i) => (i === index ? { ...block, ...patch } : block)))
-  const move = (index: number, delta: number) => {
-    const target = index + delta
-    if (target < 0 || target >= blocks.length) return
-    const next = [...blocks]
-    ;[next[index], next[target]] = [next[target], next[index]]
-    onChange(next)
-  }
-  const remove = (index: number) => onChange(blocks.filter((_, i) => i !== index))
-  const duplicate = (index: number) => onChange([...blocks.slice(0, index + 1), { ...blocks[index], id: crypto.randomUUID() }, ...blocks.slice(index + 1)])
-
-  if (blocks.length === 0) {
-    return <Empty title="No sections yet" description="Add a section heading, then write the clauses beneath it." icon={<FileText className="size-4" />} />
-  }
-
-  return (
-    <div className="flex flex-col gap-3">
-      {blocks.map((block, index) => (
-        <div key={block.id} className="rounded-lg border border-border bg-surface p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-medium text-muted">
-              {index + 1}. {BLOCK_LABELS[block.type]}
-            </span>
-            <div className="flex items-center gap-1">
-              <Button type="button" size="sm" variant="ghost" aria-label="Move up" disabled={index === 0} onClick={() => move(index, -1)}><ArrowUp className="size-3.5" /></Button>
-              <Button type="button" size="sm" variant="ghost" aria-label="Move down" disabled={index === blocks.length - 1} onClick={() => move(index, 1)}><ArrowDown className="size-3.5" /></Button>
-              <Button type="button" size="sm" variant="ghost" onClick={() => duplicate(index)}>Duplicate</Button>
-              <Button type="button" size="sm" variant="ghost" aria-label="Remove section" onClick={() => remove(index)}><Trash2 className="size-3.5" /></Button>
-            </div>
-          </div>
-          <div className="mt-2 grid gap-2 md:grid-cols-[220px_1fr]">
-            <Field label="Section type">
-              <Select
-                value={block.type}
-                onChange={(event) => update(index, { type: event.target.value as LegalBlockType, href: event.target.value === 'HYPERLINK' ? '' : undefined })}
-              >
-                {LEGAL_BLOCK_TYPES.map((type) => <option key={type} value={type}>{BLOCK_LABELS[type]}</option>)}
-              </Select>
-            </Field>
-            <Field label={block.type === 'SECTION_HEADING' ? 'Heading text' : 'Content'} hint={block.type.endsWith('LIST') ? 'One item per line.' : undefined}>
-              {MULTILINE.includes(block.type) ? (
-                <Textarea
-                  rows={block.type === 'BODY_TEXT' ? 4 : 3}
-                  value={block.content}
-                  onChange={(event) => update(index, { content: event.target.value })}
-                />
-              ) : (
-                <input
-                  className="h-8 w-full rounded-md border border-border bg-surface px-2.5 text-[13px]"
-                  value={block.content}
-                  onChange={(event) => update(index, { content: event.target.value })}
-                />
-              )}
-            </Field>
-          </div>
-          {block.type === 'HYPERLINK' && (
-            <Field label="Destination" hint="Must be an HTTPS address.">
-              <input
-                className="h-8 w-full rounded-md border border-border bg-surface px-2.5 text-[13px]"
-                type="url"
-                value={block.href ?? ''}
-                onChange={(event) => update(index, { href: event.target.value })}
-              />
-            </Field>
-          )}
-        </div>
-      ))}
-    </div>
   )
 }
 
@@ -189,16 +117,326 @@ function AcceptancePanel() {
   )
 }
 
+
+type Part = { heading: LegalBlock | null; body: LegalBlock[] }
+
+/** Splits the block list into parts: each SECTION_HEADING starts a part, and the
+ *  blocks that follow it belong to that part until the next heading. */
+function toParts(blocks: LegalBlock[]): Part[] {
+  const parts: Part[] = []
+  let current: Part | null = null
+  for (const block of blocks) {
+    if (block.type === 'SECTION_HEADING') {
+      current = { heading: block, body: [] }
+      parts.push(current)
+    } else if (current) {
+      current.body.push(block)
+    } else {
+      current = { heading: null, body: [block] }
+      parts.push(current)
+    }
+  }
+  return parts
+}
+
+function fromParts(parts: Part[]): LegalBlock[] {
+  const blocks: LegalBlock[] = []
+  for (const part of parts) {
+    if (part.heading) blocks.push(part.heading)
+    blocks.push(...part.body)
+  }
+  return blocks
+}
+
+function LegalWizard({
+  selected, setSelected, versions, canPublish, busy, onSave, onRestore, onUnpublish, onClose,
+}: {
+  selected: LegalDocument
+  setSelected: (doc: LegalDocument) => void
+  versions: LegalVersion[]
+  canPublish: boolean
+  busy: boolean
+  onSave: (status: 'draft' | 'published' | 'archived', summary: string, material: boolean) => Promise<void>
+  onRestore: (version: LegalVersion, summary: string, material: boolean) => Promise<void>
+  onUnpublish: (archive: boolean) => Promise<void>
+  onClose: () => void
+}) {
+  const [step, setStep] = useState<'meta' | 'parts' | 'review'>('meta')
+  const [partIndex, setPartIndex] = useState(0)
+  const [changeSummary, setChangeSummary] = useState('')
+  const [materialChange, setMaterialChange] = useState(false)
+  const [showToc, setShowToc] = useState(true)
+  const [newBodyType, setNewBodyType] = useState<LegalBlockType>('BODY_TEXT')
+
+  const parts = useMemo(() => toParts(selected.blocks), [selected.blocks])
+  const totalSteps = parts.length + 2 // meta + parts + review
+  const currentStepNumber = step === 'meta' ? 1 : step === 'parts' ? partIndex + 2 : totalSteps
+  const part = parts[partIndex]
+
+  const setParts = (next: Part[]) => setSelected({ ...selected, blocks: fromParts(next) })
+
+  const updatePart = (patch: Partial<Part>) => {
+    const next = parts.map((p, i) => (i === partIndex ? { ...p, ...patch } : p))
+    setParts(next)
+  }
+
+  const updateBody = (index: number, patch: Partial<LegalBlock>) => {
+    if (!part) return
+    updatePart({ body: part.body.map((b, i) => (i === index ? { ...b, ...patch } : b)) })
+  }
+
+  const addPart = () => {
+    const heading = newLegalBlock('SECTION_HEADING')
+    heading.content = 'New section'
+    const next = [...parts, { heading, body: [newLegalBlock('BODY_TEXT')] }]
+    setParts(next)
+    setPartIndex(next.length - 1)
+    setStep('parts')
+  }
+
+  const removePart = (index: number) => {
+    const next = parts.filter((_, i) => i !== index)
+    setParts(next)
+    setPartIndex(Math.max(0, Math.min(partIndex, next.length - 1)))
+  }
+
+  const movePart = (index: number, delta: number) => {
+    const target = index + delta
+    if (target < 0 || target >= parts.length) return
+    const next = [...parts]
+    ;[next[index], next[target]] = [next[target], next[index]]
+    setParts(next)
+    if (partIndex === index) setPartIndex(target)
+    else if (partIndex === target) setPartIndex(index)
+  }
+
+  const goNext = () => {
+    if (step === 'meta') { setStep(parts.length ? 'parts' : 'review'); setPartIndex(0); return }
+    if (step === 'parts') {
+      if (partIndex < parts.length - 1) setPartIndex(partIndex + 1)
+      else setStep('review')
+    }
+  }
+
+  const goBack = () => {
+    if (step === 'review') { setStep(parts.length ? 'parts' : 'meta'); setPartIndex(Math.max(0, parts.length - 1)); return }
+    if (step === 'parts') {
+      if (partIndex > 0) setPartIndex(partIndex - 1)
+      else setStep('meta')
+    }
+  }
+
+  const canNext = step === 'meta'
+    ? Boolean(selected.title.trim() && selected.slug.trim())
+    : step === 'parts'
+      ? Boolean(part?.heading?.content.trim())
+      : false
+
+  return (
+    <div className="mt-4 flex flex-col gap-4">
+      <Panel bodyClassName="p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[13px] font-medium">{selected.id ? selected.title : 'New document'}</p>
+            <p className="text-xs text-muted">
+              Step {currentStepNumber} of {totalSteps}
+              {step === 'meta' ? ' · Document details' : step === 'parts' ? ` · Part ${partIndex + 1} of ${parts.length}` : ' · Review and publish'}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="ghost" onClick={onClose}>Close</Button>
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-1.5" aria-hidden>
+          {Array.from({ length: totalSteps }).map((_, i) => (
+            <span key={i} className={cn('h-1.5 flex-1 min-w-6 rounded-full', i < currentStepNumber ? 'bg-primary' : 'bg-raised')} />
+          ))}
+        </div>
+      </Panel>
+
+      {step === 'meta' && (
+        <Panel title="Document details" description="The title, address and introduction shown at the top of the public policy page." bodyClassName="p-4">
+          <div className="grid gap-3 md:grid-cols-2">
+            <Field label="Document title">
+              <input className="h-8 w-full rounded-md border border-border bg-surface px-2.5 text-[13px]" value={selected.title} onChange={(event) => setSelected({ ...selected, title: event.target.value })} />
+            </Field>
+            <Field label="Slug" hint="Lowercase letters, numbers and hyphens.">
+              <input className="h-8 w-full rounded-md border border-border bg-surface px-2.5 font-mono text-[12px]" value={selected.slug} onChange={(event) => setSelected({ ...selected, slug: event.target.value })} />
+            </Field>
+            <Field label="Version">
+              <input className="h-8 w-full rounded-md border border-border bg-surface px-2.5 text-[13px]" value={selected.version} readOnly />
+            </Field>
+          </div>
+          <div className="mt-3">
+            <Field label="Introduction" hint="Shown under the title on the public page.">
+              <Textarea rows={4} value={selected.description} onChange={(event) => setSelected({ ...selected, description: event.target.value })} />
+            </Field>
+          </div>
+        </Panel>
+      )}
+
+      {step === 'parts' && part && (
+        <Panel
+          title={`Part ${partIndex + 1} of ${parts.length}`}
+          description="Edit this section's heading and its content, then continue to the next part."
+          bodyClassName="p-4"
+          action={
+            <div className="flex items-center gap-1">
+              <Button size="sm" variant="ghost" aria-label="Move this part up" disabled={partIndex === 0} onClick={() => movePart(partIndex, -1)}><ArrowUp className="size-3.5" /></Button>
+              <Button size="sm" variant="ghost" aria-label="Move this part down" disabled={partIndex === parts.length - 1} onClick={() => movePart(partIndex, 1)}><ArrowDown className="size-3.5" /></Button>
+              <Button size="sm" variant="ghost" aria-label="Remove this part" onClick={() => removePart(partIndex)}><Trash2 className="size-3.5" /></Button>
+            </div>
+          }
+        >
+          <div className="flex flex-col gap-3">
+            <Field label="Section heading">
+              <input
+                className="h-9 w-full rounded-md border border-border bg-surface px-2.5 text-[14px] font-medium"
+                value={part.heading?.content ?? ''}
+                onChange={(event) => updatePart({ heading: { ...(part.heading ?? newLegalBlock('SECTION_HEADING')), content: event.target.value } })}
+              />
+            </Field>
+            {part.body.map((block, index) => (
+              <div key={block.id} className="rounded-lg border border-border bg-surface p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-muted">{BLOCK_LABELS[block.type]}</span>
+                  <div className="flex items-center gap-1">
+                    <Button size="sm" variant="ghost" aria-label="Move block up" disabled={index === 0} onClick={() => { const next = [...part.body]; [next[index - 1], next[index]] = [next[index], next[index - 1]]; updatePart({ body: next }) }}><ArrowUp className="size-3.5" /></Button>
+                    <Button size="sm" variant="ghost" aria-label="Move block down" disabled={index === part.body.length - 1} onClick={() => { const next = [...part.body]; [next[index + 1], next[index]] = [next[index], next[index + 1]]; updatePart({ body: next }) }}><ArrowDown className="size-3.5" /></Button>
+                    <Button size="sm" variant="ghost" aria-label="Remove block" onClick={() => updatePart({ body: part.body.filter((_, i) => i !== index) })}><Trash2 className="size-3.5" /></Button>
+                  </div>
+                </div>
+                <div className="mt-2 grid gap-2 md:grid-cols-[200px_1fr]">
+                  <Field label="Content type">
+                    <Select value={block.type} onChange={(event) => updateBody(index, { type: event.target.value as LegalBlockType, href: event.target.value === 'HYPERLINK' ? '' : undefined })}>
+                      {LEGAL_BLOCK_TYPES.filter((type) => type !== 'SECTION_HEADING' && type !== 'DOCUMENT_TITLE').map((type) => <option key={type} value={type}>{BLOCK_LABELS[type]}</option>)}
+                    </Select>
+                  </Field>
+                  <Field label="Content" hint={block.type.endsWith('LIST') ? 'One item per line.' : undefined}>
+                    {MULTILINE.includes(block.type) ? (
+                      <Textarea rows={block.type === 'BODY_TEXT' ? 5 : 3} value={block.content} onChange={(event) => updateBody(index, { content: event.target.value })} />
+                    ) : (
+                      <input className="h-8 w-full rounded-md border border-border bg-surface px-2.5 text-[13px]" value={block.content} onChange={(event) => updateBody(index, { content: event.target.value })} />
+                    )}
+                  </Field>
+                </div>
+                {block.type === 'HYPERLINK' && (
+                  <Field label="Destination" hint="Must be an HTTPS address.">
+                    <input className="h-8 w-full rounded-md border border-border bg-surface px-2.5 text-[13px]" type="url" value={block.href ?? ''} onChange={(event) => updateBody(index, { href: event.target.value })} />
+                  </Field>
+                )}
+              </div>
+            ))}
+            <div className="flex flex-wrap items-center gap-2">
+              <Select aria-label="New content type" value={newBodyType} onChange={(event) => setNewBodyType(event.target.value as LegalBlockType)}>
+                {LEGAL_BLOCK_TYPES.filter((type) => type !== 'SECTION_HEADING' && type !== 'DOCUMENT_TITLE').map((type) => <option key={type} value={type}>{BLOCK_LABELS[type]}</option>)}
+              </Select>
+              <Button size="sm" variant="outline" onClick={() => updatePart({ body: [...part.body, newLegalBlock(newBodyType)] })}>
+                <Plus className="size-3.5" /> Add content block
+              </Button>
+            </div>
+          </div>
+        </Panel>
+      )}
+
+      {step === 'parts' && !part && (
+        <Panel bodyClassName="p-0">
+          <Empty title="No sections yet" description="Add the first section to start writing this policy." icon={<FileText className="size-4" />} action={<Button size="sm" variant="primary" onClick={addPart}><Plus className="size-3.5" /> Add section</Button>} />
+        </Panel>
+      )}
+
+      {step === 'review' && (
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
+          <div className="flex flex-col gap-4">
+            <Panel title="Review the whole document" description="Check the full text below. Publishing creates a new immutable version; drafts stay private." bodyClassName="p-4">
+              <div className="flex flex-col gap-3">
+                <Field label="Change summary" hint="Recorded against the published version.">
+                  <input className="h-8 w-full rounded-md border border-border bg-surface px-2.5 text-[13px]" value={changeSummary} onChange={(event) => setChangeSummary(event.target.value)} placeholder="What changed in this version" />
+                </Field>
+                <label className="flex items-start gap-2 text-[13px] text-muted">
+                  <input type="checkbox" className="mt-0.5" checked={materialChange} onChange={(event) => setMaterialChange(event.target.checked)} />
+                  <span>Material change — accounts configured to re-accept on material changes will be asked to accept this version again.</span>
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="outline" loading={busy} disabled={!canPublish || !selected.title.trim() || !selected.slug.trim()} onClick={() => void onSave('draft', changeSummary, materialChange)}>
+                    <Save className="size-3.5" /> Save draft
+                  </Button>
+                  <Button variant="primary" loading={busy} disabled={!canPublish || changeSummary.trim().length < 3} onClick={() => void onSave('published', changeSummary, materialChange)}>
+                    Publish new version
+                  </Button>
+                  {selected.id && selected.status === 'published' && (
+                    <Button variant="outline" loading={busy} disabled={!canPublish} onClick={() => void onUnpublish(false)}>Unpublish</Button>
+                  )}
+                  {selected.id && (
+                    <Button variant="ghost" loading={busy} disabled={!canPublish} onClick={() => void onUnpublish(true)}>Archive</Button>
+                  )}
+                </div>
+              </div>
+            </Panel>
+            {selected.id && (
+              <Panel title="Version history" description="Published versions are kept permanently. Restoring one publishes it as a new version." bodyClassName="p-0">
+                {versions.length === 0 ? (
+                  <Empty title="No published versions yet" description="Publish this document to create its first version." icon={<History className="size-4" />} />
+                ) : (
+                  <ul className="divide-y divide-border">
+                    {versions.map((version) => (
+                      <li key={version.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-medium">Version {version.version}</p>
+                          <p className="text-xs text-muted">
+                            {fmtDate(version.publishedAt || version.updatedAt)}
+                            {version.changeSummary ? ` · ${version.changeSummary}` : ''}
+                            {version.requiresReacceptance ? ' · material change' : ''}
+                          </p>
+                        </div>
+                        <Button size="sm" variant="outline" loading={busy} disabled={!canPublish} onClick={() => void onRestore(version, changeSummary || `Restored version ${version.version}`, materialChange)}>
+                          <RotateCcw className="size-3.5" /> Restore
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Panel>
+            )}
+          </div>
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5 text-xs font-medium text-muted"><Eye className="size-3.5" /> Public preview</span>
+              <label className="flex items-center gap-1.5 text-xs text-muted">
+                <input type="checkbox" checked={showToc} onChange={(event) => setShowToc(event.target.checked)} /> Table of contents
+              </label>
+            </div>
+            <DocumentPreview document={selected} showToc={showToc} />
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" disabled={step === 'meta'} onClick={goBack}>Back</Button>
+          {step !== 'review' && (
+            <Button variant="primary" size="sm" disabled={!canNext} onClick={goNext}>Next</Button>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          {step === 'parts' && (
+            <Button variant="ghost" size="sm" onClick={addPart}><Plus className="size-3.5" /> Add another section</Button>
+          )}
+          {step !== 'review' && (
+            <Button variant="ghost" size="sm" onClick={() => setStep('review')}>Skip to review</Button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function LegalPolicies() {
   const { can } = useSession()
   const [tab, setTab] = useState<Tab>('documents')
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
   const [selected, setSelected] = useState<LegalDocument | null>(null)
-  const [changeSummary, setChangeSummary] = useState('')
-  const [materialChange, setMaterialChange] = useState(false)
-  const [showToc, setShowToc] = useState(true)
-  const [newBlockType, setNewBlockType] = useState<LegalBlockType>('SECTION_HEADING')
   const [versions, setVersions] = useState<LegalVersion[]>([])
 
   const documents = useApi(['legal-documents'], () => callApi<{ documents: LegalDocument[] }>('listAdminLegalDocuments', { query: '', status: '' }))
@@ -246,8 +484,6 @@ export default function LegalPolicies() {
 
   const openDocument = (doc: LegalDocument) => {
     setSelected({ ...doc })
-    setChangeSummary('')
-    setMaterialChange(false)
     setTab('editor')
   }
 
@@ -259,19 +495,7 @@ export default function LegalPolicies() {
       publishedAt: null,
     })
     setVersions([])
-    setChangeSummary('')
-    setMaterialChange(false)
     setTab('editor')
-  }
-
-  const runSave = async (nextStatus: 'draft' | 'published' | 'archived') => {
-    if (!selected) return
-    if (nextStatus === 'published' && changeSummary.trim().length < 3) return
-    const result = await save.run(selected, nextStatus, changeSummary, materialChange)
-    if (result?.document) {
-      setSelected({ ...result.document })
-      if (result.document.id) await loadVersions(result.document.id)
-    }
   }
 
   return (
@@ -358,126 +582,32 @@ export default function LegalPolicies() {
       )}
 
       {tab === 'editor' && selected && (
-        <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
-          <div className="flex flex-col gap-4">
-            <Panel
-              title={selected.id ? `Edit — ${selected.title}` : 'New document'}
-              description="Drafts stay private until published. Publishing creates a new immutable version."
-              bodyClassName="p-4"
-            >
-              <div className="grid gap-3 md:grid-cols-2">
-                <Field label="Document title">
-                  <input className="h-8 w-full rounded-md border border-border bg-surface px-2.5 text-[13px]" value={selected.title} onChange={(event) => setSelected({ ...selected, title: event.target.value })} />
-                </Field>
-                <Field label="Slug" hint="Lowercase letters, numbers and hyphens.">
-                  <input className="h-8 w-full rounded-md border border-border bg-surface px-2.5 font-mono text-[12px]" value={selected.slug} onChange={(event) => setSelected({ ...selected, slug: event.target.value })} />
-                </Field>
-                <Field label="Version">
-                  <input className="h-8 w-full rounded-md border border-border bg-surface px-2.5 text-[13px]" value={selected.version} readOnly />
-                </Field>
-              </div>
-              <div className="mt-3">
-                <Field label="Introduction" hint="Shown under the title on the public page.">
-                  <Textarea rows={3} value={selected.description} onChange={(event) => setSelected({ ...selected, description: event.target.value })} />
-                </Field>
-              </div>
-            </Panel>
-
-            <Panel
-              title="Sections"
-              description="Headings, clauses, lists and notices in the order they appear publicly."
-              bodyClassName="p-4"
-              action={
-                <div className="flex items-center gap-2">
-                  <Select
-                    aria-label="New section type"
-                    value={newBlockType}
-                    onChange={(event) => setNewBlockType(event.target.value as LegalBlockType)}
-                  >
-                    {LEGAL_BLOCK_TYPES.map((type) => <option key={type} value={type}>{BLOCK_LABELS[type]}</option>)}
-                  </Select>
-                  <Button size="sm" variant="outline" onClick={() => setSelected({ ...selected, blocks: [...selected.blocks, newLegalBlock(newBlockType)] })}>
-                    <Plus className="size-3.5" /> Add
-                  </Button>
-                </div>
-              }
-            >
-              <SectionEditor blocks={selected.blocks} onChange={(blocks) => setSelected({ ...selected, blocks })} />
-            </Panel>
-
-            <Panel title="Publication" bodyClassName="p-4">
-              <div className="flex flex-col gap-3">
-                <Field label="Change summary" hint="Recorded against the published version.">
-                  <input className="h-8 w-full rounded-md border border-border bg-surface px-2.5 text-[13px]" value={changeSummary} onChange={(event) => setChangeSummary(event.target.value)} placeholder="What changed in this version" />
-                </Field>
-                <label className="flex items-start gap-2 text-[13px] text-muted">
-                  <input type="checkbox" className="mt-0.5" checked={materialChange} onChange={(event) => setMaterialChange(event.target.checked)} />
-                  <span>Material change — accounts configured to re-accept on material changes will be asked to accept this version again.</span>
-                </label>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button variant="outline" loading={save.pending} disabled={!can('content.publish') || !selected.title.trim() || !selected.slug.trim()} onClick={() => void runSave('draft')}>
-                    <Save className="size-3.5" /> Save draft
-                  </Button>
-                  <Button variant="primary" loading={save.pending} disabled={!can('content.publish') || changeSummary.trim().length < 3} onClick={() => void runSave('published')}>
-                    Publish new version
-                  </Button>
-                  {selected.id && selected.status === 'published' && (
-                    <Button variant="outline" loading={unpublish.pending} disabled={!can('content.publish')} onClick={() => void unpublish.run(selected.id, false)}>
-                      Unpublish
-                    </Button>
-                  )}
-                  {selected.id && (
-                    <Button variant="ghost" loading={unpublish.pending} disabled={!can('content.publish')} onClick={() => void unpublish.run(selected.id, true)}>
-                      Archive
-                    </Button>
-                  )}
-                </div>
-              </div>
-            </Panel>
-
-            {selected.id && (
-              <Panel title="Version history" description="Published versions are kept permanently. Restoring one publishes it as a new version." bodyClassName="p-0">
-                {versions.length === 0 ? (
-                  <Empty title="No published versions yet" description="Publish this document to create its first version." icon={<History className="size-4" />} />
-                ) : (
-                  <ul className="divide-y divide-border">
-                    {versions.map((version) => (
-                      <li key={version.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                        <div className="min-w-0">
-                          <p className="text-[13px] font-medium">Version {version.version}</p>
-                          <p className="text-xs text-muted">
-                            {fmtDate(version.publishedAt || version.updatedAt)}
-                            {version.changeSummary ? ` · ${version.changeSummary}` : ''}
-                            {version.requiresReacceptance ? ' · material change' : ''}
-                          </p>
-                        </div>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          loading={restore.pending}
-                          disabled={!can('content.publish')}
-                          onClick={() => void restore.run(selected.id, version.id, changeSummary || `Restored version ${version.version}`, materialChange)}
-                        >
-                          <RotateCcw className="size-3.5" /> Restore
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </Panel>
-            )}
-          </div>
-
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-xs font-medium text-muted"><Eye className="size-3.5" /> Preview</span>
-              <label className="flex items-center gap-1.5 text-xs text-muted">
-                <input type="checkbox" checked={showToc} onChange={(event) => setShowToc(event.target.checked)} /> Table of contents
-              </label>
-            </div>
-            <DocumentPreview document={selected} showToc={showToc} />
-          </div>
-        </div>
+        <LegalWizard
+          selected={selected}
+          setSelected={setSelected}
+          versions={versions}
+          canPublish={can('content.publish')}
+          busy={save.pending || unpublish.pending || restore.pending}
+          onSave={async (nextStatus, summary, material) => {
+            if (nextStatus === 'published' && summary.trim().length < 3) return
+            const result = await save.run(selected, nextStatus, summary, material)
+            if (result?.document) {
+              setSelected({ ...result.document })
+              if (result.document.id) await loadVersions(result.document.id)
+            }
+          }}
+          onRestore={async (version, summary, material) => {
+            if (!selected.id) return
+            await restore.run(selected.id, version.id, summary, material)
+            await loadVersions(selected.id)
+          }}
+          onUnpublish={async (archive) => {
+            if (!selected.id) return
+            await unpublish.run(selected.id, archive)
+            await loadVersions(selected.id)
+          }}
+          onClose={() => setTab('documents')}
+        />
       )}
 
       {tab === 'acceptance' && <div className="mt-4"><AcceptancePanel /></div>}

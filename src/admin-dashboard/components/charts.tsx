@@ -5,12 +5,12 @@ import { cn, delta, fmtNum } from '../lib/utils'
 import { Skeleton } from './ui'
 
 export const C = {
-  primary: '#5cc1b4',
-  accent: '#e3a83f',
-  danger: '#e5675e',
-  muted: '#646c79',
-  grid: '#2a313c',
-  text: '#8f97a4',
+  primary: 'var(--admin-primary)',
+  accent: 'var(--admin-accent)',
+  danger: 'var(--admin-danger)',
+  muted: 'var(--admin-subtle)',
+  grid: 'var(--admin-border)',
+  text: 'var(--admin-muted)',
 }
 
 
