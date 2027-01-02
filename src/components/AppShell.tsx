@@ -346,7 +346,7 @@ function SiteFooter({ socialLinks, whatsappUrl }: { socialLinks: { platform: str
   );
 }
 
-const workspacePrefixes = ['/dashboard', '/applications', '/saved-placements', '/academic-services', '/account', '/notifications', '/organization', '/coordinator', '/institution', '/supervision', '/institution-admin', '/assessments', '/logbook', '/skills', '/cv', '/report', '/profile', '/documents', '/admin'];
+const workspacePrefixes = ['/dashboard', '/applications', '/saved-placements', '/academic-services', '/account', '/notifications', '/organization', '/coordinator', '/institution', '/supervision', '/institution-admin', '/assessments', '/logbook', '/skills', '/cv', '/report', '/profile', '/documents'];
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
@@ -356,13 +356,15 @@ export function AppShell({ children }: { children: ReactNode }) {
   const whatsappUrl = isSiteFeatureEnabled(settings, 'whatsappContact') ? whatsappChatUrl(settings.whatsappNumber, settings.whatsappMessage) : null;
   const footerSocialLinks = isSiteFeatureEnabled(settings, 'publicSocialLinks') ? settings.socialLinks.filter((item) => item.enabled !== false && (item.placements ?? ['footer']).includes('footer') && isSupportedSocialPlatform(item.platform) && isValidSocialUrl(item.url)).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)) : [];
 
-  if (isWorkspaceRoute) {
-    return <WorkspaceLayout>{children}</WorkspaceLayout>;
-  }
-
   // The administration dashboard is a full-screen application shell of its own.
+  // Checked before the workspace layout so it is never nested inside the
+  // workspace sidebar/topbar and its centred content column.
   if (pathname === '/admin' || pathname.startsWith('/admin/') || pathname.startsWith('/admin-preview')) {
     return <>{children}</>;
+  }
+
+  if (isWorkspaceRoute) {
+    return <WorkspaceLayout>{children}</WorkspaceLayout>;
   }
 
   return (
