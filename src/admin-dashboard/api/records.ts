@@ -10,7 +10,7 @@
  */
 import { callApi } from '../../lib/api'
 import { can, type Permission } from './permissions'
-import { getActor } from './client'
+import { getActor } from './client-core'
 import type { Entity, Placement, User } from './types'
 
 type Row = Record<string, unknown>
@@ -237,7 +237,7 @@ export async function setAdminAccess(uid: string, admin: boolean, reason: string
 }
 
 // ── Communications ───────────────────────────────────────────────────────────
-export async function listMessages(p: { page: number; pageSize: number; sort?: unknown; search?: string; filters?: Record<string, string | undefined> }) {
+export async function listMessages(p: { page: number; pageSize: number; filters?: Record<string, string | undefined> }) {
   authorize('comms.read')
   const res = await api<{ records?: Row[]; total?: number }>('listEmailActivity', { page: p.page, pageSize: p.pageSize, status: p.filters?.status || undefined })
   const rows = (res.records ?? []).map((r) => ({
