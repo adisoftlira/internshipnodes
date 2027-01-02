@@ -75,7 +75,7 @@ export default function Users() {
           { key: 'country', label: 'Country', options: COUNTRIES.map((c) => ({ value: c, label: c })) },
           { key: 'since', label: 'Registered', options: [{ value: '7', label: 'Last 7 days' }, { value: '30', label: 'Last 30 days' }, { value: '90', label: 'Last 90 days' }] },
         ]}
-        onRowClick={(u) => nav(`/users/${u.id}`)}
+        onRowClick={(u) => nav(`/admin/users/${u.id}`)}
         selectable={can('users.manage')}
         selected={selected}
         onSelectedChange={setSelected}

@@ -25,6 +25,7 @@ export interface User {
   name: string
   email: string
   type: AccountType
+  platformRole?: 'student' | 'hostSupervisor' | 'universityCoordinator' | 'institutionAdmin' | 'platformAdmin'
   status: UserStatus
   country: string
   region: string

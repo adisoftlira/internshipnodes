@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Star, Trash2 } from 'lucide-react'
-import { addUserNote, deleteUser, getUser, setUserStatus } from '../api/client'
+import { ArrowLeft, Star, Trash2, UserCog } from 'lucide-react'
+import { addUserNote, deleteUser, getUser, listAffiliationOptions, reviewRegistration, setUserAffiliation, setUserRole, setUserStatus, type PlatformRole } from '../api/client'
 import type { User } from '../api/types'
 import { useAction, useApi } from '../lib/hooks'
 import { useSession } from '../state/session'
-import { Button, Empty, ErrorState, KV, Mono, Panel, Skeleton, Status, Tabs, Textarea, Timeline } from '../components/ui'
+import { Button, Empty, ErrorState, Field, KV, Modal, Mono, Panel, Select, Skeleton, Status, Tabs, Textarea, Timeline } from '../components/ui'
 import { ConfirmAction, PermissionNote } from '../components/confirm'
 import { ago, cn, fmtDate, fmtDateTime, labelize } from '../lib/utils'
 
@@ -20,7 +20,14 @@ export default function UserDetail() {
   const [status, setStatus] = useState<User['status'] | null>(null)
   const [del, setDel] = useState(false)
   const [note, setNote] = useState('')
+  const [roleOpen, setRoleOpen] = useState(false)
+  const [newRole, setNewRole] = useState<PlatformRole>('student')
+  const [affOpen, setAffOpen] = useState(false)
+  const [affId, setAffId] = useState('')
+  const [review, setReview] = useState<'approved' | 'rejected' | null>(null)
   const u = data?.user
+  const affKind: 'organization' | 'institution' = newRole === 'hostSupervisor' ? 'organization' : 'institution'
+  const { data: affOptions } = useApi(roleOpen || affOpen ? ['aff-options', affKind] : null, () => listAffiliationOptions(affKind))
   useEffect(() => {
     if (u) visit({ href: `/admin/users/${u.id}`, label: u.name, kind: 'User' })
   }, [u?.id]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -28,6 +35,9 @@ export default function UserDetail() {
   const statusAction = useAction((s: User['status'], reason: string) => setUserStatus([{ id, version: u!.version }], s, reason), { success: 'Account status updated', onSuccess: () => setStatus(null) })
   const delAction = useAction((reason: string, confirm: string) => deleteUser(id, u!.version, reason, confirm), { success: 'Deletion scheduled. Data will be purged after 30 days.', onSuccess: () => setDel(false) })
   const noteAction = useAction(() => addUserNote(id, note), { success: 'Note added', onSuccess: () => setNote('') })
+  const roleAction = useAction((role: PlatformRole, reason: string) => setUserRole(id, role, reason), { success: 'Role updated', onSuccess: () => setRoleOpen(false) })
+  const affAction = useAction((affiliationId: string, reason: string) => setUserAffiliation(id, affKind, affiliationId, reason), { success: 'Affiliation updated', onSuccess: () => setAffOpen(false) })
+  const reviewAction = useAction((decision: 'approved' | 'rejected', reason: string) => reviewRegistration(id, decision, reason), { success: 'Registration reviewed', onSuccess: () => setReview(null) })
 
   if (error) return <ErrorState error={error} onRetry={() => mutate()} />
   if (isLoading || !u || !data)
@@ -38,7 +48,7 @@ export default function UserDetail() {
       </div>
     )
 
-  const pinned = isPinned(`/users/${u.id}`)
+  const pinned = isPinned(`/admin/users/${u.id}`)
   return (
     <>
       <button onClick={() => nav(-1)} className="mb-3 flex items-center gap-1 text-xs text-muted hover:text-foreground">
@@ -80,6 +90,26 @@ export default function UserDetail() {
               {u.status !== 'suspended' && (
                 <Button variant="outline" className="text-danger" onClick={() => setStatus('suspended')}>
                   Suspend
+                </Button>
+              )}
+              {u.platformRole !== 'platformAdmin' && (
+                <Button variant="outline" onClick={() => { setNewRole((u.platformRole as PlatformRole) ?? 'student'); setRoleOpen(true) }}>
+                  <UserCog className="size-3.5" /> Change role
+                </Button>
+              )}
+              {u.affiliationId && u.platformRole !== 'platformAdmin' && (
+                <Button variant="outline" onClick={() => { setAffId(u.affiliationId ?? ''); setAffOpen(true) }}>
+                  Change affiliation
+                </Button>
+              )}
+              {u.status === 'pending' && (
+                <Button variant="primary" onClick={() => setReview('approved')}>
+                  Approve registration
+                </Button>
+              )}
+              {u.status === 'pending' && (
+                <Button variant="outline" className="text-danger" onClick={() => setReview('rejected')}>
+                  Reject registration
                 </Button>
               )}
             </>
@@ -260,12 +290,68 @@ export default function UserDetail() {
         pending={statusAction.pending}
         onConfirm={(r) => status ? statusAction.run(status, r) : undefined}
       />
-      <DeleteDialog open={del} onClose={() => setDel(false)} email={u.email} pending={delAction.pending} onConfirm={(r, c) => delAction.run(r, c)} />
+      <DeleteDialog open={del} onClose={() => setDel(false)} email={u.email} pending={delAction.pending} onConfirm={(r) => delAction.run(r, 'DELETE')} />
+      <Modal
+        open={roleOpen}
+        onClose={() => setRoleOpen(false)}
+        title={`Change role — ${u.name}`}
+        description="The role controls what this account can do. Host and institution roles require a verified affiliation."
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setRoleOpen(false)}>Cancel</Button>
+            <Button variant="primary" loading={roleAction.pending} onClick={() => roleAction.run(newRole, 'Role changed by administrator')}>Save role</Button>
+          </div>
+        }
+      >
+        <div className="flex flex-col gap-3 p-4">
+          <KV items={[['Account', u.email], ['Current role', labelize(u.platformRole ?? u.type)]]} />
+          <Field label="New role" htmlFor="ud-role">
+            <Select id="ud-role" value={newRole} onChange={(e) => setNewRole(e.target.value as PlatformRole)}>
+              <option value="student">Student</option>
+              <option value="hostSupervisor">Host supervisor</option>
+              <option value="universityCoordinator">University coordinator</option>
+              <option value="institutionAdmin">Institution administrator</option>
+            </Select>
+          </Field>
+        </div>
+      </Modal>
+      <Modal
+        open={affOpen}
+        onClose={() => setAffOpen(false)}
+        title={`Change affiliation — ${u.name}`}
+        description="Accounts may be linked only to verified organisations or institutions."
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setAffOpen(false)}>Cancel</Button>
+            <Button variant="primary" loading={affAction.pending} disabled={!affId} onClick={() => affAction.run(affId, 'Affiliation changed by administrator')}>Save affiliation</Button>
+          </div>
+        }
+      >
+        <div className="flex flex-col gap-3 p-4">
+          <Field label={affKind === 'organization' ? 'Host organisation' : 'Institution'} htmlFor="ud-aff">
+            <Select id="ud-aff" value={affId} onChange={(e) => setAffId(e.target.value)}>
+              <option value="">Select an option</option>
+              {(affOptions ?? []).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+            </Select>
+          </Field>
+        </div>
+      </Modal>
+      <ConfirmAction
+        open={!!review}
+        onClose={() => setReview(null)}
+        title={review === 'approved' ? `Approve registration — ${u.name}` : `Reject registration — ${u.name}`}
+        description={review === 'approved' ? 'The account is activated and the linked affiliation is verified if it is still pending.' : 'The account is marked rejected and the applicant is told the reason.'}
+        confirmLabel={review === 'approved' ? 'Approve' : 'Reject'}
+        danger={review === 'rejected'}
+        minReason={review === 'rejected' ? 10 : 3}
+        pending={reviewAction.pending}
+        onConfirm={(r) => review ? reviewAction.run(review, r) : undefined}
+      />
     </>
   )
 }
 
-function DeleteDialog({ open, onClose, email, pending, onConfirm }: { open: boolean; onClose: () => void; email: string; pending: boolean; onConfirm: (reason: string, confirm: string) => void }) {
+function DeleteDialog({ open, onClose, email, pending, onConfirm }: { open: boolean; onClose: () => void; email: string; pending: boolean; onConfirm: (reason: string) => void }) {
   return (
     <ConfirmAction
       open={open}
@@ -277,7 +363,7 @@ function DeleteDialog({ open, onClose, email, pending, onConfirm }: { open: bool
       minReason={15}
       typeToConfirm={email}
       pending={pending}
-      onConfirm={(r) => onConfirm(r, email)}
+      onConfirm={(r) => onConfirm(r)}
     />
   )
 }
