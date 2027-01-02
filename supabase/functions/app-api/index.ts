@@ -4381,6 +4381,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const inserted = await db!.from('legal_policy_acceptances').insert({ user_id: actor!.id, document_id: version.data.document_id, version_id: versionId, acceptance_method: 'explicit_checkbox', workflow }).select('id,document_id,version_id,accepted_at,acceptance_method,workflow').single(); if (inserted.error) { if (inserted.error.code === '23505') return { accepted: true, alreadyAccepted: true }; throw inserted.error; } return { accepted: true, acceptance: camel(inserted.data) };
     }
     case 'adminLegalAcceptanceOverview': { mustAdmin(); return await adminLegalAcceptanceOverview(ctx); }
+    case 'dashboard': return adminDashboard(ctx);
     case 'adminSendNotification': {
       mustAdmin();
       const audience = enumValue(payload.audience, 'Audience', ['All users', 'All active students', 'Hosts with pending verification', 'Verified hosts', 'Institution staff', 'Students without applications']);
@@ -4528,7 +4529,6 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       await audit(ctx, 'automation_run_now', 'automation', eventKey, null, { processed });
       return { id: eventKey, triggered: true, processed };
     }
-    case 'dashboard': return adminDashboard(ctx);
     case 'adminQueryRecords': return adminQuery(payload, ctx);
     case 'adminOperationalQuery': return adminOperationalQuery(payload, ctx);
     case 'adminAuditQuery': return adminAuditQuery(payload, ctx);
