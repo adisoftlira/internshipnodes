@@ -1,0 +1,20 @@
+name: tmp apply mobile fix
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: apply patch
+        run: |
+          curl -fsSL -o /tmp/fix.patch "https://static.teamily.ai/files/45a16be2-527b-496c-bb23-5caf3d2e86cf/fix.patch?tk=ZmlsZTo0NWExNmJlMi01MjdiLTQ5NmMtYmIyMy01Y2FmM2QyZTg2Y2Y6MTc5ODkwNDg5OA.MDcxNmVlODkxMThiZDE5OWFlODI3YjU4YjAzMDE3Y2Q"
+          git apply --whitespace=nowarn /tmp/fix.patch
+          git config user.name "Adisoft Investment"
+          git config user.email "adisoft.lirauganda@gmail.com"
+          git add -A
+          git commit -m "fix: mobile floating dock, notification sheet, admin email delivery"
+          git push origin main
