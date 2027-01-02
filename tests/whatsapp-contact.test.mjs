@@ -4,6 +4,8 @@ import { test } from 'node:test';
 
 const siteSettings = readFileSync(new URL('../src/lib/siteSettings.ts', import.meta.url), 'utf8');
 const appShell = readFileSync(new URL('../src/components/AppShell.tsx', import.meta.url), 'utf8');
+const floatingDock = readFileSync(new URL('../src/components/FloatingDock.tsx', import.meta.url), 'utf8');
+const redesign = readFileSync(new URL('../src/redesign.css', import.meta.url), 'utf8');
 const adminPage = readFileSync(new URL('../src/pages/AdminPage.tsx', import.meta.url), 'utf8');
 const api = readFileSync(new URL('../supabase/functions/app-api/index.ts', import.meta.url), 'utf8');
 
@@ -35,16 +37,19 @@ test('builds an encoded wa.me destination and hides invalid contacts', () => {
 test('frontend and API use the shared WhatsApp contract', () => {
   assert.match(siteSettings, /export function normalizeWhatsAppNumber/);
   assert.match(siteSettings, /export function whatsappChatUrl/);
-  assert.match(appShell, /whatsappChatUrl\(settings\.whatsappNumber, settings\.whatsappMessage\)/);
-  assert.match(appShell, /\{whatsappUrl && \(\s*<a className="fixed bottom-5 right-5/);
-  assert.match(appShell, /href=\{whatsappUrl\}/);
-  assert.match(appShell, /aria-label="Chat with InternshipNode on WhatsApp"/);
+  assert.match(floatingDock, /whatsappChatUrl\(settings\.whatsappNumber, settings\.whatsappMessage\)/);
+  assert.match(floatingDock, /\{whatsappUrl && \(\s*<a/);
+  assert.match(floatingDock, /href=\{whatsappUrl\}/);
+  assert.match(floatingDock, /aria-label="Chat with InternshipNode on WhatsApp"/);
   assert.match(adminPage, /normalizeWhatsAppNumber/);
   assert.match(adminPage, /Open preview/);
   assert.match(api, /settings\.whatsappNumber = normalizeWhatsAppNumber\(settings\.whatsappNumber\)/);
 });
 
 test('floating contact is fixed above page content and opens safely', () => {
-  assert.match(appShell, /className="fixed bottom-5 right-5 z-50/);
-  assert.match(appShell, /target="_blank" rel="noopener noreferrer"/);
+  assert.match(floatingDock, /className="floating-dock print:hidden"/);
+  assert.match(floatingDock, /className="floating-dock__whatsapp"/);
+  assert.match(redesign, /\.floating-dock \{[^}]*position: fixed;/);
+  assert.match(floatingDock, /target="_blank"/);
+  assert.match(floatingDock, /rel="noopener noreferrer"/);
 });
