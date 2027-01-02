@@ -4,7 +4,7 @@ import { Link } from './shared/nav';
 import { ChevronDown, LogOut, Menu, Settings, UserRound } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
 import { usePublishedSiteSettings } from '../lib/usePublishedSiteSettings';
-import { isSupportedSocialPlatform, isValidSocialUrl, isSiteFeatureEnabled, socialPlatformLabels, whatsappChatUrl } from '../lib/siteSettings';
+import { isSupportedSocialPlatform, isValidSocialUrl, isSiteFeatureEnabled, socialPlatformLabels } from '../lib/siteSettings';
 import { Logo } from './shared/marks';
 import { buttonVariants } from './ui/button';
 import {
@@ -293,7 +293,7 @@ const footerColumns = [
   },
 ];
 
-function SiteFooter({ socialLinks, whatsappUrl }: { socialLinks: { platform: string; url: string }[]; whatsappUrl: string | null }) {
+function SiteFooter({ socialLinks }: { socialLinks: { platform: string; url: string }[] }) {
   return (
     <footer className="mt-24 bg-primary text-primary-foreground">
       <div className="mx-auto grid max-w-7xl gap-12 px-4 py-14 md:grid-cols-[1.3fr_repeat(3,1fr)] md:px-6">
@@ -338,11 +338,6 @@ function SiteFooter({ socialLinks, whatsappUrl }: { socialLinks: { platform: str
           </p>
         </div>
       </div>
-      {whatsappUrl && (
-        <a className="fixed bottom-5 right-5 z-50 flex size-12 items-center justify-center rounded-full bg-highlight text-highlight-foreground shadow-lg transition-transform hover:-translate-y-0.5" href={whatsappUrl} target="_blank" rel="noopener noreferrer" aria-label="Chat with InternshipNode on WhatsApp" title="Chat with us on WhatsApp">
-          <SocialMark platform="whatsapp" />
-        </a>
-      )}
     </footer>
   );
 }
@@ -354,7 +349,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const { settings } = usePublishedSiteSettings();
   const isWorkspaceRoute = Boolean(user) && workspacePrefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
-  const whatsappUrl = isSiteFeatureEnabled(settings, 'whatsappContact') ? whatsappChatUrl(settings.whatsappNumber, settings.whatsappMessage) : null;
   const footerSocialLinks = isSiteFeatureEnabled(settings, 'publicSocialLinks') ? settings.socialLinks.filter((item) => item.enabled !== false && (item.placements ?? ['footer']).includes('footer') && isSupportedSocialPlatform(item.platform) && isValidSocialUrl(item.url)).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)) : [];
 
   // The administration dashboard is a full-screen application shell of its own.
@@ -380,7 +374,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <main id="main" className="flex-1">
         {children}
       </main>
-      <SiteFooter socialLinks={footerSocialLinks} whatsappUrl={whatsappUrl} />
+      <SiteFooter socialLinks={footerSocialLinks} />
     </div>
   );
 }

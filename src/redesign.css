@@ -1274,9 +1274,6 @@ input[type='file']::file-selector-button {
     padding-left: 16px;
     padding-right: 16px;
   }
-  body {
-    overflow-x: hidden;
-  }
 }
 
 /* ---------------------------------------------------------------------------
@@ -1358,4 +1355,136 @@ input[type='radio'] {
   border-color: var(--color-primary);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 35%, transparent);
   outline: none;
+}
+
+/* ---------------------------------------------------------------------------
+ * Floating controls dock.
+ *
+ * One fixed layer anchored to the viewport (not to the footer or the page
+ * flow) so the online indicator and the WhatsApp button never drift with the
+ * content. Uses the visual viewport on phones and respects safe areas.
+ * ------------------------------------------------------------------------- */
+.floating-dock {
+  position: fixed;
+  right: max(0.75rem, env(safe-area-inset-right));
+  bottom: max(0.75rem, env(safe-area-inset-bottom));
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.5rem;
+  pointer-events: none;
+}
+
+.floating-dock > * {
+  pointer-events: auto;
+}
+
+.floating-dock__whatsapp {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 999px;
+  background: #20b95a;
+  color: #fff;
+  box-shadow: 0 8px 22px rgba(13, 90, 43, 0.28);
+  transition: transform 0.18s ease, background 0.18s ease;
+}
+
+.floating-dock__whatsapp:hover {
+  background: #149447;
+  transform: translateY(-2px);
+}
+
+.floating-dock__whatsapp:focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .floating-dock {
+    right: max(0.6rem, env(safe-area-inset-right));
+    bottom: max(0.6rem, env(safe-area-inset-bottom));
+    gap: 0.4rem;
+  }
+
+  .floating-dock__whatsapp {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Phone layout pass.
+ *
+ * The legacy stylesheet sets `body { overflow-x: hidden }` on small screens,
+ * which turns the body into a scroll container and breaks `position: fixed`
+ * descendants in several mobile browsers. Clip horizontal overflow on the
+ * shell instead, and keep the page itself the only scroller.
+ * ------------------------------------------------------------------------- */
+@media (max-width: 640px) {
+  html,
+  body {
+    overflow-x: clip;
+  }
+
+  body {
+    overflow-x: clip;
+  }
+
+  /* Header: keep the action cluster on one line and let the logo shrink. */
+  header .mx-auto.flex.h-16 {
+    gap: 0.5rem;
+    padding-inline: 0.75rem;
+  }
+
+  header .mx-auto.flex.h-16 > a:first-child span {
+    display: none;
+  }
+
+  /* Long words, URLs and emails must not push cards wider than the screen. */
+  .workspace-content,
+  .site-main {
+    overflow-wrap: anywhere;
+  }
+
+  .workspace-content .card,
+  .workspace-content .next,
+  .workspace-content .detail-block {
+    max-width: 100%;
+  }
+
+  /* Tables scroll inside their own wrapper, never the page. */
+  .workspace-content .table-wrap,
+  .workspace-content .overflow-x-auto {
+    max-width: 100%;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Dialogs and sheets: leave a margin and stay inside the viewport. */
+  [data-slot='dialog-content'] {
+    max-width: calc(100vw - 1.5rem);
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
+  }
+
+  [data-slot='sheet-content'] {
+    max-width: 100vw;
+  }
+
+  /* Buttons and inputs never overflow their container. */
+  .workspace-content .button,
+  .workspace-content input,
+  .workspace-content select,
+  .workspace-content textarea {
+    max-width: 100%;
+  }
+
+  /* Stacked action rows wrap instead of clipping. */
+  .workspace-content .cluster,
+  .workspace-content .next {
+    flex-wrap: wrap;
+  }
 }

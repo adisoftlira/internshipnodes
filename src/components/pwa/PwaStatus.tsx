@@ -31,9 +31,9 @@ export function PwaStatus() {
   const Icon = !online ? CloudOff : syncing ? RefreshCw : needsAttention ? AlertTriangle : pending > 0 ? CloudUpload : updateAvailable ? CloudUpload : Wifi;
 
   return (
-    <div className="fixed bottom-4 left-4 z-[70] flex max-w-[calc(100vw-2rem)] flex-col items-start gap-2 print:hidden">
+    <div className="relative flex flex-col items-end">
       {open && (
-        <section className="w-80 max-w-[calc(100vw-2rem)] rounded-xl border bg-card p-4 text-sm text-card-foreground shadow-xl" aria-label="App and offline status">
+        <section className="absolute bottom-full right-0 mb-2 w-[min(20rem,calc(100vw-2rem))] rounded-xl border bg-card p-4 text-sm text-card-foreground shadow-xl" aria-label="App and offline status">
           <div className="flex items-start justify-between gap-3">
             <div>
               <h2 className="font-semibold">{!online ? 'Working offline' : needsAttention ? 'Some changes need attention' : pending > 0 ? 'Changes waiting to sync' : 'App status'}</h2>

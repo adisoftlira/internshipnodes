@@ -3283,7 +3283,7 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const pageSize = Math.min(integer(payload.pageSize ?? 25, 'Page size', 1, 50), 50);
       const page = integer(payload.page ?? 1, 'Page', 1, Math.ceil(10000 / pageSize));
       const from = (page - 1) * pageSize;
-      const allowed = ['', 'sending', 'processing', 'sent', 'delivered', 'failed', 'suppressed'];
+      const allowed = ['', 'queued', 'sending', 'processing', 'sent', 'delivered', 'failed', 'suppressed'];
       const status = payload.status ? enumValue(payload.status, 'Status filter', allowed.slice(1)) : '';
       const candidateLimit = Math.min(from + pageSize, 5000);
       let oneOffQuery = service().from('email_one_off_messages').select('id,recipient_mask,subject,status,failure_code,safe_failure_message,requested_at,sent_at,delivered_at', { count: 'exact' }).order('requested_at', { ascending: false }).limit(candidateLimit);
@@ -4406,6 +4406,9 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
         await notify(ctx, recipientId, 'admin_announcement', subject, body, '/notifications', `${dedupeKey}:${recipientId}`);
         queued += 1;
       }
+      // Kick a bounded batch so the announcement does not sit in the queue
+      // waiting for an external scheduler. Failures are recorded per delivery.
+      try { await processEmailDeliveryBatch(ctx, Math.min(Math.max(queued, 1), 20)); } catch { /* worker retries on next run */ }
       await audit(ctx, 'admin_notification_sent', 'notification', null, null, { audience, subject, channel, recipients: queued });
       return { audience, subject, channel, recipients: queued, queued };
     }

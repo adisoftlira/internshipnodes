@@ -57,7 +57,8 @@ insert into expected_migrations(version) values
   ('20261220110000'),
   ('20261220160000'),
   ('20270101120000'),
-  ('20270102120000');
+  ('20270102120000'),
+  ('20270102130000');
 
 do $$
 declare missing text;

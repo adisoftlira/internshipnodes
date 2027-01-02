@@ -22,6 +22,7 @@ export {
   setAdminAccess,
   messageStats,
   createCampaign,
+  processQueuedMessages,
 } from './records'
 export type { PlatformRole, EntityDecision, EntityInput, PlacementInput } from './records'
 

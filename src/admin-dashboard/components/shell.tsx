@@ -88,7 +88,7 @@ function Notifications() {
       {open && (
         <>
           <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} aria-hidden />
-          <div className="absolute right-0 z-40 mt-1 w-80 rounded-lg border border-border-strong bg-raised shadow-2xl animate-fade" role="dialog" aria-label="Notifications">
+          <div className="absolute right-0 z-40 mt-1 w-[min(20rem,calc(100vw-1.5rem))] rounded-lg border border-border-strong bg-raised shadow-2xl animate-fade" role="dialog" aria-label="Notifications">
             <p className="border-b border-border px-4 py-2.5 text-xs font-semibold">Needs attention</p>
             {n === 0 ? (
               <p className="px-4 py-6 text-center text-xs text-muted">Nothing needs your attention.</p>
@@ -129,7 +129,7 @@ function ProfileMenu() {
       {open && (
         <>
           <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} aria-hidden />
-          <div className="absolute right-0 z-40 mt-1 w-72 rounded-lg border border-border-strong bg-raised shadow-2xl animate-fade">
+          <div className="absolute right-0 z-40 mt-1 w-[min(18rem,calc(100vw-1.5rem))] rounded-lg border border-border-strong bg-raised shadow-2xl animate-fade">
             <div className="border-b border-border px-4 py-3">
               <p className="text-[13px] font-medium">{admin.name}</p>
               <p className="text-xs text-muted">{admin.email}</p>

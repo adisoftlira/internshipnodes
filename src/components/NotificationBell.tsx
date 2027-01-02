@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { Bell, Check, RefreshCw, Settings2 } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
@@ -36,6 +37,10 @@ export function NotificationBell({ className }: { className?: string }) {
   const [emailPreferencesLoading, setEmailPreferencesLoading] = useState(false);
   const [emailPreferenceStatus, setEmailPreferenceStatus] = useState('');
   const panelRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const [panelStyle, setPanelStyle] = useState<React.CSSProperties>({});
+  const [isPhone, setIsPhone] = useState(false);
 
   const active = Boolean(user && profile && profile.status === 'active');
 
@@ -65,12 +70,35 @@ export function NotificationBell({ className }: { className?: string }) {
   useEffect(() => {
     if (!open) return;
     function onPointerDown(event: MouseEvent) {
-      if (panelRef.current && !panelRef.current.contains(event.target as Node)) setOpen(false);
+      const target = event.target as Node;
+      if (panelRef.current?.contains(target) || rootRef.current?.contains(target)) return;
+      setOpen(false);
     }
     function onKeyDown(event: KeyboardEvent) { if (event.key === 'Escape') setOpen(false); }
     document.addEventListener('mousedown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
     return () => { document.removeEventListener('mousedown', onPointerDown); document.removeEventListener('keydown', onKeyDown); };
+  }, [open]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    function place() {
+      const phone = window.innerWidth < 640;
+      setIsPhone(phone);
+      if (phone) { setPanelStyle({}); return; }
+      const rect = buttonRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      setPanelStyle({
+        position: 'fixed',
+        top: rect.bottom + 8,
+        right: Math.max(8, window.innerWidth - rect.right),
+        width: 'min(22rem, calc(100vw - 2rem))',
+      });
+    }
+    place();
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); };
   }, [open]);
 
   if (!active) return null;
@@ -116,8 +144,9 @@ export function NotificationBell({ className }: { className?: string }) {
   }
 
   return (
-    <div className={cn('relative', className)} ref={panelRef}>
+    <div className={cn('relative', className)} ref={rootRef}>
       <button
+        ref={buttonRef}
         type="button"
         onClick={() => { setOpen((value) => !value); if (!open) void load(); }}
         aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
@@ -133,11 +162,18 @@ export function NotificationBell({ className }: { className?: string }) {
         )}
       </button>
 
-      {open && (
+      {open && createPortal(
         <div
+          ref={panelRef}
           role="dialog"
           aria-label="Notifications"
-          className="absolute right-0 z-50 mt-2 flex max-h-[min(32rem,calc(100dvh-6rem))] w-[min(22rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-2xl"
+          style={isPhone ? undefined : panelStyle}
+          className={cn(
+            'z-[80] flex flex-col overflow-hidden border border-border bg-card text-card-foreground shadow-2xl',
+            isPhone
+              ? 'fixed inset-x-2 bottom-2 max-h-[min(70dvh,32rem)] rounded-2xl'
+              : 'rounded-xl',
+          )}
         >
           <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
             <div className="flex items-center gap-1">
@@ -215,7 +251,8 @@ export function NotificationBell({ className }: { className?: string }) {
               <p className="mt-3 text-[11px] text-muted-foreground">Required transactional and security messages about your account, placement and safety are always sent. Email delivery also requires an institution-approved provider configuration.</p>
             </div>
           )}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

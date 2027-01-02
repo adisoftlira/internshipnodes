@@ -246,8 +246,17 @@ export async function listMessages(p: { page: number; pageSize: number; filters?
     subject: str(r.subject ?? r.label, 'Email'),
     status: str(r.status, 'queued'),
     at: str(r.timestamp ?? r.requestedAt ?? r.requested_at),
+    failureCode: str(r.failureCode ?? r.failure_code),
+    failureMessage: str(r.safeFailureMessage ?? r.safe_failure_message),
+    source: str(r.source),
   }))
   return { rows, total: res.total ?? rows.length, page: p.page, pageSize: p.pageSize }
+}
+
+/** Process the queued email deliveries now (bounded batch). */
+export async function processQueuedMessages(limit = 20) {
+  authorize('comms.send')
+  return api<{ selected: number; sent: number; failed: number; suppressed: number; skipped: number; uncertain: number }>('processEmailDeliveries', { limit })
 }
 
 export async function messageStats() {
