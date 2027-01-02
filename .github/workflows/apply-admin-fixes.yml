@@ -14,17 +14,10 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-      - name: Register migration in release allowlist and schema verification
+      - name: Register migration in schema verification
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          p='.github/workflows/apply-supabase-migrations.yml'
-          s=open(p).read()
-          s=s.replace("          test -f supabase/migrations/20270101120000_website_cms_structured_content.sql\n",
-          "          test -f supabase/migrations/20270101120000_website_cms_structured_content.sql\n          test -f supabase/migrations/20270102120000_admin_automation_controls.sql\n")
-          s=s.replace("          cp supabase/migrations/20270101120000_website_cms_structured_content.sql /tmp/release-migrations/\n",
-          "          cp supabase/migrations/20270101120000_website_cms_structured_content.sql /tmp/release-migrations/\n          cp supabase/migrations/20270102120000_admin_automation_controls.sql /tmp/release-migrations/\n")
-          open(p,'w').write(s)
           p2='scripts/verify-production-schema.sh'
           s2=open(p2).read()
           s2=s2.replace("  ('20270101120000');","  ('20270101120000'),\n  ('20270102120000');")
@@ -34,5 +27,5 @@ jobs:
           git config user.name "Adisoft Investment"
           git config user.email "adisoft.lirauganda@gmail.com"
           git add -A
-          git commit -m "chore: register admin automation controls migration in release allowlist"
+          git commit -m "chore: require admin automation controls migration in schema verification"
           git push origin HEAD:main
