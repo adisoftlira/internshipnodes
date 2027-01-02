@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Plus } from 'lucide-react'
-import { createEntity, entityCounts, listEntities } from '../api/client'
+import { entityCounts, listEntities } from '../api/client'
+import { createEntity } from '../api/records'
 import type { Entity, VerificationStatus } from '../api/types'
 const COUNTRIES = ['Uganda']
 import { useAction, useApi, useTableState } from '../lib/hooks'
