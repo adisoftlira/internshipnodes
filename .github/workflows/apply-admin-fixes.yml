@@ -1,0 +1,27 @@
+name: Apply admin fixes patch (temporary)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply patch
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/admin-fixes.patch "https://static.teamily.ai/sites/c459aeb7-4033-427d-b061-483ac4f129b8/documents/admin-fixes/admin-fixes.patch"
+          git apply --check /tmp/admin-fixes.patch
+          git apply /tmp/admin-fixes.patch
+          git config user.name "Adisoft Investment"
+          git config user.email "adisoft.lirauganda@gmail.com"
+          git add -A
+          git commit -m "Fix admin backend actions, notifications bell, form styling and role assignment"
+          git push origin HEAD:main
