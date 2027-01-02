@@ -353,7 +353,9 @@ test('role-aware primary navigation opens only the matching account workspace fr
     const scope = mobile ? page.getByRole('navigation', { name: 'Mobile navigation' }) : page.getByRole('menu');
     const itemRole = mobile ? 'link' : 'menuitem';
     await expect(scope.getByRole(itemRole, { name: 'CV Builder' })).toHaveCount(mobile ? 1 : showsCvBuilder ? 1 : 0);
-    await scope.getByRole(itemRole, { name: destinationLink }).click();
+    const destinationItem = scope.getByRole(itemRole, { name: destinationLink });
+    await destinationItem.scrollIntoViewIfNeeded();
+    await destinationItem.click();
     expect(new URL(page.url()).pathname).toBe(destination);
     await context.close();
   }
