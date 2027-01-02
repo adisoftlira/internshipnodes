@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ShieldAlert } from 'lucide-react'
-import { ADMIN_LIST, getService, listServices, postServiceMessage, serviceCounts, serviceTransitions, updateService } from '../api/client'
+import { getService, listAdmins, listServices, postServiceMessage, serviceCounts, serviceTransitions, updateService } from '../api/client'
 import type { ServiceRequest, ServiceStatus } from '../api/types'
 import { can as roleCan } from '../api/permissions'
 import { useAction, useApi, useTableState } from '../lib/hooks'
@@ -107,7 +107,8 @@ function ServiceDrawer({ id, onClose }: { id?: string; onClose: () => void }) {
   })
   const post = useAction((kind: 'public' | 'internal', body: string) => postServiceMessage(s!.id, kind, body), { success: () => 'Message added' })
   const manage = can('services.manage')
-  const assignable = ADMIN_LIST.filter((a) => a.status === 'active' && roleCan(a.role, 'services.manage'))
+  const { data: admins } = useApi(manage ? ['admins'] : null, () => listAdmins())
+  const assignable = (admins ?? []).filter((a) => a.status === 'active' && roleCan(a.role, 'services.manage'))
   const needsReason = (st: ServiceStatus) => st === 'rejected' || st === 'cancelled'
 
   return (
