@@ -3334,7 +3334,18 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
     }
     case 'getEmailAutomationHealth': {
       mustAdmin();
-      return { events: await getEmailAutomationMatrix(service()), generatedAt: new Date().toISOString() };
+      const [events, settings] = await Promise.all([
+        getEmailAutomationMatrix(service()),
+        service().from('automation_settings').select('event_key,status,max_runs_per_hour,dedupe_window_hours').limit(500),
+      ]);
+      if (settings.error) throw settings.error;
+      const overrides = new Map((settings.data ?? []).map((row) => [String(row.event_key), row]));
+      const merged = events.map((event) => {
+        const override = overrides.get(String(event.eventKey));
+        if (!override) return event;
+        return { ...event, status: override.status === 'paused' ? 'paused' : event.status, enabled: override.status === 'paused' ? false : event.enabled, maxRunsPerHour: override.max_runs_per_hour, dedupeWindowHours: override.dedupe_window_hours };
+      });
+      return { events: merged, generatedAt: new Date().toISOString() };
     }
     case 'validateEmailAutomationSetup': {
       mustAdmin();
@@ -4370,6 +4381,153 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       const inserted = await db!.from('legal_policy_acceptances').insert({ user_id: actor!.id, document_id: version.data.document_id, version_id: versionId, acceptance_method: 'explicit_checkbox', workflow }).select('id,document_id,version_id,accepted_at,acceptance_method,workflow').single(); if (inserted.error) { if (inserted.error.code === '23505') return { accepted: true, alreadyAccepted: true }; throw inserted.error; } return { accepted: true, acceptance: camel(inserted.data) };
     }
     case 'adminLegalAcceptanceOverview': { mustAdmin(); return await adminLegalAcceptanceOverview(ctx); }
+    case 'adminSendNotification': {
+      mustAdmin();
+      const audience = enumValue(payload.audience, 'Audience', ['All users', 'All active students', 'Hosts with pending verification', 'Verified hosts', 'Institution staff', 'Students without applications']);
+      const subject = text(payload.subject, 'Subject', 180);
+      const body = text(payload.body, 'Message', 4000);
+      const channel = enumValue(payload.channel ?? 'email', 'Channel', ['email', 'in_app']);
+      const roleMap: Record<string, string[]> = {
+        'All users': ['student', 'hostSupervisor', 'universityCoordinator', 'institutionAdmin'],
+        'All active students': ['student'],
+        'Hosts with pending verification': ['hostSupervisor'],
+        'Verified hosts': ['hostSupervisor'],
+        'Institution staff': ['universityCoordinator', 'institutionAdmin'],
+        'Students without applications': ['student'],
+      };
+      const roles = roleMap[audience];
+      const profiles = await fetchAllPages((start, end) => service().from('profiles').select('id,role,status').in('role', roles).eq('status', 'active').range(start, end));
+      const recipients = profiles.map((row) => String(row.id));
+      if (!recipients.length) fail(409, 'INVALID_STATE', 'No active accounts match this audience.');
+      const dedupeKey = `admin_notification:${Date.now().toString(36)}`;
+      let queued = 0;
+      for (const recipientId of recipients) {
+        await notify(ctx, recipientId, 'admin_announcement', subject, body, '/notifications', `${dedupeKey}:${recipientId}`);
+        queued += 1;
+      }
+      await audit(ctx, 'admin_notification_sent', 'notification', null, null, { audience, subject, channel, recipients: queued });
+      return { audience, subject, channel, recipients: queued, queued };
+    }
+    case 'adminAddUserNote': {
+      mustAdmin();
+      const targetId = uuid(payload.uid, 'User ID');
+      const note = text(payload.note, 'Note', 2000);
+      const target = await getById(service(), 'profiles', targetId);
+      const inserted = await service().from('audit_logs').insert({ ...auditData('admin_user_note', 'profile', targetId, null, { note }), actor_id: actor!.id, institution_id: actor!.profile.institution_id ?? null, request_id: ctx.requestId }).select('id,created_at').single();
+      if (inserted.error) throw inserted.error;
+      return { id: String((inserted.data as Dict).id), note, author: actor!.profile.display_name ?? actor!.email ?? 'Administrator', at: (inserted.data as Dict).created_at, target: target.id };
+    }
+    case 'adminRetryEmailDeliveries': {
+      mustAdmin();
+      const ids = Array.isArray(payload.ids) ? payload.ids.map((value) => text(value, 'Delivery ID', 120)) : [];
+      if (!ids.length) fail(400, 'INVALID_INPUT', 'Select at least one delivery to retry.');
+      let requeued = 0;
+      for (const rawId of ids) {
+        if (rawId.startsWith('delivery:')) {
+          const deliveryId = uuid(rawId.slice('delivery:'.length), 'Delivery ID');
+          const updated = await service().from('notification_deliveries').update({ status: 'queued', attempt_count: 0, next_attempt_at: new Date().toISOString(), failure_code: null, processing_started_at: null, processing_lease_id: null }).eq('id', deliveryId).eq('channel', 'email').in('status', ['failed', 'suppressed']).select('id').maybeSingle();
+          if (updated.error) throw updated.error;
+          if (updated.data) requeued += 1;
+        } else {
+          const messageId = uuid(rawId, 'Message ID');
+          const message = await service().from('email_one_off_messages').select('id,recipient_email,subject,message_body,status').eq('id', messageId).maybeSingle();
+          if (message.error) throw message.error;
+          if (!message.data || !['failed', 'suppressed'].includes(String(message.data.status))) continue;
+          const row = message.data as Dict;
+          const rendered = renderNotificationEmail({ id: messageId, template_key: 'one_off', subject: String(row.subject) }, { title: String(row.subject), message: String(row.message_body) });
+          const result = await sendBrevoEmail({ to: [{ email: String(row.recipient_email) }], subject: rendered.subject, htmlContent: rendered.htmlContent, textContent: rendered.textContent, tags: ['internshipnodes', 'one-off', 'retry'] });
+          if (result.accepted) {
+            await service().from('email_one_off_messages').update({ status: 'sent', sent_at: new Date().toISOString(), provider_message_id: result.providerMessageId, failure_code: null, safe_failure_message: null }).eq('id', messageId);
+            requeued += 1;
+          } else {
+            await service().from('email_one_off_messages').update({ status: 'failed', failure_code: result.code, safe_failure_message: 'The provider rejected this retry. Review the recipient and content.' }).eq('id', messageId);
+          }
+        }
+      }
+      if (requeued > 0) { try { await processEmailDeliveryBatch(ctx, Math.min(requeued, 10)); } catch { /* worker will pick up on next run */ } }
+      await audit(ctx, 'email_deliveries_retried', 'notification_delivery', null, null, { requested: ids.length, requeued });
+      return { requested: ids.length, requeued };
+    }
+    case 'adminRevokeSession': {
+      mustAdmin();
+      const targetId = uuid(payload.adminId, 'Administrator ID');
+      const sessionId = text(payload.sessionId ?? '', 'Session ID', 200, false);
+      const target = await getById(service(), 'profiles', targetId);
+      if (targetId === actor!.id) fail(403, 'FORBIDDEN', 'You cannot revoke your own session here.');
+      let revoked = false;
+      try {
+        const result = await service().auth.admin.signOut(sessionId || targetId, 'global');
+        revoked = !result.error;
+      } catch { revoked = false; }
+      await audit(ctx, 'admin_session_revoked', 'profile', targetId, null, { sessionId: sessionId || null, revoked });
+      return { adminId: targetId, sessionId, revoked };
+    }
+    case 'adminValidateImport': {
+      mustAdmin();
+      const csv = text(payload.csv, 'CSV content', 200000);
+      const lines = csv.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+      if (lines.length < 2) fail(400, 'INVALID_INPUT', 'The CSV must include a header row and at least one data row.');
+      const headers = lines[0].split(',').map((h) => h.trim().toLowerCase());
+      const required = ['name', 'type', 'town', 'region'];
+      const missing = required.filter((field) => !headers.includes(field));
+      if (missing.length) fail(400, 'INVALID_INPUT', `Missing required columns: ${missing.join(', ')}.`);
+      const rows = lines.slice(1).map((line, index) => {
+        const cells = line.split(',').map((c) => c.trim());
+        const record = Object.fromEntries(headers.map((h, i) => [h, cells[i] ?? '']));
+        const problems: string[] = [];
+        if (!record.name) problems.push('name is required');
+        if (!record.town) problems.push('town is required');
+        if (!record.region) problems.push('region is required');
+        return { row: index + 2, ok: problems.length === 0, message: problems.length ? problems.join('; ') : 'Ready to import', data: record };
+      });
+      return { rows, total: rows.length, valid: rows.filter((r) => r.ok).length };
+    }
+    case 'adminCommitImport': {
+      mustAdmin();
+      const kind = enumValue(payload.kind ?? 'organization', 'Import type', ['organization', 'institution']);
+      const table = kind === 'organization' ? 'organizations' : 'institutions';
+      const rows = Array.isArray(payload.rows) ? payload.rows : [];
+      if (!rows.length) fail(400, 'INVALID_INPUT', 'There are no valid rows to import.');
+      let imported = 0;
+      for (const raw of rows) {
+        const record = asDict(asDict(raw).data ?? raw);
+        if (!record.name || !record.town || !record.region) continue;
+        const inserted = await service().from(table).insert({ name: text(record.name, 'Name', 180), type: text(record.type ?? 'other', 'Type', 80, false) || 'other', town: text(record.town, 'Town', 100), region: enumValue(record.region, 'Region', [...REGIONS]), contact_email: record.contactEmail ? email(record.contactEmail, 'Contact email') : null, status: 'pending', created_by: actor!.id }).select('id').single();
+        if (inserted.error) throw inserted.error;
+        imported += 1;
+      }
+      await audit(ctx, 'admin_import_committed', kind, null, null, { imported, fileName: text(payload.fileName ?? 'import.csv', 'File name', 200, false) });
+      return { imported, kind };
+    }
+    case 'adminSetAutomationStatus': {
+      mustAdmin();
+      const eventKey = text(payload.eventKey, 'Automation', 120);
+      const status = enumValue(payload.status, 'Automation status', ['active', 'paused']);
+      const saved = await service().from('automation_settings').upsert({ event_key: eventKey, status, updated_by: actor!.id, updated_at: new Date().toISOString() }, { onConflict: 'event_key' }).select('event_key,status').single();
+      if (saved.error) throw saved.error;
+      await audit(ctx, 'automation_status_changed', 'automation', eventKey, null, { status });
+      return { id: eventKey, status };
+    }
+    case 'adminUpdateAutomationLimits': {
+      mustAdmin();
+      const eventKey = text(payload.eventKey, 'Automation', 120);
+      const maxRunsPerHour = integer(payload.maxRunsPerHour ?? 0, 'Max runs per hour', 0, 10000);
+      const dedupeWindowHours = integer(payload.dedupeWindowHours ?? 0, 'Dedupe window', 0, 720);
+      const saved = await service().from('automation_settings').upsert({ event_key: eventKey, max_runs_per_hour: maxRunsPerHour, dedupe_window_hours: dedupeWindowHours, updated_by: actor!.id, updated_at: new Date().toISOString() }, { onConflict: 'event_key' }).select('event_key,max_runs_per_hour,dedupe_window_hours').single();
+      if (saved.error) throw saved.error;
+      await audit(ctx, 'automation_limits_updated', 'automation', eventKey, null, { maxRunsPerHour, dedupeWindowHours });
+      return { id: eventKey, maxRunsPerHour, dedupeWindowHours };
+    }
+    case 'adminRunAutomationNow': {
+      mustAdmin();
+      const eventKey = text(payload.eventKey, 'Automation', 120);
+      const settings = await service().from('automation_settings').select('status').eq('event_key', eventKey).maybeSingle();
+      if (settings.error) throw settings.error;
+      if (String(settings.data?.status ?? 'active') === 'paused') fail(409, 'INVALID_STATE', 'Resume this automation before running it.');
+      const processed = await processEmailDeliveryBatch(ctx, 10);
+      await audit(ctx, 'automation_run_now', 'automation', eventKey, null, { processed });
+      return { id: eventKey, triggered: true, processed };
+    }
     case 'dashboard': return adminDashboard(ctx);
     case 'adminQueryRecords': return adminQuery(payload, ctx);
     case 'adminOperationalQuery': return adminOperationalQuery(payload, ctx);
@@ -4516,10 +4674,20 @@ async function runAction(action: string, payload: Dict, ctx: Context): Promise<u
       mustAdmin(); const targetId = uuid(payload.uid, 'User ID'); const role = enumValue(payload.role, 'Role', ['student', 'hostSupervisor', 'universityCoordinator', 'institutionAdmin']); if (targetId === actor!.id) fail(403, 'FORBIDDEN', 'You cannot change your own role.');
       const target = await getById(service(), 'profiles', targetId); if (target.role === 'platformAdmin' || target.protected_admin) fail(403, 'FORBIDDEN', 'Administrator profiles are operator-managed.');
       const patch: Dict = { role, institution_id: null, organization_id: null };
-      if (role === 'hostSupervisor') { if (!target.organization_id) fail(409, 'AFFILIATION_REQUIRED', 'Link a verified host organisation before assigning the host role.'); const affiliation = await getById(service(), 'organizations', String(target.organization_id)); if (affiliation.status !== 'verified') fail(409, 'AFFILIATION_REQUIRED', 'Link a verified host organisation before assigning the host role.'); patch.organization_id = target.organization_id; }
-      if (role === 'universityCoordinator') { if (!target.institution_id) fail(409, 'AFFILIATION_REQUIRED', 'Link a verified institution before assigning the coordinator role.'); const affiliation = await getById(service(), 'institutions', String(target.institution_id)); if (affiliation.status !== 'verified') fail(409, 'AFFILIATION_REQUIRED', 'Link a verified institution before assigning the coordinator role.'); patch.institution_id = target.institution_id; }
-      if (role === 'institutionAdmin') { if (!target.institution_id) fail(409, 'AFFILIATION_REQUIRED', 'Link a verified institution before assigning the institution-admin role.'); const affiliation = await getById(service(), 'institutions', String(target.institution_id)); if (affiliation.status !== 'verified') fail(409, 'AFFILIATION_REQUIRED', 'Institution administrators require a verified institution.'); patch.institution_id = target.institution_id; }
-      const { error } = await service().from('profiles').update(patch).eq('id', targetId); if (error) throw error; await audit(ctx, 'user_role_changed', 'profile', targetId, { role: target.role }, { role }); return { id: targetId, role };
+      const requestedAffiliation = payload.affiliationId ? uuid(payload.affiliationId, 'Affiliation ID') : null;
+      if (role === 'hostSupervisor') {
+        const organizationId = requestedAffiliation ?? (target.organization_id ? String(target.organization_id) : null);
+        if (!organizationId) fail(409, 'AFFILIATION_REQUIRED', 'Select a verified host organisation when assigning the host role.');
+        const affiliation = await getById(service(), 'organizations', organizationId); if (affiliation.status !== 'verified') fail(409, 'AFFILIATION_REQUIRED', 'Select a verified host organisation when assigning the host role.');
+        patch.organization_id = organizationId;
+      }
+      if (role === 'universityCoordinator' || role === 'institutionAdmin') {
+        const institutionId = requestedAffiliation ?? (target.institution_id ? String(target.institution_id) : null);
+        if (!institutionId) fail(409, 'AFFILIATION_REQUIRED', 'Select a verified institution when assigning this role.');
+        const affiliation = await getById(service(), 'institutions', institutionId); if (affiliation.status !== 'verified') fail(409, 'AFFILIATION_REQUIRED', 'Select a verified institution when assigning this role.');
+        patch.institution_id = institutionId;
+      }
+      const { data: updated, error } = await service().from('profiles').update(patch).eq('id', targetId).select('id,role,organization_id,institution_id,status').single(); if (error) throw error; await audit(ctx, 'user_role_changed', 'profile', targetId, { role: target.role }, { role }); return { id: targetId, role, profile: camel(updated) };
     }
     case 'setUserAffiliation': {
       mustAdmin(); const targetId = uuid(payload.uid, 'User ID'); const kind = enumValue(payload.kind, 'Affiliation type', ['organization', 'institution']); const affiliationId = uuid(payload.affiliationId, 'Affiliation ID');

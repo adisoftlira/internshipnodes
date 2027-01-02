@@ -581,9 +581,11 @@ export async function setUserStatus(items: { id: string; version: number }[], st
   return { updated: items.length, status }
 }
 
-export async function addUserNote(_id: string, _body: string) {
+export async function addUserNote(id: string, body: string) {
   authorize('users.manage')
-  throw new ApiError(404, 'User notes are not available yet.')
+  const res = await api<{ id: string; note: string; author: string; at: string }>('adminAddUserNote', { uid: id, note: body })
+  snapshotCache = null
+  return res
 }
 
 export async function deleteUser(id: string, _version: number, reason: string, confirmation: string) {
@@ -1014,9 +1016,10 @@ export async function messageStats() {
   return { sent: count('sent') + count('delivered'), failed: count('failed') + count('suppressed'), queued: count('queued') + count('sending') + count('processing') }
 }
 
-export async function retryMessages(_ids: string[]) {
+export async function retryMessages(ids: string[]) {
   authorize('comms.send')
-  throw new ApiError(404, 'Message retry is not available for this record.')
+  const res = await api<{ requested: number; requeued: number }>('adminRetryEmailDeliveries', { ids })
+  return res
 }
 
 export async function createCampaign(input: { name: string; audience: string; channel: 'email' | 'in_app'; scheduledFor?: string; body: string }) {
@@ -1073,9 +1076,10 @@ export async function decideApproval(id: string, decision: 'approved' | 'rejecte
   return { id, decision }
 }
 
-export async function revokeSession(_adminId: string, _sessionId: string) {
+export async function revokeSession(adminId: string, sessionId: string) {
   authorize('access.manage')
-  throw new ApiError(404, 'Session revocation is not available.')
+  const res = await api<{ adminId: string; sessionId: string; revoked: boolean }>('adminRevokeSession', { adminId, sessionId })
+  return res
 }
 
 export async function listAudit(p: ListParams): Promise<ListResult<AuditEvent>> {
@@ -1129,9 +1133,18 @@ export async function getGovernance() {
   return { imports, duplicates: [], retention: [] }
 }
 
-export interface ImportPreviewRow { row: number; ok: boolean; message: string }
-export async function validateImport(_csv: string) { authorize('data.manage'); return [] as ImportPreviewRow[] }
-export async function commitImport(_fileName: string, _rows: ImportPreviewRow[]) { authorize('data.manage'); throw new ApiError(404, 'Import is not available.') }
+export interface ImportPreviewRow { row: number; ok: boolean; message: string; data?: Record<string, string> }
+export async function validateImport(csv: string) {
+  authorize('data.manage')
+  const res = await api<{ rows: ImportPreviewRow[]; total: number; valid: number }>('adminValidateImport', { csv })
+  return res.rows
+}
+export async function commitImport(fileName: string, rows: ImportPreviewRow[], kind: 'organization' | 'institution' = 'organization') {
+  authorize('data.manage')
+  const res = await api<{ imported: number; kind: string }>('adminCommitImport', { fileName, rows, kind })
+  snapshotCache = null
+  return res
+}
 export async function mergeDuplicates(_groupId: string, _keepId: string, _reason: string) { authorize('data.manage'); throw new ApiError(404, 'Duplicate merge is not available.') }
 export async function dismissDuplicate(_groupId: string) { authorize('data.manage'); return { ok: true } }
 
@@ -1146,17 +1159,29 @@ export async function listAutomations(): Promise<Automation[]> {
     trigger: str(e.eventKey ?? e.event_key ?? e.trigger, 'event'),
     conditions: [],
     actions: ['Send email'],
-    status: str(e.status) === 'disabled' ? 'paused' : 'active',
-    maxRunsPerHour: 0,
-    dedupeWindowHours: 0,
+    status: str(e.status) === 'paused' || str(e.status) === 'disabled' ? 'paused' : 'active',
+    maxRunsPerHour: num(e.maxRunsPerHour ?? e.max_runs_per_hour, 0),
+    dedupeWindowHours: num(e.dedupeWindowHours ?? e.dedupe_window_hours, 0),
     requiresHumanApproval: false,
     lastRunAt: str(e.lastSentAt ?? e.last_sent_at) || undefined,
     runs: [],
   }))
 }
-export async function setAutomationStatus(_id: string, _version: number, _status: Automation['status']) { authorize('automations.manage'); throw new ApiError(404, 'Automation control is not available.') }
-export async function updateAutomationLimits(_id: string, _version: number, _limits: { maxRunsPerHour: number; dedupeWindowHours: number }) { authorize('automations.manage'); throw new ApiError(404, 'Automation control is not available.') }
-export async function runAutomationNow(_id: string) { authorize('automations.manage'); throw new ApiError(404, 'Automation control is not available.') }
+export async function setAutomationStatus(id: string, _version: number, status: Automation['status']) {
+  authorize('automations.manage')
+  const res = await api<{ id: string; status: string }>('adminSetAutomationStatus', { eventKey: id, status: status === 'paused' ? 'paused' : 'active' })
+  return res
+}
+export async function updateAutomationLimits(id: string, _version: number, limits: { maxRunsPerHour: number; dedupeWindowHours: number }) {
+  authorize('automations.manage')
+  const res = await api<{ id: string; maxRunsPerHour: number; dedupeWindowHours: number }>('adminUpdateAutomationLimits', { eventKey: id, ...limits })
+  return res
+}
+export async function runAutomationNow(id: string) {
+  authorize('automations.manage')
+  const res = await api<{ id: string; triggered: boolean; processed: unknown }>('adminRunAutomationNow', { eventKey: id })
+  return res
+}
 
 export const DATASETS = {
   users: { label: 'Users', fields: ['id', 'displayName', 'email', 'role', 'status', 'region', 'createdAt'] },

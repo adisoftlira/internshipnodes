@@ -22,6 +22,7 @@ import { cn } from '../lib/utils';
 import { WorkspaceLayout } from './WorkspaceLayout';
 import { ThemeToggle } from './ThemeToggle';
 import { InstallAppButton } from './pwa/InstallAppButton';
+import { NotificationBell } from './NotificationBell';
 
 function SocialMark({ platform }: { platform: string }) {
   const paths: Record<string, string> = {
@@ -148,6 +149,7 @@ function SiteHeader() {
         <div className="ml-auto flex items-center gap-2">
           <InstallAppButton />
           <ThemeToggle />
+          <NotificationBell />
 
           {user ? (
             <DropdownMenu>
@@ -337,9 +339,8 @@ function SiteFooter({ socialLinks, whatsappUrl }: { socialLinks: { platform: str
         </div>
       </div>
       {whatsappUrl && (
-        <a className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-full bg-highlight px-4 py-3 text-sm font-medium text-highlight-foreground shadow-lg transition-transform hover:-translate-y-0.5" href={whatsappUrl} target="_blank" rel="noopener noreferrer" aria-label="Chat with InternshipNode on WhatsApp">
+        <a className="fixed bottom-5 right-5 z-50 flex size-12 items-center justify-center rounded-full bg-highlight text-highlight-foreground shadow-lg transition-transform hover:-translate-y-0.5" href={whatsappUrl} target="_blank" rel="noopener noreferrer" aria-label="Chat with InternshipNode on WhatsApp" title="Chat with us on WhatsApp">
           <SocialMark platform="whatsapp" />
-          <span>Chat with us</span>
         </a>
       )}
     </footer>

@@ -5,7 +5,7 @@ import test from 'node:test';
 const root = new URL('../', import.meta.url);
 const migration = await readFile(new URL('supabase/migrations/20261214100000_phase4_production_readiness.sql', root), 'utf8');
 const api = await readFile(new URL('supabase/functions/app-api/index.ts', root), 'utf8');
-const page = await readFile(new URL('src/pages/NotificationsPage.tsx', root), 'utf8');
+const page = await readFile(new URL('src/components/NotificationBell.tsx', root), 'utf8');
 const workflow = await readFile(new URL('.github/workflows/firebase-hosting-merge.yml', root), 'utf8');
 const migrationWorkflow = await readFile(new URL('.github/workflows/apply-supabase-migrations.yml', root), 'utf8');
 const packageJson = await readFile(new URL('package.json', root), 'utf8');

@@ -53,9 +53,9 @@ async function snapshot(): Promise<Snapshot> {
 // ── Users ────────────────────────────────────────────────────────────────────
 export type PlatformRole = 'student' | 'hostSupervisor' | 'universityCoordinator' | 'institutionAdmin'
 
-export async function setUserRole(uid: string, role: PlatformRole, reason: string) {
+export async function setUserRole(uid: string, role: PlatformRole, reason: string, affiliationId?: string) {
   authorize('users.manage')
-  await api('setUserRole', { uid, role, reason })
+  await api('setUserRole', { uid, role, reason, affiliationId: affiliationId || undefined })
   return { id: uid, role }
 }
 
@@ -260,27 +260,13 @@ export async function messageStats() {
 
 export async function createCampaign(input: { name: string; audience: string; channel: 'email' | 'in_app'; scheduledFor?: string; body: string }) {
   authorize('comms.send')
-  const roleMap: Record<string, string[]> = {
-    'All users': ['student', 'hostSupervisor', 'universityCoordinator', 'institutionAdmin'],
-    'All active students': ['student'],
-    'Hosts with pending verification': ['hostSupervisor'],
-    'Verified hosts': ['hostSupervisor'],
-    'Institution staff': ['universityCoordinator', 'institutionAdmin'],
-    'Students without applications': ['student'],
-  }
-  const targetRoles = roleMap[input.audience] ?? ['student']
-  const campaignKey = `admin_${Date.now().toString(36)}`
-  await api('upsertEmailCampaign', {
-    campaignKey,
-    displayName: input.name,
-    categoryKey: 'platform_news',
-    targetRoles,
-    includeNewsletterSubscribers: false,
-    status: input.scheduledFor ? 'scheduled' : 'draft',
-    scheduledAt: input.scheduledFor || undefined,
-    metadata: { body: input.body, channel: input.channel, audience: input.audience },
+  const res = await api<{ recipients: number; queued: number }>('adminSendNotification', {
+    audience: input.audience,
+    subject: input.name,
+    body: input.body,
+    channel: input.channel,
   })
-  return { id: campaignKey, ...input }
+  return { id: `admin_${Date.now().toString(36)}`, recipients: res.recipients, ...input }
 }
 
 export type { User }

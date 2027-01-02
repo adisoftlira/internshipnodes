@@ -83,17 +83,17 @@ export function PwaStatus() {
       <button
         type="button"
         className={cn(
-          'inline-flex items-center gap-2 rounded-full border bg-card/95 px-3 py-2 text-xs font-medium shadow-lg backdrop-blur transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          'relative inline-flex size-9 items-center justify-center rounded-full border bg-card/95 shadow-lg backdrop-blur transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
           !online && 'border-warning/50',
           needsAttention && 'border-destructive/40 text-destructive',
         )}
         aria-expanded={open}
         aria-label={`${label}. Open app and offline status.`}
+        title={label}
         onClick={() => setOpen((current) => !current)}
       >
-        <Icon className={cn('size-3.5', syncing && 'animate-spin', !online && 'text-warning', needsAttention && 'text-destructive')} aria-hidden />
-        {label}
-        {pending > 0 && <span className="rounded-full bg-highlight px-1.5 py-0.5 text-[10px] font-semibold text-highlight-foreground">{pending}</span>}
+        <Icon className={cn('size-4', syncing && 'animate-spin', !online && 'text-warning', needsAttention && 'text-destructive')} aria-hidden />
+        {pending > 0 && <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-highlight px-1 text-[10px] font-semibold text-highlight-foreground">{pending}</span>}
       </button>
     </div>
   );

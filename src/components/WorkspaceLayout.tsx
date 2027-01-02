@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Bell, Menu, Search } from 'lucide-react';
+import { Menu, Search } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
 import { Logo } from './shared/marks';
 import { buttonVariants } from './ui/button';
@@ -8,6 +8,7 @@ import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger 
 import { cn } from '../lib/utils';
 import { ThemeToggle } from './ThemeToggle';
 import { InstallAppButton } from './pwa/InstallAppButton';
+import { NotificationBell } from './NotificationBell';
 
 type WorkspaceRole = 'student' | 'host' | 'institution';
 type WorkspaceLink = { href: string; label: string };
@@ -31,7 +32,6 @@ const groups: Record<WorkspaceRole, WorkspaceGroup[]> = {
     ] },
     { label: 'Support & account', links: [
       { href: '/academic-services', label: 'Academic Services' },
-      { href: '/notifications', label: 'Notifications' },
       { href: '/account/settings', label: 'Account settings' },
     ] },
   ],
@@ -46,7 +46,6 @@ const groups: Record<WorkspaceRole, WorkspaceGroup[]> = {
     { label: 'Organisation', links: [
       { href: '/profile', label: 'Organisation profile' },
       { href: '/organizations', label: 'Public directory' },
-      { href: '/notifications', label: 'Notifications' },
       { href: '/account/settings', label: 'Account settings' },
     ] },
   ],
@@ -61,7 +60,6 @@ const groups: Record<WorkspaceRole, WorkspaceGroup[]> = {
       { href: '/institution-admin', label: 'Configuration & analytics' },
       { href: '/profile', label: 'Institution profile' },
       { href: '/institutions', label: 'Public directory' },
-      { href: '/notifications', label: 'Notifications' },
       { href: '/account/settings', label: 'Account settings' },
     ] },
   ],
@@ -166,9 +164,7 @@ export function WorkspaceLayout({ children }: { children: React.ReactNode }) {
               <Search aria-hidden />
               <span className="sr-only">Search InternshipNode</span>
             </Link>
-            <Link to="/notifications" className={cn(buttonVariants({ variant: 'outline', size: 'icon' }))} aria-label="Open notifications">
-              <Bell aria-hidden />
-            </Link>
+            <NotificationBell />
             <Sheet open={menuOpen} onOpenChange={setMenuOpen} key={locationKey}>
               <SheetTrigger className={cn(buttonVariants({ variant: 'outline', size: 'icon' }), 'lg:hidden')}>
                 <Menu aria-hidden />

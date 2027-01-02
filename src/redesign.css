@@ -1278,3 +1278,84 @@ input[type='file']::file-selector-button {
     overflow-x: hidden;
   }
 }
+
+/* ---------------------------------------------------------------------------
+ * Form control baseline.
+ *
+ * The legacy stylesheet is imported into `layer(legacy)`, which sits below
+ * Tailwind's preflight, so its `input/select/textarea` border rules were being
+ * reset and fields rendered with no visible outline. These unlayered rules
+ * restore a consistent bordered control for every form on the site (public
+ * pages, workspaces and the admin dashboard) without touching the admin
+ * dashboard's own scoped palette.
+ * ------------------------------------------------------------------------- */
+input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='hidden']),
+select,
+textarea {
+  min-height: 2.5rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--input, var(--border));
+  border-radius: var(--radius-lg, 0.5rem);
+  background-color: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  line-height: 1.4;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+textarea {
+  min-height: 6rem;
+  resize: vertical;
+}
+
+input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='hidden']):hover,
+select:hover,
+textarea:hover {
+  border-color: var(--ring, var(--border));
+}
+
+input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='hidden']):focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  border-color: var(--ring, var(--border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring, var(--border)) 30%, transparent);
+  outline: none;
+}
+
+input:disabled,
+select:disabled,
+textarea:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: var(--primary, var(--ring));
+}
+
+/* Admin dashboard: keep the scoped palette but guarantee visible borders. */
+.admin-dashboard-root input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='hidden']),
+.admin-dashboard-root select,
+.admin-dashboard-root textarea {
+  border: 1px solid var(--color-border-strong);
+  background-color: var(--color-surface);
+  color: var(--color-foreground);
+  border-radius: 6px;
+  min-height: 2rem;
+  padding: 0.25rem 0.625rem;
+  font-size: 13px;
+}
+
+.admin-dashboard-root textarea {
+  min-height: 5rem;
+  padding: 0.5rem 0.625rem;
+}
+
+.admin-dashboard-root input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='hidden']):focus-visible,
+.admin-dashboard-root select:focus-visible,
+.admin-dashboard-root textarea:focus-visible {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 35%, transparent);
+  outline: none;
+}

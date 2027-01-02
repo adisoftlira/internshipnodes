@@ -22,11 +22,13 @@ export default function UserDetail() {
   const [note, setNote] = useState('')
   const [roleOpen, setRoleOpen] = useState(false)
   const [newRole, setNewRole] = useState<PlatformRole>('student')
+  const [roleAffId, setRoleAffId] = useState('')
   const [affOpen, setAffOpen] = useState(false)
   const [affId, setAffId] = useState('')
   const [review, setReview] = useState<'approved' | 'rejected' | null>(null)
   const u = data?.user
   const affKind: 'organization' | 'institution' = newRole === 'hostSupervisor' ? 'organization' : 'institution'
+  const needsAffiliation = newRole === 'hostSupervisor' || newRole === 'universityCoordinator' || newRole === 'institutionAdmin'
   const { data: affOptions } = useApi(roleOpen || affOpen ? ['aff-options', affKind] : null, () => listAffiliationOptions(affKind))
   useEffect(() => {
     if (u) visit({ href: `/admin/users/${u.id}`, label: u.name, kind: 'User' })
@@ -35,7 +37,7 @@ export default function UserDetail() {
   const statusAction = useAction((s: User['status'], reason: string) => setUserStatus([{ id, version: u!.version }], s, reason), { success: 'Account status updated', onSuccess: () => setStatus(null) })
   const delAction = useAction((reason: string, confirm: string) => deleteUser(id, u!.version, reason, confirm), { success: 'Deletion scheduled. Data will be purged after 30 days.', onSuccess: () => setDel(false) })
   const noteAction = useAction(() => addUserNote(id, note), { success: 'Note added', onSuccess: () => setNote('') })
-  const roleAction = useAction((role: PlatformRole, reason: string) => setUserRole(id, role, reason), { success: 'Role updated', onSuccess: () => setRoleOpen(false) })
+  const roleAction = useAction((role: PlatformRole, reason: string, affiliationId?: string) => setUserRole(id, role, reason, affiliationId), { success: 'Role updated', onSuccess: () => setRoleOpen(false) })
   const affAction = useAction((affiliationId: string, reason: string) => setUserAffiliation(id, affKind, affiliationId, reason), { success: 'Affiliation updated', onSuccess: () => setAffOpen(false) })
   const reviewAction = useAction((decision: 'approved' | 'rejected', reason: string) => reviewRegistration(id, decision, reason), { success: 'Registration reviewed', onSuccess: () => setReview(null) })
 
@@ -93,7 +95,7 @@ export default function UserDetail() {
                 </Button>
               )}
               {u.platformRole !== 'platformAdmin' && (
-                <Button variant="outline" onClick={() => { setNewRole((u.platformRole as PlatformRole) ?? 'student'); setRoleOpen(true) }}>
+                <Button variant="outline" onClick={() => { setNewRole((u.platformRole as PlatformRole) ?? 'student'); setRoleAffId(u.affiliationId ?? ''); setRoleOpen(true) }}>
                   <UserCog className="size-3.5" /> Change role
                 </Button>
               )}
@@ -299,20 +301,28 @@ export default function UserDetail() {
         footer={
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setRoleOpen(false)}>Cancel</Button>
-            <Button variant="primary" loading={roleAction.pending} onClick={() => roleAction.run(newRole, 'Role changed by administrator')}>Save role</Button>
+            <Button variant="primary" loading={roleAction.pending} disabled={needsAffiliation && !roleAffId} onClick={() => roleAction.run(newRole, 'Role changed by administrator', needsAffiliation ? roleAffId : undefined)}>Save role</Button>
           </div>
         }
       >
         <div className="flex flex-col gap-3 p-4">
           <KV items={[['Account', u.email], ['Current role', labelize(u.platformRole ?? u.type)]]} />
           <Field label="New role" htmlFor="ud-role">
-            <Select id="ud-role" value={newRole} onChange={(e) => setNewRole(e.target.value as PlatformRole)}>
+            <Select id="ud-role" value={newRole} onChange={(e) => { setNewRole(e.target.value as PlatformRole); setRoleAffId('') }}>
               <option value="student">Student</option>
               <option value="hostSupervisor">Host supervisor</option>
               <option value="universityCoordinator">University coordinator</option>
               <option value="institutionAdmin">Institution administrator</option>
             </Select>
           </Field>
+          {needsAffiliation && (
+            <Field label={affKind === 'organization' ? 'Verified host organisation' : 'Verified institution'} htmlFor="ud-role-aff" hint="Required for this role. Only verified records are listed.">
+              <Select id="ud-role-aff" value={roleAffId} onChange={(e) => setRoleAffId(e.target.value)}>
+                <option value="">Select an option</option>
+                {(affOptions ?? []).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+              </Select>
+            </Field>
+          )}
         </div>
       </Modal>
       <Modal

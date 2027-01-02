@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 const root = new URL('../', import.meta.url);
-const page = await readFile(new URL('src/pages/NotificationsPage.tsx', root), 'utf8');
+const page = await readFile(new URL('src/components/NotificationBell.tsx', root), 'utf8');
 const api = await readFile(new URL('supabase/functions/app-api/index.ts', root), 'utf8');
 const migration = await readFile(new URL('supabase/migrations/20261218130000_email_system_foundation.sql', root), 'utf8');
 
