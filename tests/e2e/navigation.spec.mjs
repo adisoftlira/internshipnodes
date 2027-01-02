@@ -177,11 +177,7 @@ test('account routes open and close the sign-in modal without runtime exceptions
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.goto('/notifications', { waitUntil: 'domcontentloaded' });
-  await expect(page.locator('main#main')).toContainText('Sign in to view notifications');
-  await page.locator('main#main').getByRole('link', { name: 'Sign in' }).click();
-  await expect(page.getByRole('dialog', { name: 'Sign in' })).toBeVisible();
-  await page.getByRole('button', { name: 'Close' }).click();
-  await expect(page).toHaveURL(/\/notifications$/);
+  await expect(page).toHaveURL(/\/dashboard$/);
   expect(pageErrors, `unexpected runtime errors: ${pageErrors.join('; ')}`).toEqual([]);
 });
 

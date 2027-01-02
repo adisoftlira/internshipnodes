@@ -50,9 +50,10 @@ export function NotificationBell({ className }: { className?: string }) {
         callApi<{ preferences: NotificationPreferences }>('getMyNotificationPreferences'),
         callApi<{ categories: EmailCategory[] }>('getMyEmailPreferences'),
       ]);
-      setRecords(result.records);
-      setPreferences(preferenceResult.preferences);
-      setEmailCategories(Array.from(new Map(emailResult.categories.filter((category) => category.categoryType === 'optional').map((category) => [category.categoryKey, category])).values()));
+      setRecords(Array.isArray(result?.records) ? result.records : []);
+      if (preferenceResult?.preferences) setPreferences(preferenceResult.preferences);
+      const categories = Array.isArray(emailResult?.categories) ? emailResult.categories : [];
+      setEmailCategories(Array.from(new Map(categories.filter((category) => category.categoryType === 'optional').map((category) => [category.categoryKey, category])).values()));
       setEmailPreferencesError('');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Notifications could not be loaded.');
