@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Lock, Paperclip } from 'lucide-react'
 import { toast } from '../lib/toast'
-import { ADMIN_LIST, getCase, listCases, openAttachment, postCaseMessage, updateCase } from '../api/client'
+import { getCase, listAdmins, listCases, openAttachment, postCaseMessage, updateCase } from '../api/client'
 import type { CasePriority, CaseStatus, SupportCase } from '../api/types'
 import { can as roleCan } from '../api/permissions'
 import { useAction, useApi, useTableState } from '../lib/hooks'
@@ -87,7 +87,8 @@ function CaseDrawer({ id, onClose }: { id?: string; onClose: () => void }) {
   const post = useAction((k: 'public' | 'internal', b: string) => postCaseMessage(c!.id, k, b), { success: 'Message added' })
   const att = useAction((attId: string) => openAttachment(c!.id, attId), { onSuccess: (r) => toast.success('Access logged', { description: `${r.name} · signed link valid ${r.expiresInSeconds}s (requires storage integration)` }) })
   const manage = can('support.manage')
-  const assignable = ADMIN_LIST.filter((a) => a.status === 'active' && roleCan(a.role, 'support.manage'))
+  const { data: admins } = useApi(manage ? ['admins'] : null, () => listAdmins())
+  const assignable = (admins ?? []).filter((a) => a.status === 'active' && roleCan(a.role, 'support.manage'))
   const setStatus = (s: CaseStatus) => (s === 'escalated' || s === 'closed' ? setReasonFor(s) : upd.run({ status: s }))
 
   return (
