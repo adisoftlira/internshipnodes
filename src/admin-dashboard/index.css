@@ -6,28 +6,28 @@
   --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
 
-  --color-background: #12151b;
-  --color-surface: #171b22;
-  --color-raised: #1d222a;
-  --color-overlay: #232933;
-  --color-border: #2a313c;
-  --color-border-strong: #3a4250;
-  --color-foreground: #e7e9ec;
-  --color-muted: #8f97a4;
-  --color-subtle: #646c79;
+  --color-background: var(--admin-bg);
+  --color-surface: var(--admin-surface);
+  --color-raised: var(--admin-raised);
+  --color-overlay: var(--admin-overlay);
+  --color-border: var(--admin-border);
+  --color-border-strong: var(--admin-border-strong);
+  --color-foreground: var(--admin-fg);
+  --color-muted: var(--admin-muted);
+  --color-subtle: var(--admin-subtle);
 
-  --color-primary: #5cc1b4;
-  --color-primary-strong: #7fd6ca;
-  --color-primary-soft: #5cc1b41f;
-  --color-primary-foreground: #0b1513;
+  --color-primary: var(--admin-primary);
+  --color-primary-strong: var(--admin-primary-strong);
+  --color-primary-soft: var(--admin-primary-soft);
+  --color-primary-foreground: var(--admin-primary-fg);
 
-  --color-accent: #e3a83f;
-  --color-accent-soft: #e3a83f1f;
+  --color-accent: var(--admin-accent);
+  --color-accent-soft: var(--admin-accent-soft);
 
-  --color-danger: #e5675e;
-  --color-danger-soft: #e5675e1f;
+  --color-danger: var(--admin-danger);
+  --color-danger-soft: var(--admin-danger-soft);
 
-  --color-ring: #5cc1b4;
+  --color-ring: var(--admin-ring);
 
   --radius-sm: 4px;
   --radius-md: 6px;
@@ -67,6 +67,50 @@
   }
 }
 
+/* Admin dashboard palette. Dark is the default; the light palette applies when
+   the platform theme is set to light (data-theme="light" on <html>). */
+:root {
+  --admin-bg: #12151b;
+  --admin-surface: #171b22;
+  --admin-raised: #1d222a;
+  --admin-overlay: #232933;
+  --admin-border: #2a313c;
+  --admin-border-strong: #3a4250;
+  --admin-fg: #e7e9ec;
+  --admin-muted: #8f97a4;
+  --admin-subtle: #646c79;
+  --admin-primary: #5cc1b4;
+  --admin-primary-strong: #7fd6ca;
+  --admin-primary-soft: #5cc1b41f;
+  --admin-primary-fg: #0b1513;
+  --admin-accent: #e3a83f;
+  --admin-accent-soft: #e3a83f1f;
+  --admin-danger: #e5675e;
+  --admin-danger-soft: #e5675e1f;
+  --admin-ring: #5cc1b4;
+}
+
+:root[data-theme='light'] {
+  --admin-bg: #f7f6f3;
+  --admin-surface: #ffffff;
+  --admin-raised: #f1f0ec;
+  --admin-overlay: #e9e8e3;
+  --admin-border: #e2e0d9;
+  --admin-border-strong: #c9c6bc;
+  --admin-fg: #1c1f26;
+  --admin-muted: #5c6470;
+  --admin-subtle: #7b8390;
+  --admin-primary: #1f6f66;
+  --admin-primary-strong: #17564f;
+  --admin-primary-soft: #1f6f661a;
+  --admin-primary-fg: #ffffff;
+  --admin-accent: #a86a12;
+  --admin-accent-soft: #a86a121f;
+  --admin-danger: #b3261e;
+  --admin-danger-soft: #b3261e1a;
+  --admin-ring: #1f6f66;
+}
+
 /* Scoped to the administration dashboard so the public site keeps its own theme. */
 .admin-dashboard-root {
   color-scheme: dark;
@@ -101,6 +145,9 @@
 }
 .admin-dashboard-root ::-webkit-scrollbar-track {
   background: transparent;
+}
+:root[data-theme='light'] .admin-dashboard-root {
+  color-scheme: light;
 }
 
 @utility stagger {
